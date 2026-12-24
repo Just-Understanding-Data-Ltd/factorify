@@ -1,7 +1,8 @@
 import { neverUsed, testFactory, testWorkflow } from "@factorify/sdk/testing";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { articleV1, articleV2, editorial } from "./index";
+import { editorial } from "./index";
+import { articleV1, articleV2 } from "./short-forms";
 
 const run = Effect.runPromise;
 /** What the critic says of each criterion: this score, and a problem when there is one. */

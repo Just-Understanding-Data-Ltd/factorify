@@ -132,12 +132,12 @@ describe("a workflow of effect/workflow, end to end", () => {
     const from = (path: string) => JSON.stringify(fileURLToPath(new URL(`../../../${path}`, import.meta.url)));
     writeFileSync(
       join(folder, "example", "index.ts"),
-      `import { definePlugin } from ${from("packages/sdk/src/index.ts")};\nimport { plainEditorial } from ${from("verticals/example/plain-effect.ts")};\nexport default definePlugin({ id: "example", factories: [plainEditorial] });\n`,
+      `export { default } from ${from("verticals/example/index.ts")};\n`,
     );
     const lab = await openLab(folder);
     const { workflows, problems } = await Effect.runPromise(loadWorkflows(folder));
     expect(problems).toEqual([]);
-    expect(workflows.map(({ name, version }) => `${name}@${version}`)).toEqual(["example-article@3"]);
+    expect(workflows.map(({ name, version }) => `${name}@${version}`)).toEqual(["example-article@3", "example-article@2", "example-article@1"]);
     await lab.push("example-editorial", "run_article", { audience: "anglers" }, "Why rivers bend");
     await lab.work("desk", { workflows, queues: { agent: 1 } });
     await lab.until("run_article", "waiting-human-review");
