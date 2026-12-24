@@ -742,7 +742,7 @@ invariants:
     subsystem: reviews
     test_ref: apps/workbench/src/features/review/review.play.test.ts
   - id: INV-WF-153
-    rule: "An activity that the workflow's code tries again with `Activity.retry` shall be tried as often as that policy says, and the platform shall add no try of its own for a failure of the activity, whatever that says of itself. When the activity was turned away, because a provider has no room or a cap is spent for today, the run shall wait and do the same try again, which uses up none of the policy's. An activity without such a policy shall be tried again by the platform (INV-WF-008)."
+    rule: "An activity that the workflow's code tries again with `Activity.retry` shall be tried as often as that policy says, and the platform shall add no try of its own for a failure of the activity, whatever that says of itself. When the activity was turned away, because a provider has no room or a cap is spent for today, the run shall wait and do the same try again, which uses up none of the policy's. The same goes for one that could not note what it does because the control plane was away. An activity without such a policy shall be tried again by the platform (INV-WF-008)."
     enforcement: integration_test
     subsystem: retries
     test_ref: packages/sdk/src/activity-retry.test.ts

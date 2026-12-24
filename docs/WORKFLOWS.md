@@ -568,7 +568,7 @@ yield* buy.pipe(Activity.retry({ times: 2, while: (error) => error._tag === "Sol
 yield* agent("draft", { prompt }).pipe(Activity.retry({ times: 3, while: ({ retryable }) => retryable === true }));
 ```
 
-Each try is a step of its own on the run's page (`buy`, `buy#2`, `buy#3`). All have the same `idempotencyKey`, and to a reviewer who sends the run back they are one step. A provider without room uses up none of them.
+Each try is a step of its own on the run's page (`buy`, `buy#2`, `buy#3`). All have the same `idempotencyKey`, and to a reviewer who sends the run back they are one step. A provider without room uses up none of them, and neither does a control plane that is away.
 
 A step whose worker is killed is tried again as well, and counts as a try. After the last one it is a `StepFailed` with the signature `worker_lost`. A worker that you stop or update hands its runs back without using up a try, each once its step at hand is done or some seconds have passed.
 

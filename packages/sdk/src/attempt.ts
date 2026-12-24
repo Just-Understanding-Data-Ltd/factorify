@@ -60,6 +60,8 @@ const LONGEST_CALL_SEC = 2_000_000;
 /** How long a workflow may wait for nothing the engine knows of: with all of its code blocked, and with a call of its own out. */
 const BLOCKED_LIMIT_MS = 60_000;
 const PENDING_LIMIT_MS = 3_600_000;
+/** What a tool fails with that could not write to the journal. No fault of the step, so a policy of its own is not asked about it. */
+const JOURNAL_UNAVAILABLE = "journal_unavailable";
 /** How often it is asked whether a wait was answered while a step is under way beside it. */
 const LISTEN_MS = 5_000;
 
@@ -343,7 +345,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
     Effect.catch(call, (error) => {
       if (error.reason === "lease_lost") return Effect.andThen(Deferred.fail(over, error), Effect.interruptible(Effect.never));
       broken ??= error;
-      return new StepError({ signature: "journal_unavailable", message: error.message, retryable: true });
+      return new StepError({ signature: JOURNAL_UNAVAILABLE, message: error.message, retryable: true });
     });
 
   const notesOf = (step: string): StepNotes => {
@@ -537,7 +539,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
         name,
         kind,
         outcome,
-        retryable: failures.some(({ retryable, signature }) => retryable === true && (step.isRetried !== true || isTurnedAway(signature))),
+        retryable: failures.some(({ retryable, signature }) => retryable === true && (step.isRetried !== true || isTurnedAway(signature) || signature === JOURNAL_UNAVAILABLE)),
         durationMs,
         costMillicents,
         providerId,
