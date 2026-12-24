@@ -12,6 +12,7 @@ One control plane keeps the state. Workers connect out to it, so they can sit on
 packages/domains/<name>   Tables (schema.ts), rules and queries for one part of the product
 packages/sdk              Writing workflows and review pages, and the engine that runs the workflows
 packages/optimizer        The built-in workflow that proposes better instructions for an agent
+packages/supervisor       The built-in workflow that looks after a factory, and what its agent is told and can do
 packages/media/core       What can be asked of a model that makes images, video or audio, and how a paid job is done once
 packages/media/<provider> One provider: its models as data, and the calls to its API
 packages/application      One use case per operation, the catalog that describes them, and start-up wiring
@@ -65,6 +66,8 @@ Imports go one way: from `features` to `workflows` to `platform`. A feature neve
 | `workflow-engine.ts` | Sending a run back to a step |
 | `plugins.ts`, `plugin-files.ts`, `arm-agents.ts` | Loading verticals, and checking what they declare |
 | `gepa.ts` | Proposals for better instructions |
+| `supervision/` | When the supervisor of a factory is started, and what it may do while it holds its run |
+| `notify.ts` | Telling people of something: the list, the open pages and the email |
 | `diagnosis/` | Why a run or the whole system does not go on |
 | `maintenance.ts`, `local-files.ts`, `backup.ts` | What the control plane does by itself |
 | `artifacts.ts`, `run-files.ts` | Files of runs |
@@ -162,6 +165,17 @@ Status changes go through one state machine (`run-state-machine.ts`). The rules 
 Starts and finishes share one counter per run. Going back to a step forgets it and everything that started after it finished, because only those can have used its result. Forgotten rows are kept for history.
 
 A step that is still under way can keep *notes*, which are rows of their own named `<step>##<key>`. `generate` notes a paid job as soon as the provider has it, with its cost, so a crash cannot lose either. When the real cost comes later than the estimate, a second note holds the difference, which may be below zero. Notes are not progress: they do not renew a step's retries, and a run cannot go back to one.
+
+## Supervising
+
+The [supervisor](WORKFLOWS.md#a-supervisor) of a factory is a run too, a *launch*, of the built-in workflow in `packages/supervisor`. The control plane's sweep queues one when it is due and something is new. Each look is a step, and between two looks the launch sleeps on a timer like any other run. Each launch goes on with the conversation of the one before it.
+
+Its agent acts through tools that the worker carries out (`packages/worker/src/supervision`):
+
+- **On the factory**, by asking the control plane. The control plane answers only the worker that holds the launch, only for that factory, and nothing once a person has ended it. It counts the changes, and refuses a start until a run made again came out well (`workflows/supervision/held.ts`).
+- **On the code**, in its folder. Changed code is first loaded in a process of its own. When it says the same as data, which is what the control plane goes by, the worker imports it afresh, and the runs it takes up from then on are carried out with it.
+
+Only a worker with the factory's code can carry out its launches. It does so in a second worker beside the main one, so that a supervisor never takes the place of the work it looks after.
 
 ## Reviewing
 

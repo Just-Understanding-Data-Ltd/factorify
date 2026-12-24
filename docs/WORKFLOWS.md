@@ -349,6 +349,51 @@ pnpm factorify cp economics.get --factoryId article --from 2026-12-01
 
 The answer splits what was spent into making, rework, scrap, stopped runs and what is still open, for the factory and for each arm. A run counts on the day it started. What a subscription covers is at its list price, beside what was paid. What nobody knows the price of is said as such, and never counts as free. Without `unit` you get all of this but the cost of one.
 
+## A supervisor
+
+An agent can look after a factory for you. It looks at what was made since it last looked. When something is wrong it stops the factory, mends the code, proves it on a run that had gone wrong, and starts the factory again:
+
+```ts
+defineFactory({
+  workflow: film,
+  // ...
+  supervisor: {
+    agent: Agent("supervisor", { instanceId: "claude", model: "opus" }),
+    every: "30 minutes",
+    prompt: `Look at the films made since your last look. Captions are right, one outfit throughout, no answer given
+      away early. After a fix, stay until the first new film is good.`,
+  },
+});
+```
+
+**When it looks.** `every` has its unit: minutes, hours or days. An agent that is at work still is left alone, and one that ended or crashed is started again the next time. When nothing is new it is not started. It is one conversation from start to start, so it knows what it found before.
+
+**What it may do:**
+
+| Setting | Without it | What it says |
+| --- | --- | --- |
+| `may` | `"fix"` | `"stop"`: it stops the factory and leaves the rest to you. `"tell"`: it only tells you what it finds |
+| `tries` | 3 | How many changes it may put to use for one problem. After that it leaves the factory stopped and asks for you |
+| `test` | none | A command that must pass before changed code is used, such as `"pnpm test"` |
+
+`tools` on its agent gives it [functions of your own](#tools-of-your-own) as well.
+
+**How a fix gets in.** The agent works in the checkout that holds the vertical. Changed code is checked first, and then used for every run that the worker takes up from there on, without a restart. What is under way goes on undisturbed. Code that cannot be used leaves everything as it was. The agent commits what it changed, with the git identity of the machine, and pushes nothing unless your project's instructions say so.
+
+**What it cannot do.** Rubrics, pass marks, arms and settings of the factory stay as the control plane has them, so a change of those is refused, and it tells you instead. It starts the factory again only after a run that was made again came out well. What you stop, only you start.
+
+**What you can do**, on the factory's page in the workbench or with `pnpm factorify cp supervisors.<name>`:
+
+- **Look now** (`lookNow`), with a message if you like: "The captions of Tides are too small."
+- **End it** (`stop`), whatever it is doing. That takes a few seconds. It comes back after its usual time and is told that you ended it.
+- **Turn it off** (`turn`), and it only comes when you ask it to look.
+
+What it did is on the Notifications page. The bell rings, and an email goes out, only for what waits for you.
+
+- It needs an agent that takes [tools](#tools-of-your-own), on a machine whose worker has the factory's code. The worker starts a second one beside itself for it, named `<name> supervisor`.
+- **Its commands run as the user that runs the worker**, as those of your workflows do. They are not given the worker's token or keys. For an agent that changes nothing, set `may` to `"stop"` or `"tell"`: it then has no shell.
+- A fix reaches the worker that made it. When others have the same code, the agent names them to you: update and restart those.
+
 ## External refs
 
 When a step makes something in another system, such as a post, say so with `publishRef`. The ref is saved together with the step's outcome, and a number that arrives for the post later finds its run. The `key` is one that lets the system [tell a repeat](#not-doing-things-twice):
