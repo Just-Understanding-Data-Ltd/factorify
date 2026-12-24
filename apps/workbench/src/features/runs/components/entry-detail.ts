@@ -11,7 +11,7 @@ import { Button } from "@wb/components/ui/button";
 import { Textarea } from "@wb/components/ui/textarea";
 import { choiceDetails } from "@wb/lib/arm-agents";
 import { canRewindTo, criteriaOf, doneAgainWith, entryDurationMs, entryKey, entryKindLabel, outcomeText } from "@wb/lib/run-entries";
-import { fmtBytes, fmtDateTime, fmtDuration, fmtUsd } from "@wb/lib/format";
+import { fmtBytes, fmtDateTime, fmtDuration, fmtNumber, fmtUsd } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
 import { BotIcon, CheckIcon, FileIcon, GitBranchIcon, RotateCcwIcon, XIcon } from "@wb/lib/icons";
 
@@ -74,7 +74,7 @@ export const EntryDetail = <Msg>(
     ["Goes on", entry.wakeAt === null ? null : fmtDateTime(entry.wakeAt)],
     ["Took", entryDurationMs(entry) === null ? null : fmtDuration(entryDurationMs(entry))],
     ["Cost", entry.costMillicents === null ? null : fmtUsd(entry.costMillicents)],
-    ["Score", entry.score === null ? null : String(entry.score)],
+    ["Score", entry.score === null ? null : fmtNumber(entry.score)],
     ["Blockers", entry.blockers === null ? null : String(entry.blockers)],
     ["Attempt", String(entry.attempt)],
     ["Worker", entry.workerId],

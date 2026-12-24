@@ -1,6 +1,6 @@
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { VirtualList, VirtualListEvents } from "effect/ui/kit";
-import { Locator } from "effect/ui/testing";
+import { Locator, Scene } from "effect/ui/testing";
 import { describe, expect, it } from "vitest";
 import { WorkbenchApiError } from "../../../lib/errors";
 import { refresh } from "../../../lib/queries";
@@ -13,7 +13,7 @@ const { attr, inside, tag, text } = Locator;
 const { role } = HtmlLocator;
 
 const start = (props: Partial<Parameters<typeof HtmlScene.start<typeof AgentThread>>[1]> = {}) =>
-  HtmlScene.start(AgentThread, { runId: "run_1", sessionId: "s1", stageId: "draft", agent: "Claude Code", isLive: false, empty: "The agent has just begun.", canCopy: true, ...props });
+  HtmlScene.start(AgentThread, { runId: "run_1", sessionId: "s1", stageId: "draft", agent: "Claude Code", isLive: false, empty: "The agent has just begun.", canCopy: true, hasSent: false, ...props });
 const shown = (conversation: AgentConversation, props: Parameters<typeof start>[0] = {}) => start(props).loaded("conversation", conversation);
 
 /** A turn that took a minute, with these steps in it. */
@@ -189,6 +189,17 @@ describe("a long thread", () => {
     const toEnd = button("Scroll to end");
     const away = list(shown(conversation).expect(toEnd).toBeAbsent(), false).expect(toEnd).toExist().click(toEnd);
     list(away, true).expect(toEnd).toBeAbsent();
+  });
+
+  it("takes a person to the message that they sent, and nobody to one from somewhere else", () => {
+    const before = [asked("Write a draft", 0), answered("Here it is", 9)];
+    const after = [...before, wrote("Shorter, please", 20)];
+    // The list is the first of the parts, and goes to its end whenever this id changes.
+    const goesBy = (messages: AgentConversation["messages"], hasSent: boolean, id: number) =>
+      expect(Scene.children(shown({ messages, items: [] }, { hasSent }).view).slice(0, 1).map(({ props }) => ({ props }))).toMatchObject([{ props: { scrollTo: { id } } }]);
+    goesBy(before, true, 0);
+    goesBy(after, true, 1);
+    goesBy(after, false, 0);
   });
 
   it("draws only what can be seen, whatever its length", () => {

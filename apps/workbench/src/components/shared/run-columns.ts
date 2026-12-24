@@ -5,6 +5,7 @@ import { CopyIdButton } from "@wb/components/shared/copyable-id";
 import { StatusBadge } from "@wb/components/shared/status-badge";
 import { DayAndTime, FromNow } from "@wb/components/shared/when";
 import type { DataTableColumn } from "@wb/components/ui/data-table";
+import { fmtNumber } from "@wb/lib/format";
 import { currentStep, RUN_WAITING_FOR_HUMAN, statusWords, stepWords } from "@wb/lib/run-status";
 import type { FactoryRow, RunRow } from "@wb/lib/types";
 import { runHref } from "@wb/lib/routes";
@@ -69,7 +70,7 @@ export const runColumns = <Msg>(h: Html.H<Msg>, factories: ReadonlyArray<Factory
       header: "Score",
       align: "right",
       sortValue: (r) => r.rubric_score,
-      render: (r) => (r.rubric_score === null ? null : `${r.rubric_score}/100`),
+      render: (r) => (r.rubric_score === null ? null : `${fmtNumber(r.rubric_score)}/100`),
     }),
     started: (now: number | null) =>
       column({

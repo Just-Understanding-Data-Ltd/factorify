@@ -54,6 +54,8 @@ export const AgentThread = Html.component({
     empty: Schema.String,
     /** A person can go on from an answer in a copy. */
     canCopy: Schema.Boolean,
+    /** A person sent a message from beside it, and is taken to where that comes in. */
+    hasSent: Schema.Boolean,
   }),
   model: Schema.Struct({
     /** The turns, groups, steps and messages that a person opened or closed. */
@@ -86,7 +88,7 @@ export const AgentThread = Html.component({
     Retried: ($) => $.run(refresh("conversation")),
   },
   view: (h, model) => {
-    const { agent, canCopy, empty, isLive } = h.props;
+    const { agent, canCopy, empty, hasSent, isLive } = h.props;
     const conversation = lastLoaded(h.queries.conversation);
     const why = whyNotLoaded(h.queries.conversation);
 
@@ -117,6 +119,10 @@ export const AgentThread = Html.component({
         h.p.class("mt-1 max-w-sm text-sm text-muted-foreground").children(empty),
       );
     }
+
+    // Following the end is not enough. The composer and an answered review give their room back as the message comes in, which
+    // moves the thread, and the list may take that for a reader who scrolled away.
+    const sent = hasSent ? rows.filter((row) => row.kind === "question" && row.byPerson).length : 0;
 
     const isOpen = (key: string) => model.toggled.includes(key);
     const toggle = (key: string) => Message.Toggled({ key });
@@ -154,7 +160,7 @@ export const AgentThread = Html.component({
           overscan: 6,
           initialCount: 40,
           followEnd: model.isSettling ? false : { threshold: 24, behavior: "smooth" },
-          scrollTo: { target: VirtualListScrollTarget.End(), id: model.jumps, behavior: model.jumps === 0 ? "instant" : "smooth" },
+          scrollTo: { target: VirtualListScrollTarget.End(), id: model.jumps + sent, behavior: model.jumps === 0 ? "instant" : "smooth" },
         },
         onEmit: { Scrolled: ({ atEnd }) => Message.Scrolled({ atEnd }) },
         view: (list) =>

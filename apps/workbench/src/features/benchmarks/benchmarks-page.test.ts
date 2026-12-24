@@ -41,6 +41,14 @@ describe("the benchmarks", () => {
       .expect(button("Make Best Arm Active")).toBeAbsent();
   });
 
+  // The control plane takes them by status and then by trials, and the page has them by what they earned.
+  it("say which arms are compared when none is picked, and count one as one", () => {
+    open()
+      .expect(text("Arms to Compare (leave unchecked for the 4 tried most, active ones first)")).toExist()
+      .expect(text("factory: articles · 1 frozen case")).toExist()
+      .expect(button(/^suite-1/)).toHaveText(/articles · 1 case · 1 comparison/);
+  });
+
   it("open on the first suite, and show no other suite's cases while the next one loads", () => {
     expect(Story.head(listed().current)).toEqual([Head.title("Benchmarks · Factorify")]);
     // Picking the suite that is shown already asks for nothing new.

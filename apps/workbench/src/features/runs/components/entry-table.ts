@@ -10,10 +10,10 @@ import { TableRow } from "@wb/components/ui/table";
 import { type EntryActions, EntryDetail } from "@wb/features/runs/components/entry-detail";
 import { AttemptCount, cellsOf, HistoryRow, HistoryTable, OrderButton, ROOMY, RowArrow, UnfinishedButton, WIDE } from "@wb/features/runs/components/history-table";
 import { currentEntries, entryDurationMs, entryKey, entryKindLabel, forgottenEntries, isUnfinished } from "@wb/lib/run-entries";
-import { fmtDuration, fmtShortTime, fmtUsd } from "@wb/lib/format";
+import { fmtDuration, fmtNumber, fmtShortTime, fmtUsd } from "@wb/lib/format";
 
 const verdict = ({ score, blockers }: RunEntry): string =>
-  score === null ? "-" : blockers === null || blockers === 0 ? String(score) : `${score}, ${counted(blockers, "blocker")}`;
+  score === null ? "-" : `${fmtNumber(score)}${blockers ? `, ${counted(blockers, "blocker")}` : ""}`;
 
 /** Each agent it asked once, by name, or by instance when it has none, with the model. */
 const agentsAsked = ({ agents = [] }: RunEntry) => [

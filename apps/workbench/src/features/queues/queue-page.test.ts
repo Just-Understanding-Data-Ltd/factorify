@@ -28,9 +28,9 @@ describe("the queue", () => {
 
   it("has a tab for each way a run can stand, and opens on those that wait for you", () => {
     const tabs = role("group", { name: "Where they stand" });
-    open().expect(tabs).toHaveText(/^\s*Waiting for you\s*Running\s*Queued\s*Paused or failed\s*Passed\s*All\s*$/)
-      .expect(button("Waiting for you")).toHaveAttribute("aria-pressed", "true").expect(button("Queued")).toHaveAttribute("aria-pressed", "false");
-    open({ bucket: "queued" }).expect(button("Waiting for you")).toHaveAttribute("aria-pressed", "false").expect(button("Queued")).toHaveAttribute("aria-pressed", "true");
+    open().expect(tabs).toHaveText(/^\s*Waiting for you\s*Running\s*Queued or waiting\s*Paused or failed\s*Passed\s*All\s*$/)
+      .expect(button("Waiting for you")).toHaveAttribute("aria-pressed", "true").expect(button("Queued or waiting")).toHaveAttribute("aria-pressed", "false");
+    open({ bucket: "queued" }).expect(button("Waiting for you")).toHaveAttribute("aria-pressed", "false").expect(button("Queued or waiting")).toHaveAttribute("aria-pressed", "true");
   });
 
   it("offers no review of a run that is still being made", () => {
@@ -44,7 +44,7 @@ describe("the queue", () => {
   it("says that nothing is there in the words of the tab", () => {
     const empty = (props: Partial<typeof later>) => open(props).loaded("runs", { ...runsPage, runs: [], totalCount: 0 });
     empty({}).expect(text("Nothing waits for you")).toExist();
-    empty({ bucket: "queued" }).expect(text("No run is queued")).toExist();
+    empty({ bucket: "queued" }).expect(text("No run is queued or waiting")).toExist();
     empty({ bucket: "queued", q: "moon" }).expect(text("No run matches these filters")).toExist();
   });
 

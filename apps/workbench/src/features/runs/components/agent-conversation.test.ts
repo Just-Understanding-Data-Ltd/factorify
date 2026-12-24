@@ -2,7 +2,7 @@ import { PROPOSAL_FACTORY_ID, SUPERVISOR_FACTORY_ID } from "@factorify/applicati
 import type { AskedAgent } from "@factorify/sdk/protocol";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Dialog, DialogEvents, type DialogDismissReason, Menu, MenuEvents } from "effect/ui/kit";
-import { Locator } from "effect/ui/testing";
+import { Locator, Scene } from "effect/ui/testing";
 import { describe, expect, it } from "vitest";
 import { toast, ToastProvider } from "../../../components/ui/sonner";
 import { WorkbenchApiError } from "../../../lib/errors";
@@ -14,6 +14,7 @@ import { answered, asked, at, did, session } from "../../../testing/conversation
 import { entry, olderRunData, providerView, workflowRunData } from "../../../testing/fixtures";
 import { SubmitReviewCommand } from "../../review/queries";
 import { AgentConversation, AgentConversationEvents } from "./agent-conversation";
+import { AgentThread } from "./agent-thread";
 import { ComposerEvents, ConversationComposer } from "./conversation-composer";
 
 const { attr, inside, text } = Locator;
@@ -180,6 +181,14 @@ describe("closing", () => {
     written().childEmit(Dialog, asksToClose("close-press")).expect(drawer).toBeAbsent();
     written().childEmit(ConversationComposer, ComposerEvents.DraftChanged({ isBlank: true })).childEmit(Dialog, asksToClose("escape-key")).expect(drawer).toBeAbsent();
   });
+});
+
+it("tells the thread that a message was sent, which it takes the person to", () => {
+  const scene = open(ran("passed", [session("s1")]));
+  const thread = (hasSent: boolean) => expect(Scene.children(scene.view, AgentThread).map(({ props }) => ({ props }))).toMatchObject([{ props: { hasSent } }]);
+  thread(false);
+  scene.childEmit(ConversationComposer, ComposerEvents.Sent({ sessionId: "s1" }));
+  thread(true);
 });
 
 it("looks again while the run goes on, for a run may move on while nobody is told", () => {

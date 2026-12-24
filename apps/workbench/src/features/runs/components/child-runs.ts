@@ -4,7 +4,7 @@ import { TableRow } from "@wb/components/ui/table";
 import { FoldingPanel } from "@wb/features/runs/components/folding-panel";
 import { cellsOf, HistoryTable, ROOMY } from "@wb/features/runs/components/history-table";
 import { flattenChildWorkflows } from "@wb/features/runs/workflow-history";
-import { fmtDateTime, fmtUsd } from "@wb/lib/format";
+import { fmtDateTime, fmtNumber, fmtUsd } from "@wb/lib/format";
 import type { ChildWorkflowNode } from "@wb/lib/types";
 
 /** It has fewer columns than the other tables, so one more of them fits sooner. */
@@ -48,7 +48,7 @@ export const ChildRuns = <Msg>(
             cell().children(StatusBadge(h, run.status)),
             cell(ROOMY, "text-muted-foreground").children(run.parent_stage_id ?? "-"),
             cell(ROOMY).children(fmtUsd(run.cost_millicents)),
-            cell(ROOMY).children(run.rubric_score === null ? "-" : String(run.rubric_score)),
+            cell(ROOMY).children(run.rubric_score === null ? "-" : fmtNumber(run.rubric_score)),
             cell(WIDE, "text-muted-foreground").children(fmtDateTime(run.created_at)),
           ),
     }),

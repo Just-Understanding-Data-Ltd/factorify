@@ -8,7 +8,7 @@ import { Button } from "@wb/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@wb/components/ui/card";
 import { toast, ToastProvider } from "@wb/components/ui/sonner";
 import { Busy } from "@wb/lib/field-schemas";
-import { fmtDateTime, fmtUsd } from "@wb/lib/format";
+import { fmtDateTime, fmtNumber, fmtUsd } from "@wb/lib/format";
 import { DecideComparedCommand } from "@wb/features/review/queries";
 import { answeredBy } from "@wb/lib/results";
 import { openRun } from "@wb/lib/routes";
@@ -88,7 +88,7 @@ export const ComparisonResult = Html.component({
     const facts: ReadonlyArray<readonly [string, (run: ComparedRun) => string]> = [
       ["Settings", ({ armId }) => armId],
       ["Version", ({ version }) => version ?? "-"],
-      ["Score", ({ score }) => (score === null ? "-" : `${score}/100`)],
+      ["Score", ({ score }) => (score === null ? "-" : `${fmtNumber(score)}/100`)],
       ["Cost", ({ costMillicents }) => fmtUsd(costMillicents)],
       ["Made", ({ createdAt }) => fmtDateTime(createdAt)],
     ];

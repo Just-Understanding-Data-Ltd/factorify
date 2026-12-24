@@ -31,7 +31,8 @@ const WAITING_FOR_A_PERSON = "human-approval";
 const BUCKETS = [
   { id: WAITING_FOR_A_PERSON, label: "Waiting for you", empty: "Nothing waits for you" },
   { id: "in-flight", label: "Running", empty: "No run is running" },
-  { id: "queued", label: "Queued", empty: "No run is queued" },
+  /** Also those that wait for a timer, a signal or a child run: a queue does not hold these. */
+  { id: "queued", label: "Queued or waiting", empty: "No run is queued or waiting" },
   { id: "paused", label: "Paused or failed", empty: "No run is paused or failed" },
   { id: "passed", label: "Passed", empty: "No run has passed yet" },
   { id: "all", label: "All", empty: "No runs yet" },

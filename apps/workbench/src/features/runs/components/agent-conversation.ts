@@ -79,6 +79,7 @@ const Model = Schema.Struct({
   picked: Schema.NullOr(Schema.String),
   copy: DraftSchema.fields.copy,
   hasDraft: Schema.Boolean,
+  hasSent: Schema.Boolean,
   /** It was asked to close over a message that is not sent. */
   isWarned: Schema.Boolean,
   isDeciding: Busy,
@@ -109,7 +110,7 @@ export const AgentConversation = Html.component({
     },
   },
 }).make({
-  init: () => ({ isOpen: true, isMenuOpen: false, picked: null, copy: null, hasDraft: false, isWarned: false, isDeciding: false }),
+  init: () => ({ isOpen: true, isMenuOpen: false, picked: null, copy: null, hasDraft: false, hasSent: false, isWarned: false, isDeciding: false }),
   subscriptions: ({ queries }) => {
     const data = lastLoaded(queries.run);
     return data !== null && isTerminalRunStatus(data.run.status) ? [] : [looksAgain];
@@ -122,7 +123,7 @@ export const AgentConversation = Html.component({
       AskedToCopy: ({ sessionId, turnIndex, at }) => $.evolve({ copy: { sessionId, after: { turnIndex, at } } }),
       CopyChanged: ({ copy }) => $.evolve({ copy }),
       DraftChanged: ({ isBlank }) => $.evolve({ hasDraft: !isBlank, isWarned: false }),
-      Sent: ({ sessionId }) => $.evolve({ picked: sessionId ?? $.model.picked, copy: null }),
+      Sent: ({ sessionId }) => $.evolve({ picked: sessionId ?? $.model.picked, copy: null, hasSent: true }),
       Decided: ({ approvalId, verdict }) => {
         const data = lastLoaded($.queries.run);
         if (data === null || $.model.isDeciding) return $.model;
@@ -197,7 +198,7 @@ export const AgentConversation = Html.component({
 
                 AgentThread(h, {
                   key: place.sessionId ?? `step:${place.stageId}`,
-                  props: { ...place, agent: session === null ? "Agent" : agentName(session), isLive: state === "working", empty: emptyThread(state), canCopy: why === null },
+                  props: { ...place, agent: session === null ? "Agent" : agentName(session), isLive: state === "working", empty: emptyThread(state), canCopy: why === null, hasSent: model.hasSent },
                   onEmit: { AskedToCopy: ({ sessionId, turnIndex, at }) => Message.AskedToCopy({ sessionId, turnIndex, at }) },
                 }),
 

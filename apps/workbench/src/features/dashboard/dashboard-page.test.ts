@@ -57,10 +57,10 @@ describe("what is true now", () => {
   const list = role("list", { name: "Right now" });
 
   it("is told apart from any range, with the way to each", () => {
-    open().expect(list).toHaveText(/^2 running\s*1,300 queued\s*7 waiting for you\s*1 of 2 workers online\s*\$1\.00 of today's \$5\.00 spent$/);
+    open().expect(list).toHaveText(/^2 running\s*1,300 queued or waiting\s*7 waiting for you\s*1 of 2 workers online\s*\$1\.00 of today's \$5\.00 spent$/);
     open().click(role("link", { name: "7 waiting for you" })).expectHas(navigatePush(WorkbenchRoute.Annotate({ search: {} })));
     open().click(role("link", { name: "2 running" })).expectHas(navigatePush(WorkbenchRoute.Queue({ search: { bucket: "in-flight" } })));
-    open().click(role("link", { name: "1,300 queued" })).expectHas(navigatePush(WorkbenchRoute.Queue({ search: { bucket: "queued" } })));
+    open().click(role("link", { name: "1,300 queued or waiting" })).expectHas(navigatePush(WorkbenchRoute.Queue({ search: { bucket: "queued" } })));
   });
 
   it("says nothing of a limit that does not count", () => {
@@ -160,6 +160,11 @@ describe("the latest runs", () => {
     // The events that say when it began are cleaned up after a while.
     madeAt(1, "passed").toHaveText(/^(?!.*Queued).*5 minutes ago$/s);
     open().click(role("link", { name: "All 1,042 runs" })).expectHas(navigatePush(WorkbenchRoute.Workflows({ search: {} })));
+  });
+
+  // A judge in code that takes a mean gave "86.66666666666667/100".
+  it("have a score to one decimal", () => {
+    open({ recentRuns: [runRow({ rubric_score: 260 / 3 })] }).expect(text("86.7/100")).toExist();
   });
 
   it("are missed only until there is one", () => {

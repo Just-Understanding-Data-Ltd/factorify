@@ -1,3 +1,4 @@
+import { counted } from "@factorify/application/control-plane/schemas";
 import { Schema } from "effect";
 import { Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -172,7 +173,7 @@ export const BenchmarksPage = Html.component({
               choices: suites.map((s) => ({
                 id: s.id,
                 name: s.name,
-                about: `${s.factory_id} · ${s.caseCount} cases · ${s.runCount} comparisons`,
+                about: `${s.factory_id} · ${counted(s.caseCount, "case")} · ${counted(s.runCount, "comparison")}`,
                 badge: s.lastWinnerArmId
                   ? Badge(h, { variant: "outline", class: "text-[10px] font-mono border-emerald-500/35 text-emerald-300" }).children("Scored")
                   : null,
@@ -205,7 +206,7 @@ export const BenchmarksPage = Html.component({
                               h.div.children(
                                 CardTitle(h, { class: "text-base" }).children(detail.suite.name),
                                 CardDescription(h, { class: "text-xs font-mono" }).children(
-                                  `factory: ${detail.suite.factory_id} · ${detail.cases.length} frozen cases`,
+                                  `factory: ${detail.suite.factory_id} · ${counted(detail.cases.length, "frozen case")}`,
                                 ),
                               ),
                               Button(h, { size: "xs" })
@@ -218,7 +219,7 @@ export const BenchmarksPage = Html.component({
                             suiteArms.length > 0
                               ? h.div.class("space-y-1.5").children(
                                   h.div.class("text-[11px] font-semibold uppercase tracking-wider text-muted-foreground").children(
-                                    "Arms to Compare (leave unchecked for the first 4)",
+                                    "Arms to Compare (leave unchecked for the 4 tried most, active ones first)",
                                   ),
                                   h.div.class("flex flex-wrap gap-1.5").children(
                                     suiteArms.map((arm) => {

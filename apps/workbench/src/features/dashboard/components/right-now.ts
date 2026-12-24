@@ -24,7 +24,7 @@ export const RightNow = <Msg>(
   };
   return h.ul.attr("aria-label", "Right now").class("flex flex-wrap items-center gap-x-6 gap-y-1.5 text-sm text-muted-foreground").children(
     said("running", fmtNumber(running), " running", running > 0 ? "bg-sky-400" : undefined, WorkbenchRoute.Queue({ search: { bucket: "in-flight" } })),
-    said("queued", fmtNumber(queued), " queued", undefined, WorkbenchRoute.Queue({ search: { bucket: "queued" } })),
+    said("queued", fmtNumber(queued), " queued or waiting", undefined, WorkbenchRoute.Queue({ search: { bucket: "queued" } })),
     said("waiting", fmtNumber(waiting), " waiting for you", waiting > 0 ? "bg-amber-400" : undefined, WorkbenchRoute.Annotate({ search: {} })),
     online === 0 ? said("workers", "No", " worker online", "bg-rose-400") : said("workers", `${online} of ${workers.length}`, " workers online"),
     enforced && cap !== null ? said("spend", fmtUsd(spendTodayMillicents), ` of today's ${fmtUsd(cap)} spent`) : null,
