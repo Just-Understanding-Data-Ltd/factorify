@@ -146,16 +146,17 @@ describe("a workflow of effect/workflow, end to end", () => {
     await lab.signal("run_welcome", "Customer Answered", "Thanks");
     await lab.until("run_welcome", "passed");
     expect([...did].sort()).toEqual(["delivered", "email 1 to ann", "email 2 to ann", "email 3 to ann", "invoice 1", "invoice 2"]);
-    expect(await lab.journal("run_welcome")).toEqual([
-      "Send Email: failed",
-      "Send Email#2: failed",
-      "Send Email#3: completed",
-      "Wait For Delivery: completed",
-      "Wait For Delivery##DurableClock/Some sleep: completed",
-      "Invoices: completed",
+    // Sorted, because children that start side by side have no order.
+    expect([...(await lab.journal("run_welcome"))].sort()).toEqual([
+      "Customer Answered: completed",
       "Invoices##Invoice/1: completed",
       "Invoices##Invoice/2: completed",
-      "Customer Answered: completed",
+      "Invoices: completed",
+      "Send Email#2: failed",
+      "Send Email#3: completed",
+      "Send Email: failed",
+      "Wait For Delivery##DurableClock/Some sleep: completed",
+      "Wait For Delivery: completed",
     ]);
   }, 60_000);
 

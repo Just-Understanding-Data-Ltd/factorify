@@ -55,7 +55,7 @@ A workflow written for `effect/workflow` goes in as it is, its layer with the se
 export const welcome = defineFactory({ workflow: WelcomeEmail, layer: WelcomeEmailLive.pipe(Layer.provide(Mailbox.layer)) });
 ```
 
-A workflow that it executes gets a factory of its own in the same way: the child is found by its workflow's name. The runs then survive crashes and show in the workbench, and you can add the rest when you want it: `.annotate(Needs, ["gpu"])` on an activity that needs the GPU or an agent, a review, a judge, arms. Look through [what differs from Effect's own engine](#what-differs-from-effects-own-engine) first, and [try it without a server](#testing-without-a-server).
+A workflow that it executes gets a factory of its own in the same way: the child is found by its workflow's name. The runs then survive crashes and show in the workbench, and you can add the rest when you want it: `.annotate(Needs, ["gpu"])` on an activity that needs the GPU or an agent, a review, a judge, arms. Look through [what differs from Effect's own engine](#what-differs-from-effects-own-engine) first. The tests that you have of it [go on working](#testing-without-a-server).
 
 ## A whole factory
 
@@ -610,6 +610,10 @@ To know before you deploy, give `replayRun` of `@factorify/sdk/testing` the `wor
 
 ## Testing without a server
 
+A workflow that uses only what Effect has is tested with what Effect has: `WorkflowEngine.layerMemory`, and `TestClock` for its timers and retries. The tests that you have of it stay as they are, and [one of ours](../packages/sdk/src/existing-workflow.test.ts) holds both engines to the same result.
+
+`testFactory` adds what Effect has no idea of: agents, judges, reviewers, signals and the arms of a factory.
+
 ```ts
 import { neverUsed, testFactory } from "@factorify/sdk/testing";
 
@@ -629,7 +633,7 @@ it("publishes what a person approved", () =>
 it("uses all that the factory says", () => expect(neverUsed(editorial)).toEqual([]));
 ```
 
-The run gets from the factory what a real one would: the settings of the arm (the first one, unless you name another), the rubric, the pass mark and who approves. You answer for each agent, by its name or by the step that asks it, and for `command`, `file` and `media`. When the run waits, carry it on with `approve`, `sendBack`, `signal`, `finishChild` or `passTime`. `test.entries()` has what each step gave, such as a verdict. See the [example's tests](../verticals/example/index.test.ts).
+The run gets from the factory what a real one would: the settings of the arm (the first one, unless you name another), the rubric, the pass mark and who approves. You answer for each agent, by its name or by the step that asks it, and for `command`, `file` and `media`. When the run waits, carry it on with `approve`, `sendBack`, `signal`, `finishChild` or `passTime`. `passTime` rings the run's timers, and moves a `TestClock` with them. `test.entries()` has what each step gave, such as a verdict. See the [example's tests](../verticals/example/index.test.ts).
 
 `neverUsed` goes by all the runs of the file, and names each criterion that no judge gave a result for and each setting that no code read.
 

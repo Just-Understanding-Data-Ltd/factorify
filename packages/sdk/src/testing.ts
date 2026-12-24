@@ -12,6 +12,7 @@
  */
 import type { MediaKind, MediaRequest } from "@factorify/media-core";
 import { Duration, Effect, type Layer, Schema } from "effect";
+import { TestClock } from "effect/testing";
 import { agentCapability, choiceOf } from "./settings";
 import { buildSite, built, type RunServices } from "./effect-definition";
 import { runWorkflow } from "./engine";
@@ -159,11 +160,14 @@ export interface WorkflowTest<O> {
   /** End a child run with what it produced. */
   readonly finishChild: (name: string, value: Schema.Json) => Effect.Effect<TestState<O>>;
   readonly failChild: (name: string, error: EntryError) => Effect.Effect<TestState<O>>;
-  /** Let time pass. Every timer rings when it is due, also one that the run sets meanwhile. */
+  /** Let time pass. Every timer rings when it is due, also one that the run sets meanwhile. A `TestClock` moves with it. */
   readonly passTime: (duration: Duration.Input) => Effect.Effect<TestState<O>>;
   /** Run a failed run again from what finished. */
   readonly rerun: Effect.Effect<TestState<O>>;
 }
+
+/** Moves a `TestClock`, so that the code of the run reads the time that its timers go by. A real clock goes on by itself. */
+const moveClock = (ms: number) => Effect.clockWith((clock) => ("adjust" in clock ? TestClock.adjust(ms) : Effect.void));
 
 /** Test a workflow without its factory: an earlier version of it, or settings that no arm has. `testFactory` gives a run what its factory says. */
 export const testWorkflow = <I, O>(workflow: Workflow<I, O>, { layer, ...options }: TestOptions<I>): Effect.Effect<WorkflowTest<O>> =>
@@ -238,9 +242,12 @@ export const testWorkflow = <I, O>(workflow: Workflow<I, O>, { layer, ...options
           // From one timer to the next, since what the run does then may set another.
           for (;;) {
             const next = memory.untilNextTimer();
-            if (next === undefined || next > left) return yield* after(() => memory.passTime(left));
-            yield* after(() => memory.passTime(next));
-            left -= next;
+            const rings = next !== undefined && next <= left;
+            const ms = rings ? next : left;
+            yield* moveClock(ms);
+            const now = yield* after(() => memory.passTime(ms));
+            if (!rings) return now;
+            left -= ms;
           }
         }),
       rerun: after(memory.rerun),
