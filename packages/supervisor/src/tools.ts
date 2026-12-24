@@ -18,15 +18,19 @@ const inUse = ({ left, elsewhere }: { readonly left: number; readonly elsewhere:
     ...(elsewhere.length === 0 ? [] : [`These workers have the code too, and go on with what they have until somebody brings it up to date there and starts them again: ${elsewhere.join(", ")}. Tell the person.`]),
   ].join(" ");
 
+/**
+ * The machines whose agent has changed files since it last loaded them, for as long as their worker runs: when it is
+ * started again, it loads what is there. Changes that an agent made with a command are not seen here.
+ */
+const unloaded = new WeakSet<SupervisionHost>();
+
 /** The tools for one look, by how far its settings let it go. */
 export const toolsFor = (host: SupervisionHost, { may = "fix", test }: LaunchInput["supervisor"]): ReadonlyArray<Tool> => {
-  /** Files it has changed since it last loaded them. Changes it made with a command are not seen here. */
-  let hasUnloaded = false;
   const changes = <A>(done: A) => Effect.sync(() => {
-    hasUnloaded = true;
+    unloaded.add(host);
     return done;
   });
-  const loadedFirst = Effect.suspend(() => (hasUnloaded ? NOT_LOADED : Effect.void));
+  const loadedFirst = Effect.suspend(() => (unloaded.has(host) ? NOT_LOADED : Effect.void));
 
   const tell = [
     Tool("look_at_run", {
@@ -87,7 +91,7 @@ export const toolsFor = (host: SupervisionHost, { may = "fix", test }: LaunchInp
       }),
       run: (change) =>
         Effect.map(host.load({ ...change, ...(test === undefined ? {} : { test }) }), (loaded) => {
-          hasUnloaded = false;
+          unloaded.delete(host);
           return inUse(loaded);
         }),
     }),

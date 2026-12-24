@@ -215,6 +215,25 @@ describe("what a supervisor may do", () => {
     expect(heard.map((answer) => answer.startsWith("refused"))).toEqual([true, true, false]);
     expect(did.map(([what]) => what)).toEqual(["write", "load", "start"]);
   }));
+
+  // @spec INV-WF-110
+  test("does not include it at a later look either, nor when it is asked once more for its answer", () => Effect.gen(function* () {
+    const { host, did } = machine();
+    const heard: Array<string> = [];
+    let asked = 0;
+    const run = yield* started(
+      (ask, step) =>
+        Effect.gen(function* () {
+          asked += 1;
+          yield* asked === 1 ? use(ask, "write_file", { path: "captions.ts", text: "new" }) : Effect.map(use(ask, "start_factory", {}), (answer) => heard.push(answer));
+          return asked === 1 ? "I have changed it." : step === "look-1" ? { found: "Changed the captions.", again_in_minutes: 1 } : well;
+        }),
+      { host },
+    );
+    expect(yield* run.passTime("1 minute")).toMatchObject({ status: "finished" });
+    expect(heard.map((answer) => answer.startsWith("refused"))).toEqual([true, true]);
+    expect(did).toEqual([["write", "captions.ts", "new"]]);
+  }));
 });
 
 // @spec INV-WF-110

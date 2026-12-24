@@ -98,6 +98,9 @@ describe("what a person does about a supervisor", () => {
     yield* openFilms();
     yield* film("one");
     yield* sweepAfter(30);
+    later(1000);
+    yield* lookNow.run(t.deps, { ...films, message: "Look at Tides" });
+    later(1000);
     expect(yield* turnSupervisor.run(t.deps, { ...films, on: false })).toMatchObject({ isOn: false, nextLookAt: null, launches: [{ status: "cancelled" }] });
     yield* film("two");
     yield* sweepAfter(120);
@@ -174,6 +177,33 @@ describe("what a supervisor does through its worker", () => {
     expect((yield* t.claim())?.id).toBe("two");
     expect(yield* titles()).toEqual(expect.arrayContaining([['"Films" was stopped by its supervisor', false], ['"Films" runs again', false]]));
     expect(yield* titles()).toHaveLength(2);
+  }));
+
+  test("leaves alone what is under way, also while it waits for something", () => Effect.gen(function* () {
+    const { claimed } = yield* working();
+    yield* t.push("two", "films");
+    const two = yield* t.take("two");
+    yield* two.step("write", "A film");
+    const again = () => refusal(makeRunAgain.run(t.deps, { ...claimed, run: "two", fromStep: "write", note: "Again" }));
+    yield* two.ask({ kind: "timer", name: "rest", durationMs: 5 * MINUTE });
+    yield* two.waitFor("rest");
+    expect(yield* again()).toBe('Run "two" is under way (sleeping), so leave it be. Choose one that has ended or waits for a person');
+  }));
+
+  // @spec INV-DISPATCH-098
+  test("can have a film made again once more when it changes the code before that one is done", () => Effect.gen(function* () {
+    const { claimed } = yield* working();
+    yield* stopSupervised.run(t.deps, { ...claimed, reason: "The captions run into each other" });
+    const change = (changeId: string) => recordChange.run(t.deps, { ...claimed, changeId, changed: `Change ${changeId}` });
+    const again = makeRunAgain.run(t.deps, { ...claimed, run: "one", fromStep: "write", note: "Keep the numbers together" });
+    yield* change("a");
+    yield* again;
+    // It was not taken up yet, and shows nothing of this one.
+    yield* change("b");
+    expect(yield* t.claim()).toBeNull();
+    yield* again;
+    expect(yield* (yield* t.take("one")).finish()).toBe("passed");
+    yield* startSupervised.run(t.deps, claimed);
   }));
 
   // @spec INV-WF-118

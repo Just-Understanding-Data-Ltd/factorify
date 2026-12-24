@@ -2,7 +2,7 @@
  * The launches of a factory's supervisor. Each is a run of Factorify's own factory for them, whose input names the
  * factory that is looked after, so there is no table of them. Every function joins the caller's transaction.
  */
-import { and, asc, count, desc, eq, gt, gte, isNotNull, like, lte, max, notLike, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, gte, inArray, isNotNull, like, lte, max, min, notLike, or, type SQL, sql } from "drizzle-orm";
 import { Option, Schema } from "effect";
 import { type Span, SUPERVISOR_FACTORY_ID } from "@domains/factory-runs";
 import { factoryEvents, factoryRuns, workflowJournal } from "@domains/factory-runs/schema";
@@ -92,6 +92,23 @@ export const asksWithin = (db: ControlPlaneSqlite, factoryId: string, { since, u
     .orderBy(asc(factoryEvents.occurred_at), asc(sql`rowid`))
     .all()
     .map((ask) => (ask.message === null ? { at: ask.at } : ask));
+
+/**
+ * Whether a person asked for a look within a span that is still to come. What they asked before the newest launch began
+ * is that one's to answer, and with ending it they took back what they had asked meanwhile.
+ */
+export const isAskOpen = (db: ControlPlaneSqlite, factoryId: string, span: Span): boolean => {
+  const [newest] = listLaunches(db, factoryId, 1);
+  const ended =
+    newest &&
+    db
+      .select({ at: min(factoryEvents.occurred_at) })
+      .from(factoryEvents)
+      .where(and(eq(factoryEvents.run_id, newest.id), inArray(factoryEvents.event_type, ["run_cancel_requested", "run_cancelled", "run_terminated"])))
+      .get()?.at;
+  const answered = ended ?? newest?.createdAt;
+  return asksWithin(db, factoryId, span).some(({ at }) => answered === undefined || at > answered);
+};
 
 /**
  * How many changes of its code a factory's supervisor has put to use for the problem it has now: since it stopped the

@@ -92,15 +92,18 @@ export const supervisionHost = (factory: SupervisedFactory, client: Client, regi
     });
   };
 
-  /** Fetch a file unless an earlier look did. What was published never changes. */
+  /** Where each file that was fetched came from. One that is made again has the name of the one before. */
+  const cameFrom = new Map<string, string>();
+  /** Fetch a file unless an earlier look did. */
   const fetched = (place: string, { name, uri, bytes }: SeenFile) =>
     Effect.gen(function* () {
       const file = pathSegment(name);
       if (uri === null || file === undefined) return { not_fetched: "It is not kept anywhere that a worker can read" };
       const path = join(place, file);
-      if (existsSync(path) && statSync(path).size === bytes) return { path };
+      if (cameFrom.get(path) === uri && existsSync(path) && statSync(path).size === bytes) return { path };
       const content = yield* asLaunch((launch) => client.readPublishedFile({ ...launch, uri }));
       yield* onDisk(() => writeFileSync(path, content));
+      cameFrom.set(path, uri);
       return { path };
     }).pipe(Effect.catch(({ message }) => Effect.succeed({ not_fetched: message })));
 

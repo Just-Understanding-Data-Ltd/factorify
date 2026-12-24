@@ -4,7 +4,7 @@
  * ended the launch, whether or not its worker knows yet, nor what its settings do not allow (INV-WF-117).
  */
 import { takeBackArmTrial } from "@domains/bandit-arms";
-import { changesTried, findSupervisor, isChangeOnRecord, launchInput, listStops, lookedUntil, noteChange, openStop, tryAgainWith } from "@domains/factories";
+import { changesTried, findSupervisor, isChangeOnRecord, isHeldBy, launchInput, listStops, lookedUntil, noteChange, openStop, tryAgainWith } from "@domains/factories";
 import {
   appendFactoryEvent,
   applyRunReset,
@@ -16,7 +16,6 @@ import {
   makeFactoryEventEnvelope,
   pendingCancelRequest,
   planRunReset,
-  runStatus,
   sha256Hex,
 } from "@domains/factory-runs";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite, inTransaction, refuse } from "@factorify/runtime";
@@ -161,20 +160,27 @@ export const recordChange = (deps: ActDeps, claimed: Claimed, { changeId, change
     return { left: done.left, elsewhere };
   });
 
+/** Whether the work of a run is there to be judged, so that sending it back disturbs nothing that is under way. */
+const isMade = ({ status }: { readonly status: string }): boolean => isTerminalRunStatus(status) || status === "waiting-human-review";
+
 /** Why a run may not be sent back by a supervisor, or undefined when it may. */
 const whyNotAgain = (db: ControlPlaneSqlite, factoryId: string, runId: string): ControlPlaneError | undefined => {
   const run = findRunRow(db, runId);
   if (run?.factory_id !== factoryId) return refuse("not_found", `The factory has no run "${runId}"`);
-  if (openStop(db, factoryId)?.stopped_by === "operator") return refuse("conflict", "A person stopped the factory, so nothing of it is made again until they start it");
+  const stop = openStop(db, factoryId);
+  if (stop?.stopped_by === "operator") return refuse("conflict", "A person stopped the factory, so nothing of it is made again until they start it");
   if (run.human_verdict === "good") return refuse("conflict", `A person said that run "${runId}" is good, so it stays as it is`);
   if (listExternalRefs(db, { runId, limit: 100 }).some(({ superseded_at }) => superseded_at === null)) {
     return refuse("conflict", `What run "${runId}" made is published, so making it again would publish it twice. Choose another run that shows the same problem`);
   }
-  const before = lastSentBackBy(db, factoryId, "supervisor");
-  const status = before === undefined ? null : runStatus(db, before);
-  return status === null || isTerminalRunStatus(status) || status === "waiting-human-review"
+  const sentBack = lastSentBackBy(db, factoryId, "supervisor");
+  const before = sentBack === undefined ? undefined : findRunRow(db, sentBack);
+  // After another change the stop lets it through no more, so nothing would ever come of it.
+  const isHeld = before?.status === "queued" && stop !== undefined && isHeldBy(stop, before);
+  if (before && !isMade(before) && !isHeld) return refuse("conflict", `Run "${before.id}" is being made again already (${before.status}). See what comes of it first`);
+  return isMade(run) || (isHeld && runId === before.id)
     ? undefined
-    : refuse("conflict", `Run "${before}" is being made again already (${status}). See what comes of it first`);
+    : refuse("conflict", `Run "${runId}" is under way (${run.status}), so leave it be. Choose one that has ended or waits for a person`);
 };
 
 /** Send a run back to the step that went wrong, and let it through while the factory is stopped. */

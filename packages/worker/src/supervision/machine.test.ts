@@ -159,6 +159,20 @@ describe("a run that a supervisor looks at", () => {
     expect(cp.calls.some(({ path }) => path === "/v1/workers/desk-supervisor/runs/run_look_1/published-file")).toBe(true);
   });
 
+  it("is seen as it is now when it was made again, also when a new file has the name and the size of the one before", async () => {
+    let attempt = 1;
+    const made = () => ({ ...seen, files: [file("notes.txt", 20, { uri: `file:///artifacts/r1/attempt-${attempt}/notes.txt` })] });
+    const { folder, host, cp } = await open({ answers: (operation) => (operation === "read-run" ? { body: made() } : operation === "published-file" ? { body: { take: attempt } } : undefined) });
+    const looked = async () => {
+      await run(asStep(host.lookAtRun("r1", [])));
+      return readFileSync(join(folder, ".factorify", "looks", "r1", "notes.txt"), "utf8");
+    };
+    expect([await looked(), await looked()]).toEqual(['{"ok":true,"take":1}', '{"ok":true,"take":1}']);
+    expect(cp.calls.filter(({ path }) => path.endsWith("/published-file"))).toHaveLength(1);
+    attempt = 2;
+    expect(await looked()).toBe('{"ok":true,"take":2}');
+  });
+
   it("is told of also when one of its files cannot be had, and not at all when the factory has no such run", async () => {
     const { host } = await open({ answers: (operation, body) => (operation === "published-file" ? { status: 404, body: { error: "The file is gone" } } : answers(operation, body)) });
     expect(JSON.stringify(await run(asStep(host.lookAtRun("r1", []))))).toContain("The file is gone");

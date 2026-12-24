@@ -6,10 +6,11 @@
  */
 import { runsWithConversation } from "@domains/agents";
 import {
-  asksWithin,
   factoriesWithLaunch,
   type FactoryRow,
   findSupervisor,
+  isAskOpen,
+  lastLooks,
   listLaunches,
   lookedUntil,
   openStop,
@@ -175,7 +176,9 @@ const launch = (deps: Pick<Deps, "db">, { id: factoryId, name: factoryName }: Fa
   const { orm } = deps.db;
   const recent = listLaunches(orm, factoryId, RECENT_LAUNCHES).map(({ id }) => id);
   const talked = runsWithConversation(orm, recent);
-  const goesOnFrom = recent.find((id) => talked.has(id));
+  // An agent that keeps no conversation of its own has no name for one, and is told what was said in the last look.
+  const [last] = lastLooks(orm, factoryId, 1);
+  const goesOnFrom = recent.find((id) => talked.has(id) || id === last?.launchId);
   const input: LaunchInput = { factoryId, factoryName, supervisor, ...(goesOnFrom === undefined ? {} : { goesOnFrom }), ...(cutShort ? { cutShort } : {}) };
   return insertBuiltInRun(deps.db, LAUNCHES, { title: `Look after ${factoryName}`, input, requiredCapabilities: [codeCapability(factoryId)], now });
 };
@@ -245,13 +248,7 @@ export const attendFactory = (deps: Deps, factoryId: string, now: Date): Effect.
     const due = Math.min(Date.parse(current.next_look_at), now.getTime() + every);
     const { span, isAsked, open } = yield* attempt("get", () => {
       const of: Span = { since: lookedUntil(orm, factoryId) ?? current.first_seen_at, until: at };
-      const [newest] = listLaunches(orm, factoryId, 1);
-      return {
-        span: of,
-        // One that was asked for before the newest launch began is that one's to answer.
-        isAsked: asksWithin(orm, factoryId, of).some((ask) => newest === undefined || ask.at > newest.createdAt),
-        open: openLaunch === null ? undefined : findRunRow(orm, openLaunch),
-      };
+      return { span: of, isAsked: isAskOpen(orm, factoryId, of), open: openLaunch === null ? undefined : findRunRow(orm, openLaunch) };
     });
     const isTime = current.is_on && now.getTime() >= due;
     const next_look_at = isTime ? nextAfter(due, every, now.getTime()) : new Date(due).toISOString();

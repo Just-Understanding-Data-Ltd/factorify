@@ -77,6 +77,19 @@ describe("a supervisor that is due", () => {
     expect(inputOf(newest())).toMatchObject({ payload: { goesOnFrom: first } });
   }));
 
+  // @spec INV-WF-114
+  test("goes on with it also when its agent keeps no conversation of its own, and so has no name for it", () => Effect.gen(function* () {
+    yield* openFilms();
+    yield* film("one");
+    yield* sweepAfter(30);
+    const attempt = yield* begin();
+    yield* attempt.step("look-1", looked());
+    yield* attempt.finish(ok({ looks: 1, found: "All is well" }));
+    yield* film("two");
+    yield* sweepAfter(30);
+    expect(inputOf(newest())).toMatchObject({ payload: { goesOnFrom: attempt.runId } });
+  }));
+
   test("looks when runs have waited for long and nothing comes out of them", () => Effect.gen(function* () {
     yield* openFilms();
     yield* t.push("stuck", "films");
@@ -120,6 +133,33 @@ describe("a supervisor that is ended", () => {
     expect(inputOf(newest())).toMatchObject({ payload: { goesOnFrom: attempt.runId, cutShort: { by: "person", why: "You are in my way" } } });
     // The factory runs, so there is nothing to tell.
     expect(yield* told()).toEqual([]);
+  }));
+
+  // @spec INV-WF-115
+  test("by a person stays away for a full `every` also when they had asked it something before they ended it", () => Effect.gen(function* () {
+    yield* openFilms();
+    yield* film("one");
+    yield* sweepAfter(30);
+    const attempt = yield* begin();
+    later(MINUTE);
+    yield* ask("The captions are too small");
+    yield* sweep();
+    later(MINUTE);
+    yield* kill("Leave it, I do it myself");
+    expect(yield* attempt.finish()).toBe("cancelled");
+    yield* sweepAfter(29);
+    expect(statuses()).toEqual(["cancelled"]);
+    yield* sweepAfter(30);
+    expect(statuses()).toEqual(["queued", "cancelled"]);
+
+    // What they ask once they have ended it is a new wish, also while its worker has yet to stop.
+    const next = yield* begin();
+    yield* kill();
+    later(1000);
+    yield* ask("Look at the outfits instead");
+    expect(yield* next.finish()).toBe("cancelled");
+    yield* sweep();
+    expect(statuses()).toEqual(["queued", "cancelled", "cancelled"]);
   }));
 
   test("leaves the factory stopped, which people are told of with when it is back", () => Effect.gen(function* () {
