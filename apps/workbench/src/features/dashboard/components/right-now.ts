@@ -27,7 +27,7 @@ export const RightNow = <Msg>(
     said("queued", fmtNumber(queued), " queued or waiting", undefined, WorkbenchRoute.Queue({ search: { bucket: "queued" } })),
     said("waiting", fmtNumber(waiting), " waiting for you", waiting > 0 ? "bg-amber-400" : undefined, WorkbenchRoute.Annotate({ search: {} })),
     online === 0 ? said("workers", "No", " worker online", "bg-rose-400") : said("workers", `${online} of ${workers.length}`, " workers online"),
-    enforced && cap !== null ? said("spend", fmtUsd(spendTodayMillicents), ` of today's ${fmtUsd(cap)} spent`) : null,
+    enforced && cap !== null ? said("spend", fmtUsd(spendTodayMillicents), ` of ${fmtUsd(cap)} spent today (UTC)`) : null,
   );
 };
 

@@ -5,7 +5,7 @@ import { beforeEach, describe, it, vi } from "vitest";
 import { toast, ToastProvider } from "../../../components/ui/sonner";
 import type { WorkflowScheduleRow } from "../../../lib/types";
 import { anyAnswer, button, choice, escaped } from "../../../testing";
-import { armRow, banditsData, busy, factories, factoryRow, scheduleRow } from "../../../testing/fixtures";
+import { armRow, banditsData, busy, factories, factoryRow, queueRow, scheduleRow } from "../../../testing/fixtures";
 import { CreateScheduleCommand, UpdateScheduleCommand } from "../queries";
 import { NEW_TIMING } from "../timing-choice";
 import { ScheduleForm, ScheduleFormEvents } from "./schedule-form";
@@ -33,7 +33,7 @@ const open = (schedule: WorkflowScheduleRow | null = null, schedules: ReadonlyAr
     .loaded("schedules", { schedules, presets: [] })
     .loaded("factories", made)
     .loaded("bandits", banditsData(arms))
-    .loaded("queues", ["default", "slow"]);
+    .loaded("queues", [queueRow("default"), queueRow("slow"), queueRow("gpu", { kind: "resource" })]);
 const box = (name: string | RegExp) => role("textbox", { name });
 const select = (name: string | RegExp) => role("combobox", { name });
 const create = button("Create schedule");

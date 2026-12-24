@@ -4,7 +4,7 @@ import type { AnswerOf, controlPlaneContracts as cp } from "@factorify/applicati
 import { defaultWorkflowDetailViewConfig, type Finding } from "@factorify/application/control-plane/schemas";
 import { type RunEntry, RunEntrySchema } from "@factorify/sdk/protocol";
 import { WorkbenchApiError } from "../lib/errors";
-import type { ApprovalRow, BanditArmRow, BanditsPageData, FactoryRow, GepaState, NotificationRow, OutcomesData, ProviderCredentialView, RunActivityRow, RunRow, Supervision, WebhookTriggerView, WorkerRow, WorkflowHierarchyData, WorkflowScheduleRow } from "../lib/types";
+import type { ApprovalRow, BanditArmRow, BanditsPageData, FactoryRow, GepaState, NotificationRow, OutcomesData, ProviderCredentialView, QueueRow, RunActivityRow, RunRow, Supervision, WebhookTriggerView, WorkerRow, WorkflowHierarchyData, WorkflowScheduleRow } from "../lib/types";
 
 type EntryJson = typeof RunEntrySchema.Encoded;
 const decodeEntry = Schema.decodeSync(RunEntrySchema);
@@ -114,6 +114,11 @@ export const factoryRow = (id: string, over: Partial<FactoryRow> = {}): FactoryR
   agents: [],
   payloadFields: [],
   ...over,
+});
+
+export const queueRow = (id: string, over: Partial<QueueRow> = {}): QueueRow => ({
+  id, kind: "intake", status: "active", min_concurrency: 1, max_concurrency: 4, cwnd: 4, ssthresh: 8, rtt_ewma_ms: null, consecutive_failures: 0, last_failure_sig: null,
+  updated_at: "2026-12-21T07:00:00Z", spend_cap_millicents: null, healthy_streak: 0, shrunk_at: null, last_signal: null, running: 0, adapting: false, limit: 4, ...over,
 });
 
 /** Something that waits for a person. */

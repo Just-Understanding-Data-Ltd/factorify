@@ -78,11 +78,7 @@ export class DrainWorkerCommand extends Command.Service<DrainWorkerCommand>()("w
   static readonly layer = this.toLayer((worker) => api.ask(cp.workers.drainWorker, worker));
 }
 
-export class BackupDbCommand extends Command.Service<BackupDbCommand>()("workbench/BackupDb", {
-  success: cp.admin.backupDatabase.output,
-  error: WorkbenchApiError,
-  invalidates: () => [DashboardTag, AuditTag],
-}) {
+export class BackupDbCommand extends Command.Service<BackupDbCommand>()("workbench/BackupDb", asking(cp.admin.backupDatabase, [DashboardTag, AuditTag])) {
   // It is uploaded as well.
   static readonly layer = this.toLayer(() => api.ask(cp.admin.backupDatabase, {}, { minutes: 15 }));
 }

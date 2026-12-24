@@ -176,7 +176,7 @@ describe("before there is anything to read", () => {
   });
 
   it("keeps what it has when only the newest could not be loaded, and says so", () => {
-    shown(worked()).loadFailed("conversation", busy).expect(text("Here it is")).toExist().expect(role("alert")).toHaveText(/What is new could not be loaded: The control plane is busy/);
+    shown(worked()).loadFailed("conversation", busy).expect(text("Here it is")).toExist().expect(role("alert")).toHaveText(/could not be read again: The control plane is busy/);
   });
 });
 

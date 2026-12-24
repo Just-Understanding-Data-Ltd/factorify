@@ -34,8 +34,9 @@ const slugOf = (name: string) => name.trim().toLowerCase().replace(/[^a-z0-9._-]
 
 /** What is known of an agent, and what a new provider of it is made with. */
 const planFor = (agent: Agent, name: string) => {
-  const [info] = PROVIDER_CATALOG.filter(({ id }) => id === agent);
-  const protocol = info?.protocol ?? agent;
+  const info = PROVIDER_CATALOG.find(({ id }) => id === agent);
+  if (info === undefined) return undefined;
+  const { protocol, displayName } = info;
   const { takesSignIn, settingsFolder } = settingsForProtocol(protocol);
   const slug = slugOf(name);
   // A service is known by its own name, and not by the kind that it is.
@@ -43,7 +44,7 @@ const planFor = (agent: Agent, name: string) => {
   const isSignedInHere = takesSignIn && infoForProtocol(protocol)?.signInElsewhere === undefined;
   return {
     protocol,
-    displayName: info?.displayName ?? agent,
+    displayName,
     providerId,
     takesSignIn,
     /** What keeps its account apart from that of the first one, or `undefined` where nothing here can. */
@@ -74,8 +75,9 @@ export const AddProvider = Html.component({
     FolderTyped: ($, { folder }) => $.evolve({ folder }),
     Confirmed: ($) => {
       const { agent, name, isBusy } = $.model;
-      if (agent === null || isBusy) return $.model;
-      const { protocol, providerId, takesSignIn, folder } = planFor(agent, name);
+      const plan = agent === null ? undefined : planFor(agent, name);
+      if (plan === undefined || isBusy) return $.model;
+      const { protocol, providerId, takesSignIn, folder } = plan;
       if (providerId === "" || $.props.takenIds.includes(providerId)) return $.model;
       const homePath = folder === undefined ? "" : ($.model.folder ?? folder).trim();
       return $.evolve({ isBusy: true, refusal: null }).run(

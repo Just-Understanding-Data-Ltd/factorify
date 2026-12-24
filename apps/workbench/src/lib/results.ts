@@ -3,12 +3,10 @@ import { AsyncResult } from "effect/reactivity";
 import { Command } from "effect/ui";
 import type { WorkbenchApiError } from "@wb/lib/errors";
 
-/** What a query has loaded, or `otherwise` while it has not. */
-export const loadedOr = <A, E, B>(result: AsyncResult.AsyncResult<A, E>, otherwise: B): A | B =>
-  result._tag === "Success" ? result.value : otherwise;
+/** What a query last loaded, also when reading it again has failed since, or `otherwise` while it has loaded nothing. */
+export const loadedOr = <A, E, B>(result: AsyncResult.AsyncResult<A, E>, otherwise: B): A | B => AsyncResult.getOrElse(result, () => otherwise);
 
-/** What a query last loaded, also when reading it again has failed since; null while it has loaded nothing. */
-export const lastLoaded = <A, E>(result: AsyncResult.AsyncResult<A, E>): A | null => Option.getOrNull(AsyncResult.value(result));
+export const lastLoaded = <A, E>(result: AsyncResult.AsyncResult<A, E>): A | null => loadedOr(result, null);
 
 /** The same as a result, for who has to know when it was read or that it never was. */
 export const lastRead = <A, E>(result: AsyncResult.AsyncResult<A, E>): AsyncResult.AsyncResult<A, E> =>

@@ -16,7 +16,7 @@ import { DismissCommand, NotificationsQuery } from "@wb/features/notifications/q
 import { clock } from "@wb/lib/clock";
 import { Busy } from "@wb/lib/field-schemas";
 import { FactoriesQuery, refresh } from "@wb/lib/queries";
-import { answeredBy, lastLoaded, whyNotLoaded } from "@wb/lib/results";
+import { answeredBy, lastLoaded, lastRead, whyNotLoaded } from "@wb/lib/results";
 import { navigatePush, WorkbenchRoute } from "@wb/lib/routes";
 import type { FactoryRow } from "@wb/lib/types";
 
@@ -84,9 +84,9 @@ export const FactoryPage = Html.component({
     const onGo = (route: typeof WorkbenchRoute.Type) => Message.WentTo({ route });
     const supervision = lastLoaded(h.queries.supervision);
     const notifications = lastLoaded(h.queries.notifications) ?? [];
-    const why = whyNotLoaded(h.queries.supervision) ?? whyNotLoaded(h.queries.notifications);
+    const why = whyNotLoaded(h.queries.factories) ?? whyNotLoaded(h.queries.supervision) ?? whyNotLoaded(h.queries.notifications);
 
-    return QueryView(h, h.queries.factories, {
+    return QueryView(h, lastRead(h.queries.factories), {
       errorTitle: "The factory can't be read",
       onRetry: Message.AskedAgain(),
       isEmpty: (factories) => !factories.some(({ id }) => id === factoryId),

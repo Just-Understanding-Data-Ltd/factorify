@@ -52,6 +52,9 @@ const scoreIn = Schema.decodeUnknownOption(Schema.FiniteFromString.pipe(Schema.c
 const readScore = (typed: string): { readonly minScore: number | null } | undefined =>
   typed.trim() === "" ? { minScore: null } : Option.getOrUndefined(Option.map(scoreIn(typed.trim()), (minScore) => ({ minScore })));
 
+/** The last of its runs that waited went on, and with it the button that somebody pressed for that. */
+export const FactoryApprovalEvents = UiSchema.TaggedEnum({ NoneWaits: {} });
+
 export const FactoryApproval = Html.component({
   name: "FactoryApproval",
   props: Schema.Struct({
@@ -73,6 +76,7 @@ export const FactoryApproval = Html.component({
     lettingGo: Busy,
   }),
   message: Message,
+  events: FactoryApprovalEvents,
 }).make({
   init: () => ({ picked: null, score: null, wrong: false, lettingGo: false }),
   update: ($, message) => {
@@ -109,7 +113,10 @@ export const FactoryApproval = Html.component({
         $.evolve({ lettingGo: true }).run(
           LetGoOnCommand.make({ factoryIds: [factoryId] }).pipe(Command.afterRefetch("5 seconds"), answeredBy((why) => Message.NotLetGo({ why }))((answer) => Message.WentOn(answer))),
         ),
-      WentOn: (answer) => $.send(ToastProvider, wentOnToast(answer)).evolve({ lettingGo: false }),
+      WentOn: (answer) => {
+        const told = $.send(ToastProvider, wentOnToast(answer)).evolve({ lettingGo: false });
+        return answer.waiting === 0 ? told.emit(FactoryApprovalEvents.NoneWaits()) : told;
+      },
       NotLetGo: ({ why }) => $.send(ToastProvider, notLetGoToast(why)).evolve({ lettingGo: false }),
       OpenedReviews: () => $.run(navigatePush(WorkbenchRoute.Annotate({ search: { factory: factoryId, queue: "waiting" } }))),
     });
@@ -145,8 +152,7 @@ export const FactoryApproval = Html.component({
           h.span.class("mr-1 text-amber-300").children(`${counted(waiting, "run waits", "runs wait")} for you`),
           Button(h, { variant: "outline", size: "xs" }).on("click", Message.OpenedReviews()).children("Review them"),
           mode !== "needs_human_approve" &&
-            Button(h, { variant: "outline", size: "xs", props: { disabled: model.lettingGo } })
-              .on("click", Message.LetGo())
+            Button(h, { variant: "outline", size: "xs", props: { disabled: model.lettingGo, focusableWhenDisabled: true }, onPress: Message.LetGo() })
               .children(mode === "review_after" ? "Let them go on" : "Let those that score enough go on"),
         ),
     );

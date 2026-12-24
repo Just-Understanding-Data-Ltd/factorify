@@ -9,7 +9,7 @@ import { factoryName } from "@wb/components/shared/run-columns";
 import { Button } from "@wb/components/ui/button";
 import { DataTable } from "@wb/components/ui/data-table";
 import { AlertDialog } from "@wb/components/ui/dialog";
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@wb/components/ui/empty";
+import { Empty } from "@wb/components/ui/empty";
 import { ToastProvider, toast } from "@wb/components/ui/sonner";
 import { ArmAgentsModal } from "@wb/features/bandits/components/arm-agents-modal";
 import { ArmChoice, whatDecays } from "@wb/features/bandits/components/arm-choice";
@@ -187,13 +187,9 @@ export const BanditsPage = Html.component({
     );
 
     const nothing = (isFiltered: boolean) =>
-      Empty(h, { class: "border border-border/60 py-10" }).children(
-        EmptyHeader(h).children(
-          EmptyTitle(h).children(isFiltered ? "No arm matches these filters" : "No arms yet"),
-          isFiltered ? null : EmptyDescription(h).children("Give a factory arms in its code, and load it again. Its new runs are then shared out between them."),
-        ),
-        isFiltered && Button(h, { variant: "outline", size: "sm" }).on("click", () => BanditsMsg.ClearFilters()).children("Clear filters"),
-      );
+      isFiltered
+        ? Empty(h, { title: "No arm matches these filters", action: Button(h, { variant: "outline", size: "sm" }).on("click", () => BanditsMsg.ClearFilters()).children("Clear filters") })
+        : Empty(h, { title: "No arms yet", text: "Give a factory arms in its code, and load it again. Its new runs are then shared out between them." });
 
     const table = (arms: ReadonlyArray<BanditArmRow>) => {
       const rows = found();

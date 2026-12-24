@@ -2,7 +2,7 @@
 import { counted, isTerminalRunStatus, readJsonPath, type WorkflowDetailViewConfig } from "@factorify/application/control-plane/schemas";
 import { isNote, passes } from "@factorify/sdk/protocol";
 import { Schema } from "effect";
-import { fmtDateTime, fmtDuration, fmtUsd, parseJsonSafe } from "../../lib/format";
+import { fmtDateTime, fmtDuration, fmtNumber, fmtUsd, parseJsonSafe } from "../../lib/format";
 import { currentEntries } from "../../lib/run-entries";
 import { RUN_WAITING_FOR_HUMAN, stepWords, workedMs } from "../../lib/run-status";
 import type { WorkflowHierarchyData } from "../../lib/types";
@@ -37,14 +37,15 @@ const workOn = (activities: WorkflowHierarchyData["activities"]) => {
   };
 };
 
-/** What a run scored, with what it lacks to pass. */
+/** What a run scored, with what it lacks to pass. A score just below the mark is not rounded up to it. */
 const scoreOf = ({ rubric_score: score, blocker_count, pass_threshold: mark }: WorkflowHierarchyData["run"]): RunFact | null => {
   if (score === null) return null;
   const blockers = blocker_count ?? 0;
   const lacks = [...(score < mark ? [`${mark} to pass`] : []), ...(blockers > 0 ? [counted(blockers, "blocker")] : [])];
+  const reachesIt = score < mark && Math.round(score * 10) / 10 >= mark;
   return {
     label: "Score",
-    value: `${Math.round(score * 10) / 10} out of 100`,
+    value: `${fmtNumber(reachesIt ? Math.floor(score * 10) / 10 : score)} out of 100`,
     isGood: passes({ score, blockers }, mark),
     ...(lacks.length === 0 ? {} : { more: lacks.join(", ") }),
   };

@@ -11,10 +11,11 @@ import { controlClass, LabelledField } from "@wb/components/ui/labelled-field";
 import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { ToastProvider, toast } from "@wb/components/ui/sonner";
 import { BanditsQuery } from "@wb/features/bandits/queries";
+import { QueuesQuery } from "@wb/features/queues/queries";
 import { actionsId } from "@wb/features/schedules/components/list-row";
 import { ArmField, armName, FactoryAndName, FormNotice, QueueField } from "@wb/features/schedules/components/run-fields";
 import { WhenFields } from "@wb/features/schedules/components/when-fields";
-import { CreateScheduleCommand, IntakeQueuesQuery, SchedulesQuery, UpdateScheduleCommand } from "@wb/features/schedules/queries";
+import { CreateScheduleCommand, SchedulesQuery, UpdateScheduleCommand } from "@wb/features/schedules/queries";
 import { changesIn, subjectOf, withFactory } from "@wb/features/schedules/run-target";
 import { draftOf, fieldsIn, newDraft, OVERLAPS, readDraft, restInWords, type ScheduleDraft, ScheduleDraftSchema, whatBatchLacks } from "@wb/features/schedules/schedule-draft";
 import { nextInWords, obstacleInWords, unmetNeeds } from "@wb/features/schedules/schedule-row-words";
@@ -76,7 +77,7 @@ export const ScheduleForm = Html.component({
     schedules: { query: SchedulesQuery, args: () => ({}) },
     factories: { query: FactoriesQuery, args: () => ({}) },
     bandits: { query: BanditsQuery, args: () => ({}) },
-    queues: { query: IntakeQueuesQuery, args: () => ({}) },
+    queues: { query: QueuesQuery, args: () => ({}) },
   },
 }).make({
   init: ({ props: { saved, timing } }) => ({ draft: saved === null ? newDraft(timing, ownZone()) : draftOf(saved), restOpen: null, busy: false, refusal: null }),

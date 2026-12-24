@@ -27,7 +27,7 @@ const answering = (says: { readonly providers?: ReadonlyArray<object>; readonly 
 
 // Each of these puts something new above the settings, and once that made them anew, with nothing typed in them.
 it.each([
-  { news: "the providers can't be read again", happens: () => answering({}, "/v1/providers"), says: "The providers could not be read" },
+  { news: "the providers can't be read again", happens: () => answering({}, "/v1/providers"), says: "This may be out of date" },
   { news: "the last worker went away", happens: () => answering({ workers: [] }), says: "No worker is connected" },
   { news: "its limits are known", happens: () => answering({ providers: providers.map((provider) => ({ ...provider, remaining: limitsLeft([WEEKLY]) })) }), says: "What is left of its subscription" },
 ])("keeps the field that a person types a key in when $news", ({ happens, says }) => {

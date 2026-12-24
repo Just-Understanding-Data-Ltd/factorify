@@ -124,6 +124,6 @@ describe("the webhooks", () => {
 
   it("are read again together with the factories that a new one needs", () => {
     HtmlScene.start(WebhooksSection, { now, origin: "" }).loadFailed("webhooks", busy).loadFailed("factories", busy)
-      .expect(text("The webhooks could not be loaded")).toExist().click(button("Retry")).expectHas(refresh("all"));
+      .expect(text("The webhooks could not be loaded")).toExist().click(button("Try again")).expectHas(refresh("all"));
   });
 });

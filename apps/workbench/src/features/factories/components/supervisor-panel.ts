@@ -1,4 +1,5 @@
 /** The supervisor of a factory: what it does or when it looks next, how to have it look, end it or keep it away, and what it found before. */
+import { MOST_TOLD } from "@factorify/application/control-plane/schemas";
 import { standingSessionId } from "@factorify/sdk/protocol";
 import type { Html } from "effect/ui/html";
 import { Folded } from "@wb/components/shared/folded";
@@ -13,9 +14,6 @@ import { launchInWords, settingsInWords, standingInWords } from "@wb/features/fa
 import { conversationPage, type WorkbenchRouteValue } from "@wb/lib/routes";
 import type { Supervision } from "@wb/lib/types";
 import { cn } from "@wb/lib/utils";
-
-/** How many characters it can be told at a time. */
-const MOST_CHARACTERS = 4000;
 
 interface Options<Msg> {
   readonly supervision: Supervision;
@@ -44,7 +42,7 @@ export const SupervisorPanel = <Msg>(h: Html.H<Msg>, { busy, message, now, onEnd
   }
   const { dot, text, title } = standingInWords(supervision, now);
   const { length } = message.trim();
-  const isTooLong = length > MOST_CHARACTERS;
+  const isTooLong = length > MOST_TOLD;
   return Section(
     h,
     { title: "Supervisor" },
@@ -71,7 +69,7 @@ export const SupervisorPanel = <Msg>(h: Html.H<Msg>, { busy, message, now, onEnd
         }),
         Button(h, { class: "sm:h-9", props: { disabled: busy || isEnding || isTooLong } }).on("click", onLook).children(length === 0 ? "Look now" : "Send, and look now"),
       ),
-      isTooLong && h.p.attr("role", "status").class("text-xs text-destructive").children(`This has ${length} characters, and it takes ${MOST_CHARACTERS} at a time.`),
+      isTooLong && h.p.attr("role", "status").class("text-xs text-destructive").children(`This has ${length} characters, and it takes ${MOST_TOLD} at a time.`),
     ),
   );
 };

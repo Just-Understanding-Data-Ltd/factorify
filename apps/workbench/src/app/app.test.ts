@@ -85,11 +85,30 @@ it("counts what waits for a person beside the notifications, on a phone too", ()
     .expectHas(navigatePush(WorkbenchRoute.Notifications()));
 });
 
+it("does not say that there are a hundred notifications when the list of them just stops there", () => {
+  HtmlScene.start(App, { route: WorkbenchRoute.Providers({ search: {} }) })
+    .loaded("approvals", [])
+    .loaded("notifications", Array.from({ length: 100 }, (_, n) => notification({ id: `alert-${n}` })))
+    .expect(HtmlLocator.role("link", { name: "Notifications" })).toHaveText("99+");
+});
+
 // Whatever happened while the event stream was down stayed unseen: the dashboard, the queues and the approvals.
 it("reads everything again once the event stream is back, and nothing when it first connects", () => {
   const first = HtmlScene.start(App, { route: WorkbenchRoute.Providers({ search: {} }) }).keepPending("approvals").keepPending("notifications").subscription("workbench/SseEvents", { _tag: "SseConnected" });
   expect(first.pending).toEqual([]);
   first.subscription("workbench/SseEvents", { _tag: "SseConnected" }).expectHas(refresh("all"));
+});
+
+// An open page went on saying that a run was running and all workers were online, long after the control plane was gone.
+it("says that a page may be out of date once the connection is lost and cannot be made again, until it is back", () => {
+  const page = HtmlScene.start(App, { route: WorkbenchRoute.Providers({ search: {} }) }).keepPending("approvals").keepPending("notifications");
+  const notice = () => page.expect(HtmlLocator.role("status"));
+  page.subscription("workbench/SseEvents", { _tag: "SseConnected" }).subscription("workbench/SseEvents", { _tag: "SseLost" });
+  notice().toHaveText("");
+  page.subscription("workbench/SseEvents", { _tag: "SseLost" });
+  notice().toHaveText(/^No connection to Factorify/);
+  page.subscription("workbench/SseEvents", { _tag: "SseConnected" });
+  notice().toHaveText("");
 });
 
 // A browser lets all its tabs hold six connections to one address, so the seventh tab with a stream of its own never loaded.

@@ -1,14 +1,13 @@
 /** One run under review: the page it is reviewed on, or the one it is compared with another on, and what becomes of the reviewer's answer. */
 import { type ReviewEvent, ReviewEvents, standardPage } from "@factorify/sdk/review";
 import { Schema } from "effect";
-import { AsyncResult } from "effect/reactivity";
 import { Command, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { CompareWith } from "@wb/features/review/components/compare-with";
 import { loading, notice, onItsPage } from "@wb/features/review/components/its-page";
 import { ReviewSettingsForm } from "@wb/features/review/components/review-settings-form";
 import { RunComparison } from "@wb/features/review/components/run-comparison";
-import { QueryView } from "@wb/components/shared/query-view";
+import { OutOfDate, QueryView } from "@wb/components/shared/query-view";
 import { StatusBadge } from "@wb/components/shared/status-badge";
 import { Button } from "@wb/components/ui/button";
 import { toast, ToastProvider } from "@wb/components/ui/sonner";
@@ -18,7 +17,7 @@ import { GitBranchIcon, Settings2Icon } from "@wb/lib/icons";
 import { choosePage, reviewPages } from "@wb/features/review/review-pages";
 import { OpenComparisonCommand, ReviewQuery, SubmitReviewCommand } from "@wb/features/review/queries";
 import { refresh } from "@wb/lib/queries";
-import { answeredBy, lastLoaded } from "@wb/lib/results";
+import { answeredBy, lastLoaded, whyNotLoaded } from "@wb/lib/results";
 import { openRun } from "@wb/lib/routes";
 import { VERDICT_WORDS } from "@wb/lib/run-status";
 import { filled } from "@wb/lib/table-url-state";
@@ -149,11 +148,12 @@ export const RunReview = Html.component({
   },
   view: (h, model) => {
     const subject = lastLoaded(h.queries.subject);
+    const why = whyNotLoaded(h.queries.subject);
     if (subject === null) {
       const [next] = h.props.others;
       return h.div.class("space-y-3").children(
         QueryView(h, h.queries.subject, { errorTitle: "This run can't be shown", onRetry: Message.Retried(), render: () => loading(h) }),
-        AsyncResult.isFailure(h.queries.subject) && next !== undefined && Button(h, { variant: "outline", size: "sm" }).on("click", Message.PassedBy({ runId: next })).children("Go on to the next run"),
+        why !== null && next !== undefined && Button(h, { variant: "outline", size: "sm" }).on("click", Message.PassedBy({ runId: next })).children("Go on to the next run"),
       );
     }
 
@@ -186,7 +186,7 @@ export const RunReview = Html.component({
               ]),
         ),
       ),
-      AsyncResult.isFailure(h.queries.subject) && notice(h, "This may be out of date", "The run could not be read again. What you have filled in is still here."),
+      why !== null && OutOfDate(h, { why, onRetry: Message.Retried() }),
       (h.props.entry !== undefined || model.began !== null) && review === null && !compared && !model.sending &&
         notice(h, "This review no longer waits", "It has been answered, or the run has moved on and asks for it again if it still needs it. The run as it is now is below."),
       review !== null && model.began !== null && model.began !== review.name && !compared && !model.sending &&

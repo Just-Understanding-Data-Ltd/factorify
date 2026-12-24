@@ -15,6 +15,7 @@ import { DayAndTime } from "@wb/components/shared/when";
 import { Button } from "@wb/components/ui/button";
 import { DataTable, type DataTableColumn } from "@wb/components/ui/data-table";
 import { NullableString } from "@wb/lib/field-schemas";
+import { inPercent } from "@wb/lib/format";
 import { mergeUrlSearch, readTableUrlState, TableChange, turnPage } from "@wb/lib/table-url-state";
 import { Icon } from "@wb/lib/icon";
 import { SearchIcon, XIcon } from "@wb/lib/icons";
@@ -38,7 +39,7 @@ type Message = typeof Message.Type;
 /** How many there are, and how often the judge says what people say. */
 const summaryOf = ({ alignment, total }: AnswerOf<typeof cp.annotations.listAnnotations>): string => {
   const { agreementRate, totalPairs } = alignment;
-  return `${counted(total, "annotation")}${totalPairs > 0 ? `. The judge agrees with ${Math.round(agreementRate * 100)}% of ${counted(totalPairs, "verdict")}` : ""}.`;
+  return `${counted(total, "annotation")}${totalPairs > 0 ? `. The judge agrees with ${inPercent(agreementRate)}% of ${counted(totalPairs, "verdict")}` : ""}.`;
 };
 
 export const AnnotationsPage = Html.component({

@@ -11,6 +11,7 @@ import { Section } from "@wb/components/shared/section";
 import { FactoryShapeQuery } from "@wb/features/dashboard/queries";
 import { Icon } from "@wb/lib/icon";
 import { ChevronDownIcon } from "@wb/lib/icons";
+import { lastLoaded } from "@wb/lib/results";
 import { factoryPage, navigatePush, runPage, WorkbenchRoute, type WorkbenchRouteValue } from "@wb/lib/routes";
 import type { FactoryRow } from "@wb/lib/types";
 import { cn } from "@wb/lib/utils";
@@ -28,11 +29,10 @@ export const FactoryShape = Html.component({
   init: () => ({}),
   update: { WentTo: ($, { route }) => $.run(navigatePush(route)) },
   view: (h) => {
-    const { shape } = h.queries;
+    const shape = lastLoaded(h.queries.shape);
     const line = h.p.class("text-xs text-muted-foreground");
-    if (shape._tag === "Failure") return line.children("Its latest run could not be loaded.");
-    if (shape._tag !== "Success") return line.children("Loading its latest run...");
-    const { latest } = shape.value;
+    if (shape === null) return line.children(h.queries.shape._tag === "Failure" ? "Its latest run could not be loaded." : "Loading its latest run...");
+    const { latest } = shape;
     if (latest === null) return line.children("No run of its workflow yet. The first one will show its steps.");
     const { run, entries } = latest;
     return h.div.class("space-y-2").children(

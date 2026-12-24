@@ -61,8 +61,15 @@ describe("the benchmarks", () => {
       .loadFailed("detail", busy)
       .expect(text("Busy")).toExist()
       .expect(button(/^suite-2/)).toExist()
-      .click(button("Retry"))
+      .click(button("Try again"))
       .expectHas(refresh("all"));
+  });
+
+  it("say how to begin when there is no suite, and how a run is added to one", () => {
+    HtmlScene.start(BenchmarksPage, {}).loaded("suites", []).loaded("bandits", bandits).loaded("factories", factories)
+      .expect(text("No suites yet. Click New Suite to make one.")).toExist().expect(button("New Suite")).toExist();
+    listed().loaded("detail", { suite, cases: [], runs: [] })
+      .expect(text(`No cases frozen yet. Add a run on the command line: factorify cp benchmarks.addCase --suiteId ${suite.id} --runId <run id>`)).toExist();
   });
 
   it("are made from the form", () => {

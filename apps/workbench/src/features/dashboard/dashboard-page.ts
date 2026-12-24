@@ -1,6 +1,6 @@
 import { DateTime, Equal, Schema } from "effect";
-import { Component, Head, UiSchema } from "effect/ui";
-import { Html, HtmlCommand } from "effect/ui/html";
+import { Head, UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
 import { DateRangePicker } from "@wb/components/shared/date-range-picker";
 import { LoadProblem } from "@wb/components/shared/query-view";
 import { Skeleton } from "@wb/components/ui/skeleton";
@@ -23,6 +23,7 @@ import {
   readAgain,
 } from "@wb/features/dashboard/queries";
 import { DismissCommand, NotificationsQuery } from "@wb/features/notifications/queries";
+import { focusOn } from "@wb/lib/focus";
 import { clock } from "@wb/lib/clock";
 import { DateRange, dateRangeSearch, dayIn, readDateRange } from "@wb/lib/date-range";
 import { Busy } from "@wb/lib/field-schemas";
@@ -48,7 +49,7 @@ const DashboardMsg = UiSchema.TaggedEnum({
 });
 
 const ends = answeredBy((why) => DashboardMsg.Failed({ why }));
-const toNewQueue = HtmlCommand.focus(NewQueueButton, () => Component.noop);
+const toNewQueue = focusOn(NewQueueButton);
 const did = (what: string) => ends(() => DashboardMsg.Did({ what }));
 
 const DashboardModel = Schema.Struct({
@@ -101,7 +102,7 @@ export const DashboardPage = Html.component({
       DraftedQueue: ({ draft }) => {
         const drafted = $.evolve({ draft });
         if (draft === null) return drafted.run(toNewQueue);
-        return $.model.draft === null ? drafted.run(HtmlCommand.focus(NameField, () => Component.noop)) : drafted;
+        return $.model.draft === null ? drafted.run(focusOn(NameField)) : drafted;
       },
       CreatesQueue: () => {
         const { draft } = $.model;

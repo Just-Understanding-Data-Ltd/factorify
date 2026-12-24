@@ -94,6 +94,7 @@ const AppMsg = UiSchema.TaggedEnum({
   Navigate: { route: WorkbenchRoute },
   VisibilityChanged: { visible: Schema.Boolean },
   SseConnected: {},
+  SseLost: {},
   Stale: { scope: RefreshScope },
   Refreshed: {},
 });
@@ -110,6 +111,8 @@ export const App = Html.component({
     settingsMenuOpen: Schema.Boolean,
     visible: Schema.Boolean,
     sseConnectedBefore: Schema.Boolean,
+    /** How many times in a row the connection for events broke or could not be made. */
+    sseLosses: Schema.Int,
     /** What went stale since the refresh that is under way began, or null when there is none. */
     staleSince: untilAnswered(Schema.NullOr(Schema.Array(RefreshScope)), null),
   }),
@@ -125,6 +128,7 @@ export const App = Html.component({
     settingsMenuOpen: false,
     visible: true,
     sseConnectedBefore: false,
+    sseLosses: 0,
     staleSince: null,
   }),
   head: () => [
@@ -142,7 +146,7 @@ export const App = Html.component({
           Subscription.make(
             "workbench/SseEvents",
             makeSseStream().pipe(
-              Stream.map((ev) => (ev._tag === "Connected" ? AppMsg.SseConnected() : AppMsg.Stale({ scope: ev.scope }))),
+              Stream.map((ev) => (ev._tag === "Connected" ? AppMsg.SseConnected() : ev._tag === "Lost" ? AppMsg.SseLost() : AppMsg.Stale({ scope: ev.scope }))),
             ),
           ),
         ]
@@ -158,9 +162,10 @@ export const App = Html.component({
       VisibilityChanged: ({ visible }) => $.evolve({ visible }),
       SseConnected: () => {
         const scope = refreshScopeOnStreamConnect($.model.sseConnectedBefore);
-        const next = $.evolve({ sseConnectedBefore: true });
+        const next = $.evolve({ sseConnectedBefore: true, sseLosses: 0 });
         return scope ? next.run(refresh(scope)) : next;
       },
+      SseLost: () => $.evolve({ sseLosses: (losses) => losses + 1 }),
       // A refresh breaks off the reads that are under way, so with one after another a slow read would never be answered.
       Stale: ({ scope }) => {
         const { staleSince } = $.model;
@@ -178,6 +183,8 @@ export const App = Html.component({
           WorkbenchShell(h, {
             route: model.route,
             waiting: { Queue: (lastLoaded(h.queries.approvals) ?? []).length, Notifications: (lastLoaded(h.queries.notifications) ?? []).filter(waitsForYou).length },
+            // One that breaks is made again a few seconds later, and nobody needs to hear of that.
+            isCutOff: model.sseLosses > 1,
             mobileDrawerOpen: model.mobileDrawerOpen,
             settingsMenuOpen: model.settingsMenuOpen,
             onToggleMobileDrawer: AppMsg.ToggleMobileDrawer(),

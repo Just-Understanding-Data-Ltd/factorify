@@ -161,7 +161,7 @@ describe("the page", () => {
   // Without the factories no arm can be drawn, so reading only the arms again would not be enough.
   it("is read again with all that it shows when the arms could not be read", () => {
     HtmlScene.start(BanditsPage, {}).loadFailed("data", busy).loadFailed("factories", busy).loadFailed("annotations", busy).loaded("providers", [])
-      .click(button("Retry")).expectHas(refresh("all"));
+      .click(button("Try again")).expectHas(refresh("all"));
   });
 
   it("says why when something it was asked to do failed", () => {

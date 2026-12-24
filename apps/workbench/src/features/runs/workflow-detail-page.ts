@@ -3,7 +3,7 @@ import { Schema } from "effect";
 import { Head } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { AgentConversation } from "@wb/features/runs/components/agent-conversation";
-import { LoadProblem, QueryView } from "@wb/components/shared/query-view";
+import { QueryView } from "@wb/components/shared/query-view";
 import { ToastProvider, toast } from "@wb/components/ui/sonner";
 import { ChildRuns } from "@wb/features/runs/components/child-runs";
 import { CompactHistoryTable } from "@wb/features/runs/components/compact-history-table";
@@ -46,10 +46,11 @@ import {
   WorkflowHierarchyQuery,
 } from "@wb/features/runs/queries";
 import { refresh } from "@wb/lib/queries";
-import { answeredBy, lastLoaded, lastRead, whyNotLoaded } from "@wb/lib/results";
+import { answeredBy, lastLoaded } from "@wb/lib/results";
 import { NullableString, untilAnswered } from "@wb/lib/field-schemas";
 import { type DetailAction, DetailMsg } from "@wb/features/runs/workflow-detail-message";
-import { navigatePush, openRun, reviewRun, WorkbenchRoute } from "@wb/lib/routes";
+import { navigatePush, navigateReplace, openRun, reviewRun, WorkbenchRoute } from "@wb/lib/routes";
+import { filled } from "@wb/lib/table-url-state";
 
 const failed = (action: DetailAction) => (message: string) => DetailMsg.ActionFailed({ action, message });
 /** How the page hears that an action ended, and what it says once that went well. */
@@ -194,7 +195,12 @@ export const WorkflowDetailPage = Html.component({
       ToggleEventSort: () => $.evolve({ eventSortDesc: !$.model.eventSortDesc }),
       ToggleEventRow: ({ eventId }) => $.evolve({ expandedEventIds: toggled($.model.expandedEventIds, eventId) }),
       OpenAgentDrawer: ({ stageId, sessionId }) => $.evolve({ drawer: { stageId, sessionId } }),
-      CloseAgentDrawer: () => $.evolve({ drawer: null }),
+      CloseAgentDrawer: () => {
+        const { runId, session, tab } = $.props;
+        const closed = $.evolve({ drawer: null });
+        // Or it would open again with the page.
+        return session === undefined ? closed : closed.run(navigateReplace(WorkbenchRoute.WorkflowDetail({ params: { runId }, search: filled({ tab }) })));
+      },
       OpenSignalModal: ({ name }) => {
         const entries = hierarchy?.workflowRun?.entries;
         const draft = signalDraftFor($.model.signalModal, entries && entrySignals(entries, hierarchy.pendingApprovals), name);
@@ -249,9 +255,7 @@ export const WorkflowDetailPage = Html.component({
     });
   },
   view: (h, model) => {
-    const why = whyNotLoaded(h.queries.hierarchy);
-    // Also when it can't be read again: a message or a remark that is being written stays where it is.
-    return QueryView(h, lastRead(h.queries.hierarchy), {
+    return QueryView(h, h.queries.hierarchy, {
       errorTitle: "This run can't be shown",
       onRetry: DetailMsg.Refresh(),
       render: (data) => {
@@ -285,8 +289,6 @@ export const WorkflowDetailPage = Html.component({
         const effectiveTab: WorkflowViewTabId = tabs.some((tab) => tab.id === wantedTab) ? wantedTab : (tabs[0]?.id ?? "compact");
 
         return h.div.class("space-y-3").children(
-          why === null ? null : LoadProblem(h, { title: "This may be out of date", why, onRetry: DetailMsg.Refresh() }),
-
           WorkflowSummaryHeader(h, {
             data,
             onBack: DetailMsg.GoBack(),

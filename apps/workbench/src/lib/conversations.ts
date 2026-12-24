@@ -3,6 +3,7 @@ import { findModel, type ProviderModel } from "@factorify/provider-core/model";
 import { infoForProtocol } from "@factorify/provider-registry/catalog";
 import type { AskedAgent, RunEntry } from "@factorify/sdk/protocol";
 import { Schema } from "effect";
+import { inPercent } from "./format";
 import type { SessionRow } from "./types";
 
 export interface NamedConversation {
@@ -115,5 +116,5 @@ export const contextOf = (used: number | null, most: number | null): ContextUse 
   if (used === null) return null;
   const whole = most ?? (used <= USUAL_CONTEXT ? USUAL_CONTEXT : null);
   if (whole === null) return { percent: null, text: `${inShort(used)} tokens` };
-  return { percent: Math.min(100, Math.round((used / whole) * 100)), text: `${inShort(used)} of ${inShort(whole)} tokens` };
+  return { percent: inPercent(used / whole), text: `${inShort(used)} of ${inShort(whole)} tokens` };
 };

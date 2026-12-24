@@ -4,9 +4,9 @@ import { ToggleGroup, ToggleGroupEvents } from "effect/ui/kit";
 import { Locator } from "effect/ui/testing";
 import { describe, it } from "vitest";
 import { openRun, runHref } from "../../lib/routes";
-import type { QueueRow, RunsPageData } from "../../lib/types";
+import type { RunsPageData } from "../../lib/types";
 import { anyAnswer, button, choice, escaped, link } from "../../testing";
-import { armRow, banditsData, busy, factoryRow, runRow } from "../../testing/fixtures";
+import { armRow, banditsData, busy, factoryRow, queueRow, runRow } from "../../testing/fixtures";
 import { PushRunCommand } from "../queues/queries";
 import { StartRun, StartRunEvents } from "./start-run";
 
@@ -18,10 +18,6 @@ const factories = [
   factoryRow("articles", { name: "Articles", workflow_name: "article", workflow_version: 1 }),
   factoryRow("clips", { name: "Clips", workflow_name: "clip", workflow_version: 1 }),
 ];
-const queue = (id: string, over: Partial<QueueRow> = {}): QueueRow => ({
-  id, kind: "intake", status: "active", min_concurrency: 1, max_concurrency: 4, cwnd: 4, ssthresh: 8, rtt_ewma_ms: null, consecutive_failures: 0, last_failure_sig: null,
-  updated_at: "2026-12-21T07:00:00Z", spend_cap_millicents: null, healthy_streak: 0, shrunk_at: null, last_signal: null, running: 0, adapting: false, limit: 4, ...over,
-});
 const arms = banditsData([
   armRow({ id: "arm_dry", factory_id: "articles", slug: "dry-humour" }),
   armRow({ id: "arm_old", factory_id: "articles", slug: "old-style", status: "retired" }),
@@ -33,7 +29,7 @@ const opened = () =>
   HtmlScene.start(StartRun, { factoryId: "articles" })
     .loaded("factories", factories)
     .loaded("arms", arms)
-    .loaded("queues", [queue("default"), queue("films", { status: "paused" }), queue("gpu", { kind: "resource" })]);
+    .loaded("queues", [queueRow("default"), queueRow("films", { status: "paused" }), queueRow("gpu", { kind: "resource" })]);
 /** The form of a factory whose last run was in another queue than the usual one, and was given this. */
 const open = () =>
   opened()
@@ -129,7 +125,7 @@ describe("starting a run by hand", () => {
       ],
       payloadFields: [{ key: "drafts", label: "Drafts", type: "number" }],
     });
-    const ofReading = () => HtmlScene.start(StartRun, { factoryId: "articles" }).loaded("factories", [reading]).loaded("arms", arms).loaded("queues", [queue("default")]);
+    const ofReading = () => HtmlScene.start(StartRun, { factoryId: "articles" }).loaded("factories", [reading]).loaded("arms", arms).loaded("queues", [queueRow("default")]);
 
     it("asks for that before there is any run, and says what is still empty", () => {
       ofReading().loaded("last", listing())

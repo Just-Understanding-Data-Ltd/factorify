@@ -52,7 +52,7 @@ it("connects again once the browser has given up, and leaves a lost connection t
     }).pipe(Effect.andThen(says("error")), Effect.andThen(TestClock.adjust("10 seconds")), Effect.map(() => FakeEventSource.opened.length));
 
   await Effect.gen(function* () {
-    const listening = yield* makeSseStream().pipe(Stream.take(2), Stream.runCollect, Effect.forkChild({ startImmediately: true }));
+    const listening = yield* makeSseStream().pipe(Stream.take(4), Stream.runCollect, Effect.forkChild({ startImmediately: true }));
     yield* TestClock.adjust("1 second");
     yield* says("open");
     yield* TestClock.adjust("1 second");
@@ -60,6 +60,6 @@ it("connects again once the browser has given up, and leaves a lost connection t
     expect(yield* breaks(FakeEventSource.CLOSED)).toBe(2);
     yield* says("open");
     yield* TestClock.adjust("1 second");
-    expect(yield* Fiber.join(listening)).toEqual([{ _tag: "Connected" }, { _tag: "Connected" }]);
+    expect(yield* Fiber.join(listening)).toEqual([{ _tag: "Connected" }, { _tag: "Lost" }, { _tag: "Lost" }, { _tag: "Connected" }]);
   }).pipe(Effect.provide(TestClock.layer()), Effect.runPromise);
 });

@@ -217,6 +217,6 @@ describe("a list that is live", () => {
     const failed = open({}, listing(older)).loadFailed("runs", busy);
     failed.expect(row("Tides")).toExist().expect(role("status")).toHaveText(/Not up to date/).click(button("Try again")).expectExact(refresh("workflows"));
     const never = HtmlScene.start(WorkflowsPage, {}).loaded("factories", factories).loaded("arms", arms).loadFailed("runs", busy);
-    never.expect(text("The runs can't be read")).toExist().click(button("Retry")).expectHas(refresh("workflows"));
+    never.expect(text("The runs can't be read")).toExist().click(button("Try again")).expectHas(refresh("workflows"));
   });
 });

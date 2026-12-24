@@ -92,6 +92,9 @@ describe("how much of an agent's context is used", () => {
     expect(contextOf(92_000, 200_000)).toEqual({ percent: 46, text: "92k of 200k tokens" });
     expect(contextOf(1_250, 32_000)).toEqual({ percent: 4, text: "1.3k of 32k tokens" });
     expect(contextOf(400_000, 1_000_000)).toEqual({ percent: 40, text: "400k of 1M tokens" });
+    // There is room for a little more.
+    expect(contextOf(199_500, 200_000)?.percent).toBe(99);
+    expect(contextOf(210_000, 200_000)?.percent).toBe(100);
   });
 
   it("is taken of the usual size when the agent does not say, unless it already uses more", () => {

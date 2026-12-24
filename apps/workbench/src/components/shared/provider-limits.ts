@@ -1,7 +1,7 @@
 /** What is left of the limits of an agent's subscription, as a worker last heard from the agent. */
 import type { Html } from "effect/ui/html";
 import { Meter } from "@wb/components/ui/meter";
-import { fmtAgo, fmtDateTime, fmtDayAndTime } from "@wb/lib/format";
+import { fmtAgo, fmtDateTime, fmtDayAndTime, inPercent } from "@wb/lib/format";
 import type { ProviderCredentialView } from "@wb/lib/types";
 import { cn } from "@wb/lib/utils";
 
@@ -12,7 +12,7 @@ const MINUTE_MS = 60_000;
 /** "Weekly", or "Opus, weekly" for one that only some models use up. */
 const nameOf = ({ name, models }: ProviderLimit): string => (models ? `${models.label}, ${name.toLowerCase()}` : name);
 
-const leftOf = ({ remainingPct }: ProviderLimit): string => (remainingPct > 0 ? `${Math.max(1, Math.round(remainingPct))}% left` : "Used up");
+const leftOf = ({ remainingPct }: ProviderLimit): string => (remainingPct > 0 ? `${inPercent(remainingPct / 100)}% left` : "Used up");
 
 /** From here down a bar stands out. */
 const LOW_PCT = 10;

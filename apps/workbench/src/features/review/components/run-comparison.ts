@@ -4,14 +4,14 @@ import { Schema } from "effect";
 import { Command, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { ComparisonResult } from "@wb/features/review/components/comparison-result";
-import { loading, onItsPage } from "@wb/features/review/components/its-page";
+import { onItsPage } from "@wb/features/review/components/its-page";
 import { QueryView } from "@wb/components/shared/query-view";
 import { toast, ToastProvider } from "@wb/components/ui/sonner";
 import { choosePage, reviewPages } from "@wb/features/review/review-pages";
 import { AnswerComparisonCommand, ComparisonQuery } from "@wb/features/review/queries";
 import { Busy } from "@wb/lib/field-schemas";
 import { refresh } from "@wb/lib/queries";
-import { answeredBy, lastLoaded } from "@wb/lib/results";
+import { answeredBy } from "@wb/lib/results";
 
 const Message = UiSchema.TaggedEnum({
   Answered: { event: CompareEvents },
@@ -51,17 +51,19 @@ export const RunComparison = Html.component({
     Retried: ($) => $.run(refresh("annotate")),
     Finished: ($) => $.emit(RunComparisonEvents.WentOn()),
   },
-  view: (h, model) => {
-    const comparison = lastLoaded(h.queries.comparison);
-    if (comparison === null) return QueryView(h, h.queries.comparison, { errorTitle: "This comparison can't be shown", onRetry: Message.Retried(), render: () => loading(h) });
-    const { outcome, ...compared } = comparison;
-    const { factoryId, settings } = compared;
-    if (outcome !== null) return ComparisonResult(h, { props: { factoryId, autoAdvance: settings.autoAdvance, outcome }, onEmit: { Done: () => Message.Finished() } });
+  view: (h, model) =>
+    QueryView(h, h.queries.comparison, {
+      errorTitle: "This comparison can't be shown",
+      onRetry: Message.Retried(),
+      render: ({ outcome, ...compared }) => {
+        const { factoryId, settings } = compared;
+        if (outcome !== null) return ComparisonResult(h, { props: { factoryId, autoAdvance: settings.autoAdvance, outcome }, onEmit: { Done: () => Message.Finished() } });
 
-    const options = { props: { ...compared, sending: model.sending }, onEmit: (event: CompareEvent) => Message.Answered({ event }) };
-    return onItsPage(h, choosePage(reviewPages, compared), {
-      own: (page, fallback) => page.comparison(h, { ...options, fallback }),
-      standard: () => standardComparison.component(h, options),
-    });
-  },
+        const options = { props: { ...compared, sending: model.sending }, onEmit: (event: CompareEvent) => Message.Answered({ event }) };
+        return onItsPage(h, choosePage(reviewPages, compared), {
+          own: (page, fallback) => page.comparison(h, { ...options, fallback }),
+          standard: () => standardComparison.component(h, options),
+        });
+      },
+    }),
 });

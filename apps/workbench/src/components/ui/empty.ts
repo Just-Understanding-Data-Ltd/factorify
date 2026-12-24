@@ -1,26 +1,21 @@
+import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
-import { type ClassOption, cn } from "@wb/lib/utils"
 
-/** An empty state: `Empty(h).children(EmptyHeader(h).children(...), Button(h).children(...))`. */
-export const Empty = <Msg>(h: Html.H<Msg>, options: ClassOption = {}) =>
+/** Where a page would show things and has none: what is missing, why that is, and what to do about it. */
+export const Empty = <Msg>(
+  h: Html.H<Msg>,
+  { action, text, title }: { readonly title: string; readonly text?: string | undefined; readonly action?: View.Input<Msg> }
+) =>
   h.div
-    .class(
-      cn(
-        "gap-4 rounded-xl border-dashed p-6 flex w-full min-w-0 flex-1 flex-col items-center justify-center text-center text-balance",
-        options.class
-      )
-    )
+    .class("flex w-full min-w-0 flex-1 flex-col items-center justify-center gap-4 rounded-xl border border-dashed border-border/60 px-6 py-10 text-center text-balance")
     .attr("data-slot", "empty")
-
-/** The title and description: `EmptyHeader(h).children(EmptyTitle(h), EmptyDescription(h))`. */
-export const EmptyHeader = <Msg>(h: Html.H<Msg>) => h.div.class("gap-2 flex max-w-sm flex-col items-center").attr("data-slot", "empty-header")
-
-/** The empty state's heading: `EmptyTitle(h).children("No Projects Yet")`. */
-export const EmptyTitle = <Msg>(h: Html.H<Msg>) => h.div.class("text-sm font-medium tracking-tight").attr("data-slot", "empty-title")
-
-/** What's missing and what to do: `EmptyDescription(h).children("...")`. */
-export const EmptyDescription = <Msg>(h: Html.H<Msg>) =>
-  h.div.class("text-sm/relaxed text-muted-foreground [&>a]:underline [&>a]:underline-offset-4 [&>a:hover]:text-primary").attr("data-slot", "empty-description")
+    .children(
+      h.div.class("flex max-w-sm flex-col items-center gap-2").children(
+        h.div.class("text-sm font-medium tracking-tight").children(title),
+        text ? h.div.class("text-sm/relaxed text-muted-foreground").children(text) : null
+      ),
+      action
+    )
 
 /** Why one list or table on a page has nothing in it. */
 export const EmptyNote = <Msg>(h: Html.H<Msg>, text: string) =>

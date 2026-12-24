@@ -6,13 +6,13 @@ import { CodeBlock } from "@wb/components/shared/code-block";
 import { CopyButton } from "@wb/components/shared/copy-button";
 import { MarkdownText, openingWords } from "@wb/components/shared/markdown";
 import { Button } from "@wb/components/ui/button";
+import { FOCUS } from "@wb/lib/focus";
 import { fmtBytes, fmtDateTime, isJson, parseJsonSafe, prettyJson } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
 import { ChevronDownIcon, FileTextIcon, GitBranchIcon } from "@wb/lib/icons";
 import type { AgentMessageRow } from "@wb/lib/types";
 import { cn } from "@wb/lib/utils";
 
-const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70";
 const BUBBLE = "min-w-0 max-w-[80%] rounded-2xl bg-foreground/[0.07] text-foreground max-sm:max-w-[92%]";
 /** What can be done with a message shows with the pointer on it, and always where there is no pointer. */
 const META =

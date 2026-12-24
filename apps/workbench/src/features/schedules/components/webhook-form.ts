@@ -1,7 +1,7 @@
 /** Making a webhook and changing one: what runs, which calls start it, and the rest folded away. */
 import { Schema, Struct } from "effect";
-import { Component, UiSchema } from "effect/ui";
-import { Html, HtmlCommand } from "effect/ui/html";
+import { UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
 import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
 import { Button } from "@wb/components/ui/button";
 import { FormDialog } from "@wb/components/ui/dialog";
@@ -11,9 +11,10 @@ import { controlClass, fieldHintClass, fieldLabelClass, LabelledField } from "@w
 import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { ToastProvider, toast } from "@wb/components/ui/sonner";
 import { BanditsQuery } from "@wb/features/bandits/queries";
+import { QueuesQuery } from "@wb/features/queues/queries";
 import { actionsId } from "@wb/features/schedules/components/list-row";
 import { ArmField, armName, FactoryAndName, FormNotice, QueueField } from "@wb/features/schedules/components/run-fields";
-import { CreateWebhookCommand, IntakeQueuesQuery, UpdateWebhookCommand, WebhooksListQuery } from "@wb/features/schedules/queries";
+import { CreateWebhookCommand, UpdateWebhookCommand, WebhooksListQuery } from "@wb/features/schedules/queries";
 import { changesIn, subjectOf, withFactory } from "@wb/features/schedules/run-target";
 import {
   type Condition,
@@ -32,6 +33,7 @@ import {
   whatConditionLacks,
 } from "@wb/features/schedules/webhook-draft";
 import { obstacleInWords } from "@wb/features/schedules/webhook-words";
+import { focusOn } from "@wb/lib/focus";
 import { Busy } from "@wb/lib/field-schemas";
 import { Icon } from "@wb/lib/icon";
 import { PlusIcon, XIcon } from "@wb/lib/icons";
@@ -185,7 +187,7 @@ export const WebhookForm = Html.component({
     webhooks: { query: WebhooksListQuery, args: () => ({}) },
     factories: { query: FactoriesQuery, args: () => ({}) },
     bandits: { query: BanditsQuery, args: () => ({}) },
-    queues: { query: IntakeQueuesQuery, args: () => ({}) },
+    queues: { query: QueuesQuery, args: () => ({}) },
   },
 }).make({
   init: ({ props: { saved } }) => ({ draft: saved === null ? newWebhookDraft : webhookDraftOf(saved), restOpen: false, busy: false, refusal: null }),
@@ -193,10 +195,10 @@ export const WebhookForm = Html.component({
     Changed: ($, { change: changed }) => $.evolve({ draft: { ...$.model.draft, ...changed }, refusal: null }),
     AddedCondition: ($) => {
       const { conditions } = $.model.draft;
-      return $.evolve({ draft: { ...$.model.draft, conditions: [...conditions, newCondition] }, refusal: null }).run(HtmlCommand.focus(ConditionPart.at(conditions.length), () => Component.noop));
+      return $.evolve({ draft: { ...$.model.draft, conditions: [...conditions, newCondition] }, refusal: null }).run(focusOn(ConditionPart.at(conditions.length)));
     },
     RemovedCondition: ($, { index }) =>
-      $.evolve({ draft: { ...$.model.draft, conditions: $.model.draft.conditions.filter((_, at) => at !== index) }, refusal: null }).run(HtmlCommand.focus(AddCondition, () => Component.noop)),
+      $.evolve({ draft: { ...$.model.draft, conditions: $.model.draft.conditions.filter((_, at) => at !== index) }, refusal: null }).run(focusOn(AddCondition)),
     PickedFactory: ($, { factoryId }) => $.evolve({ draft: withFactory($.model.draft, factoryId, $.props.saved), refusal: null }),
     ToggledRest: ($, { open }) => $.evolve({ restOpen: open }),
     Submitted: ($) => {

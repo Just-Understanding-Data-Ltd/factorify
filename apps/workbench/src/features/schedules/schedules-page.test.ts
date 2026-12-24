@@ -105,6 +105,6 @@ describe("the schedules", () => {
   });
 
   it("are read again together with the factories they are for", () => {
-    HtmlScene.start(SchedulesPage, {}).loadFailed("schedules", busy).loaded("factories", factories).expect(text("The schedules could not be loaded")).toExist().click(button("Retry")).expectHas(refresh("all"));
+    HtmlScene.start(SchedulesPage, {}).loadFailed("schedules", busy).loaded("factories", factories).expect(text("The schedules could not be loaded")).toExist().click(button("Try again")).expectHas(refresh("all"));
   });
 });

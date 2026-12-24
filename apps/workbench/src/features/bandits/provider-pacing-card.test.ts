@@ -76,7 +76,7 @@ describe("what is left of the limits of the agents", () => {
   });
 
   it("can be read again when that failed", () => {
-    HtmlScene.start(ProviderPacingCard, {}).loadFailed("pacing", busy).loaded("providers", []).click(button("Retry")).expectHas(refresh("providers"));
+    HtmlScene.start(ProviderPacingCard, {}).loadFailed("pacing", busy).loaded("providers", []).click(button("Try again")).expectHas(refresh("providers"));
   });
 });
 

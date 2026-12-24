@@ -7,7 +7,7 @@ import { caution } from "@wb/features/dashboard/components/caution";
 import { Folded } from "@wb/components/shared/folded";
 import { Section } from "@wb/components/shared/section";
 import { roomText, workerQueueText } from "@wb/features/dashboard/queue-room";
-import { fmtAgo, fmtDateTime } from "@wb/lib/format";
+import { fmtAgo, fmtDateTime, inPercent } from "@wb/lib/format";
 import type { WorkerRow } from "@wb/lib/types";
 
 type Load = NonNullable<WorkerRow["load"]>;
@@ -32,7 +32,7 @@ const machine = ({ disk_free_gb: disk, host_slug: host, ram_free_gb: memory, ver
 
 /** A share from 0 to 1 as a bar with its number, or in words when it could not be read. */
 const share = <Msg>(h: Html.H<Msg>, worker: string, name: string, part: number | undefined, totalGb?: number) => {
-  const percent = Math.round(Math.min(1, Math.max(0, part ?? 0)) * 100);
+  const percent = inPercent(part ?? 0);
   const figure = part === undefined ? "Cannot be read" : `${percent}%${totalGb === undefined ? "" : ` of ${Math.round(totalGb)} GB`}`;
   return h.div.key(name).class("space-y-1.5").children(
     h.div.class("flex items-center justify-between gap-2 text-xs").children(h.span.class("text-muted-foreground").children(name), h.span.class("tabular-nums").children(figure)),

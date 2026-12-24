@@ -7,6 +7,7 @@ import { Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { VirtualList, VirtualListScrollTarget } from "effect/ui/kit";
 import { MarkdownText } from "@wb/components/shared/markdown";
+import { LoadProblem, OutOfDate } from "@wb/components/shared/query-view";
 import { Button } from "@wb/components/ui/button";
 import { Skeleton } from "@wb/components/ui/skeleton";
 import { AgentAnswer, PersonMessage, StepPrompt } from "@wb/features/runs/components/thread-message";
@@ -15,7 +16,7 @@ import { conversationArgs, ConversationQuery } from "@wb/features/runs/queries";
 import { type ThreadRow, threadRows } from "@wb/features/runs/thread-rows";
 import { clock } from "@wb/lib/clock";
 import { Icon } from "@wb/lib/icon";
-import { AlertCircleIcon, ChevronDownIcon, RefreshCcwIcon } from "@wb/lib/icons";
+import { ChevronDownIcon } from "@wb/lib/icons";
 import { refresh } from "@wb/lib/queries";
 import { lastLoaded, whyNotLoaded } from "@wb/lib/results";
 import { toggled } from "@wb/lib/utils";
@@ -92,9 +93,6 @@ export const AgentThread = Html.component({
     const conversation = lastLoaded(h.queries.conversation);
     const why = whyNotLoaded(h.queries.conversation);
 
-    const retry = () =>
-      Button(h, { variant: "outline", size: "sm" }).on("click", () => Message.Retried()).children(Icon(h, RefreshCcwIcon), "Try again");
-
     if (conversation === null) {
       if (why === null) {
         return h.div.class("flex-1 overflow-hidden px-4 py-5").attrs({ role: "status", "aria-label": "Loading the conversation" }).children(
@@ -105,11 +103,7 @@ export const AgentThread = Html.component({
           ),
         );
       }
-      return h.div.class("flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center").attr("role", "alert").children(
-        Icon(h, AlertCircleIcon, { class: "size-5 text-destructive" }),
-        h.div.children(h.p.class("text-sm font-medium").children("The conversation could not be loaded"), h.p.class("mt-1 text-sm text-muted-foreground").children(why)),
-        retry(),
-      );
+      return h.div.class("flex-1 px-4 py-5").children(h.div.class(LANE).children(LoadProblem(h, { title: "The conversation could not be loaded", why, onRetry: Message.Retried() })));
     }
 
     const rows = threadRows(conversation, { isLive, toggled: model.toggled });
@@ -182,9 +176,8 @@ export const AgentThread = Html.component({
               .on("click", () => Message.WentToEnd())
               .children(Icon(h, ChevronDownIcon), "Scroll to end"),
           ),
-      why === null
-        ? null
-        : h.div.class("flex items-center justify-center gap-3 border-t border-border/60 px-4 py-2 text-sm text-muted-foreground").attr("role", "alert").children(`What is new could not be loaded: ${why}`, retry()),
+      // Where the newest would be.
+      why === null ? null : h.div.class("px-4 pb-2").children(h.div.class(LANE).children(OutOfDate(h, { why, onRetry: Message.Retried() }))),
     );
   },
 });

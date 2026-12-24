@@ -138,7 +138,7 @@ describe("the page of all factories", () => {
     open([films, factoryRow("notes", { approval: byCode(never) }), slides])
       .click(button("Never wait for me"))
       .expectHas(NeverWaitCommand.make({ factoryIds: ["films", "slides"] }).pipe(anyAnswer))
-      .expect(button("Never wait for me")).toBeDisabled()
+      .expect(button("Never wait for me")).toHaveAttribute("aria-disabled", "true")
       .resolve(NeverWaitCommand, { ok: true })
       .loaded("factories", [factoryRow("films", { approval: chosen(never) })])
       .loaded("rubrics", [rubric])

@@ -48,6 +48,11 @@ describe("the figures", () => {
     expect(changes({ compared: outcomesOfDay("2026-12-22", { passed: 1 }, { 1: { passed: 1 } }) })).toEqual(["+11 from yesterday", "+8 from yesterday", "+3 from yesterday", "-25 points from yesterday", null, "+$4.20 from yesterday"]);
   });
 
+  it("never say that all runs passed, or none, when nearly all or hardly any did", () => {
+    const share = (passed: number, failed: number) => told({ range: { ...outcomes.range, passed, failed } }).figures[3]?.value;
+    expect([share(199, 1), share(1, 299), share(200, 0), share(0, 300), share(2, 1)]).toEqual(["99%", "1%", "100%", "0%", "67%"]);
+  });
+
   it("have a dash for what cannot be known without a run", () => {
     expect(told({ range: outcomesOfDay(TODAY, {}) }).figures.map(({ value }) => value)).toEqual(["0", "0", "0", "-", "-", "$0.00"]);
   });

@@ -7,12 +7,13 @@ import { describe, expect, it } from "vitest";
 import { toast, ToastProvider } from "../../../components/ui/sonner";
 import { WorkbenchApiError } from "../../../lib/errors";
 import { refresh } from "../../../lib/queries";
-import { factoryPage, navigatePush } from "../../../lib/routes";
+import { factoryPage, navigatePush, navigateReplace, WorkbenchRoute } from "../../../lib/routes";
 import type { AgentStreamItemRow, ApprovalRow, SessionRow, WorkflowHierarchyData } from "../../../lib/types";
 import { anyAnswer, button } from "../../../testing";
 import { answered, asked, at, did, session } from "../../../testing/conversation";
 import { entry, olderRunData, providerView, workflowRunData } from "../../../testing/fixtures";
 import { SubmitReviewCommand } from "../../review/queries";
+import { WorkflowDetailPage } from "../workflow-detail-page";
 import { AgentConversation, AgentConversationEvents } from "./agent-conversation";
 import { AgentThread } from "./agent-thread";
 import { ComposerEvents, ConversationComposer } from "./conversation-composer";
@@ -171,6 +172,13 @@ describe("closing", () => {
       .expect(drawer).toBeAbsent()
       .childEmit(Dialog, DialogEvents.Settled({ open: false }))
       .emitted(AgentConversationEvents.Closed());
+  });
+
+  // Reading the page again opened it once more.
+  it("takes it out of the address that opened it", () => {
+    HtmlScene.start(WorkflowDetailPage, { runId: "run_1", tab: "timeline", stage: "draft", session: "s1" }).loaded("hierarchy", ran("passed", [session("s1")]))
+      .childEmit(AgentConversation, AgentConversationEvents.Closed())
+      .expectHas(navigateReplace(WorkbenchRoute.WorkflowDetail({ params: { runId: "run_1" }, search: { tab: "timeline" } })));
   });
 
   it("asks once more over a message that is not sent, but not a press on its own button", () => {

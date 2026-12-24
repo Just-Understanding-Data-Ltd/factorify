@@ -94,7 +94,7 @@ it("keeps what the reviewer wrote when the run can't be read again", () => {
       refuseAt("/v1/runs/tides/review", "Restarting");
       yield* play.click(button("Page settings"));
       yield* play.click(button("Save"));
-      yield* play.expect(Locator.text("What you have filled in is still here.")).toExist();
+      yield* play.expect(Locator.text("This may be out of date")).toExist();
       yield* play.expect(note).toHaveValue("Too long");
       // Another field in its place would not have the focus, and the next letter of the note would then be a verdict.
       expect(play.root.get(note) === field).toBe(true);

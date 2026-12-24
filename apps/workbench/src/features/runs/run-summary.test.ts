@@ -39,6 +39,9 @@ describe("the top of a run's page", () => {
     const scored = (rubric_score: number, blocker_count: number) => open(workflowRunData([], { run: { rubric_score, blocker_count } }));
     scored(72, 0).expect(facts).toHaveText(/Score\s*72 out of 100\s*85 to pass/);
     scored(90, 2).expect(facts).toHaveText(/Score\s*90 out of 100\s*2 blockers/);
+    // Rounded up, it would read as if it had passed.
+    scored(84.96, 0).expect(facts).toHaveText(/Score\s*84\.9 out of 100\s*85 to pass/);
+    scored(64.16, 0).expect(facts).toHaveText(/Score\s*64\.2 out of 100/);
   });
 
   it("says why a run ended without a result", () => {

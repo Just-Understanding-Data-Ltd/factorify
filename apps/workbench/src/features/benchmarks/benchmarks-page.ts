@@ -15,6 +15,7 @@ import { FormDialog } from "@wb/components/ui/dialog";
 import { Input } from "@wb/components/ui/input";
 import { LabelledField } from "@wb/components/ui/labelled-field";
 import { toast, ToastProvider } from "@wb/components/ui/sonner";
+import { inPercent } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
 import { BadgeCheckIcon, ArrowRightIcon, PlusIcon, Trash2Icon } from "@wb/lib/icons";
 import { cn, toggled } from "@wb/lib/utils";
@@ -180,7 +181,7 @@ export const BenchmarksPage = Html.component({
               })),
               chosenId: activeSuiteId,
               onChoose: (suiteId) => BenchMsg.SelectSuite({ suiteId }),
-              empty: 'No suites yet. Open any workflow run and click "Benchmark", or click New Suite.',
+              empty: "No suites yet. Click New Suite to make one.",
             }),
 
             h.div.class("lg:col-span-8 space-y-4").children(
@@ -248,7 +249,7 @@ export const BenchmarksPage = Html.component({
                               ),
                               detail.cases.length === 0
                                 ? h.div.class("text-xs text-muted-foreground py-2").children(
-                                    'No cases frozen yet. Open any workflow run and click "Benchmark" in the header.',
+                                    `No cases frozen yet. Add a run on the command line: factorify cp benchmarks.addCase --suiteId ${detail.suite.id} --runId <run id>`,
                                   )
                                 : h.div.class("divide-y divide-border/50 rounded-md border border-border/60 bg-zinc-900/30").children(
                                     detail.cases.map((c) =>
@@ -343,7 +344,7 @@ export const BenchmarksPage = Html.component({
                                               ),
                                             )
                                             .children(`${arm.deltaVsBaseline >= 0 ? "+" : ""}${arm.deltaVsBaseline.toFixed(1)}`),
-                                          h.td.class("py-2 px-2").children(`${Math.round(arm.passRate * 100)}%`),
+                                          h.td.class("py-2 px-2").children(`${inPercent(arm.passRate)}%`),
                                         ),
                                       ),
                                     ),

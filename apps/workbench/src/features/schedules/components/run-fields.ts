@@ -5,7 +5,7 @@ import { controlClass, LabelledField } from "@wb/components/ui/labelled-field";
 import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { ANY_ARM, DEFAULT_QUEUE } from "@wb/features/schedules/run-target";
 import { WorkbenchRoute } from "@wb/lib/routes";
-import type { BanditArmRow, FactoryRow } from "@wb/lib/types";
+import type { BanditArmRow, FactoryRow, QueueRow } from "@wb/lib/types";
 
 interface Choice {
   readonly value: string;
@@ -65,13 +65,14 @@ export const FactoryAndName = <Msg>(
   );
 };
 
-/** `queues` is null while they load. */
+/** Of `queues` only those that take new runs in are offered. They are null while they load. */
 export const QueueField = <Msg>(
   h: Html.H<Msg>,
-  opts: { readonly queues: ReadonlyArray<string> | null; readonly queueId: string; readonly onPick: (queueId: string) => Msg },
+  opts: { readonly queues: ReadonlyArray<QueueRow> | null; readonly queueId: string; readonly onPick: (queueId: string) => Msg },
 ) => {
   const { queues, queueId, onPick } = opts;
-  const choices = [...new Set([DEFAULT_QUEUE, ...(queues ?? [queueId])])].map((id) => ({ value: id, label: id }));
+  const intake = queues?.filter(({ kind }) => kind === "intake").map(({ id }) => id) ?? [queueId];
+  const choices = [...new Set([DEFAULT_QUEUE, ...intake])].map((id) => ({ value: id, label: id }));
   return LabelledField(h, { label: "Queue", hint: "Where its runs wait for a worker" }, Choose(h, { value: queueId, choices: withChosen(choices, queueId), onPick }));
 };
 

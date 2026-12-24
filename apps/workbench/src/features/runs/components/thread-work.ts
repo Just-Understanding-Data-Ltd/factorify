@@ -4,6 +4,7 @@ import type { Html } from "effect/ui/html";
 import { CopyButton } from "@wb/components/shared/copy-button";
 import { MarkdownText } from "@wb/components/shared/markdown";
 import { type ChangedLine, detailOf, summaryOf, type WorkKind, type WorkState, type WorkStep } from "@wb/features/runs/agent-work";
+import { FOCUS } from "@wb/lib/focus";
 import { fmtDuration } from "@wb/lib/format";
 import { Icon, type IconData } from "@wb/lib/icon";
 import {
@@ -26,7 +27,6 @@ const ICONS: Readonly<Record<WorkKind, IconData>> = {
 /** How many steps of an opened group show before a person asks for the others. */
 const SHOWN_AT_FIRST = 8;
 
-const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70";
 
 /** As the timer of a watch: whole seconds, but for what took only a few. */
 const spent = (ms: number) => (ms >= 10_000 && ms < 59_500 ? `${Math.round(ms / 1000)}s` : fmtDuration(ms));

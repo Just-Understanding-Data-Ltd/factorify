@@ -3,6 +3,7 @@ import { Effect, Layer } from "effect";
 import { Command, Query } from "effect/ui";
 import * as api from "@wb/lib/api-client";
 import { WorkbenchApiError } from "@wb/lib/errors";
+import { asking } from "@wb/lib/queries";
 import { BanditsTag, BenchmarksTag } from "@wb/lib/tags";
 
 export class BenchmarksListQuery extends Query.Service<BenchmarksListQuery>()("workbench/BenchmarksList", {
@@ -25,48 +26,19 @@ export class BenchmarkDetailQuery extends Query.Service<BenchmarkDetailQuery>()(
   static readonly layer = this.toLayer((suite) => api.ask(cp.benchmarks.getBenchmark, suite));
 }
 
-export class CreateBenchmarkSuiteCommand extends Command.Service<CreateBenchmarkSuiteCommand>()("workbench/CreateBenchmarkSuite", {
-  args: cp.benchmarks.createBenchmark.input.fields,
-  success: cp.benchmarks.createBenchmark.output,
-  error: WorkbenchApiError,
-  invalidates: () => [BenchmarksTag],
-}) {
+export class CreateBenchmarkSuiteCommand extends Command.Service<CreateBenchmarkSuiteCommand>()("workbench/CreateBenchmarkSuite", asking(cp.benchmarks.createBenchmark, [BenchmarksTag])) {
   static readonly layer = this.toLayer((suite) => api.ask(cp.benchmarks.createBenchmark, suite));
 }
 
-export class AddRunToBenchmarkCommand extends Command.Service<AddRunToBenchmarkCommand>()("workbench/AddRunToBenchmark", {
-  args: cp.benchmarks.addBenchmarkCase.input.fields,
-  success: cp.benchmarks.addBenchmarkCase.output,
-  error: WorkbenchApiError,
-  invalidates: () => [BenchmarksTag],
-}) {
-  static readonly layer = this.toLayer((run) => api.ask(cp.benchmarks.addBenchmarkCase, run));
-}
-
-export class RemoveBenchmarkCaseCommand extends Command.Service<RemoveBenchmarkCaseCommand>()("workbench/RemoveBenchmarkCase", {
-  args: cp.benchmarks.removeBenchmarkCase.input.fields,
-  success: cp.benchmarks.removeBenchmarkCase.output,
-  error: WorkbenchApiError,
-  invalidates: () => [BenchmarksTag],
-}) {
+export class RemoveBenchmarkCaseCommand extends Command.Service<RemoveBenchmarkCaseCommand>()("workbench/RemoveBenchmarkCase", asking(cp.benchmarks.removeBenchmarkCase, [BenchmarksTag])) {
   static readonly layer = this.toLayer((frozen) => api.ask(cp.benchmarks.removeBenchmarkCase, frozen));
 }
 
-export class RunBenchmarkSuiteCommand extends Command.Service<RunBenchmarkSuiteCommand>()("workbench/RunBenchmarkSuite", {
-  args: cp.benchmarks.replayBenchmark.input.fields,
-  success: cp.benchmarks.replayBenchmark.output,
-  error: WorkbenchApiError,
-  invalidates: () => [BenchmarksTag],
-}) {
+export class RunBenchmarkSuiteCommand extends Command.Service<RunBenchmarkSuiteCommand>()("workbench/RunBenchmarkSuite", asking(cp.benchmarks.replayBenchmark, [BenchmarksTag])) {
   static readonly layer = this.toLayer((suite) => api.ask(cp.benchmarks.replayBenchmark, suite));
 }
 
-export class PromoteBenchmarkArmCommand extends Command.Service<PromoteBenchmarkArmCommand>()("workbench/PromoteBenchmarkArm", {
-  args: cp.benchmarks.promoteBenchmarkArm.input.fields,
-  success: cp.benchmarks.promoteBenchmarkArm.output,
-  error: WorkbenchApiError,
-  invalidates: () => [BenchmarksTag, BanditsTag],
-}) {
+export class PromoteBenchmarkArmCommand extends Command.Service<PromoteBenchmarkArmCommand>()("workbench/PromoteBenchmarkArm", asking(cp.benchmarks.promoteBenchmarkArm, [BenchmarksTag, BanditsTag])) {
   static readonly layer = this.toLayer((arm) => api.ask(cp.benchmarks.promoteBenchmarkArm, arm));
 }
 
@@ -74,7 +46,6 @@ export const BenchmarksQueriesLayer = Layer.mergeAll(
   BenchmarksListQuery.layer,
   BenchmarkDetailQuery.layer,
   CreateBenchmarkSuiteCommand.layer,
-  AddRunToBenchmarkCommand.layer,
   RemoveBenchmarkCaseCommand.layer,
   RunBenchmarkSuiteCommand.layer,
   PromoteBenchmarkArmCommand.layer,

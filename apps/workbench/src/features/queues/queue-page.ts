@@ -41,6 +41,13 @@ const BUCKETS = [
 /** Whether a CSV has a line under the names of its columns. */
 const hasLines = (csv: string): boolean => csv.split(/\r?\n/).filter((line) => line.trim() !== "").length > 1;
 
+/** What was typed under the lines that were `sent`, below the names of the columns. All of it once those were changed. */
+const typedSince = (sent: string, csv: string): string => {
+  const above = sent.trimEnd();
+  const [names] = csv.split("\n", 1);
+  return csv === sent ? "" : csv.startsWith(`${above}\n`) ? `${names}${csv.slice(above.length)}` : csv;
+};
+
 const QueueMsg = UiSchema.TaggedEnum({
   Refresh: {},
   SetBucket: { bucket: Schema.String },
@@ -53,7 +60,7 @@ const QueueMsg = UiSchema.TaggedEnum({
   CsvDraftChanged: { value: Schema.String },
   CsvFactoryChanged: { value: Schema.String },
   SubmitCsv: {},
-  Pushed: { started: Schema.Number, leftOut: Schema.Number },
+  Pushed: { sent: Schema.String, started: Schema.Number, leftOut: Schema.Number },
   NotPushed: { why: Schema.String },
 });
 const ends = answeredBy((why) => QueueMsg.NotPushed({ why }));
@@ -123,14 +130,15 @@ export const QueuePage = Html.component({
         if (!factory || pushing || !hasLines(csvDraft)) return $;
         return $.evolve({ pushing: true, refusal: null }).run(
           PushCsvCommand.make({ queueId: "default", factoryId: factory.id, csv: csvDraft }).pipe(
-            ends(({ enqueued, skippedDuplicates }) => QueueMsg.Pushed({ started: enqueued.length, leftOut: skippedDuplicates })),
+            ends(({ enqueued, skippedDuplicates }) => QueueMsg.Pushed({ sent: csvDraft, started: enqueued.length, leftOut: skippedDuplicates })),
           ),
         );
       },
-      Pushed: ({ leftOut, started }) => {
+      Pushed: ({ leftOut, sent, started }) => {
         if (started === 0) return $.evolve({ pushing: false, refusal: "A run with the title and input of each line is there already." });
+        const left = typedSince(sent, $.model.csvDraft);
         const description = leftOut === 0 ? {} : { description: `${counted(leftOut, "line")} ${leftOut === 1 ? "was" : "were"} left out: a run with its title and input is there already.` };
-        return $.send(ToastProvider, toast.success({ id: "queue-csv", title: `${counted(started, "run")} queued`, ...description })).evolve({ pushing: false, showCsv: false, csvDraft: "" });
+        return $.send(ToastProvider, toast.success({ id: "queue-csv", title: `${counted(started, "run")} queued`, ...description })).evolve({ pushing: false, showCsv: hasLines(left), csvDraft: hasLines(left) ? left : "" });
       },
       NotPushed: ({ why }) => $.evolve({ pushing: false, refusal: why }),
     });
