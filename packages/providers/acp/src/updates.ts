@@ -31,13 +31,17 @@ export interface UpdateReader {
   readonly toolCall: (id: string | undefined) => ToolCall | undefined;
   /** Called as the prompt is sent. What comes before is the conversation so far, played back. */
   readonly begin: (session: { readonly id: string; readonly isNew: boolean }) => void;
+  /** The last message that the agent has said, which is then over: it answers the next prompt with another one. */
+  readonly takeAnswer: () => string;
 }
 
 export const makeUpdateReader = (turnId: string): UpdateReader => {
   const tools = new Map<string, ToolCall>();
   let sessionId: string | undefined;
-  let answer = "";
+  /** The message that it is saying. */
+  let message = "";
   let messageId: string | undefined;
+  let answer = "";
   // The protocol says what the whole conversation has cost, so a turn's cost is what it added.
   let costBefore: number | undefined;
   let thoughts = 0;
@@ -60,9 +64,10 @@ export const makeUpdateReader = (turnId: string): UpdateReader => {
 
   const readMessage = ({ content: { text }, messageId: of }: Chunk): LineEvents | undefined => {
     if (!text) return undefined;
-    if (of !== messageId) answer = "";
+    if (of !== messageId) message = "";
     messageId = of;
-    answer += text;
+    message += text;
+    answer = message;
     return { assistantDelta: text, finalAssistantText: answer, events: [...endThought(), messageEvent(turnId, text, { append: true })] };
   };
 
@@ -70,7 +75,7 @@ export const makeUpdateReader = (turnId: string): UpdateReader => {
     if (changed.toolCallId === undefined) return undefined;
     const isNew = !tools.has(changed.toolCallId);
     // The agent's last message is its answer, and text after a new tool call starts another one.
-    if (isNew) answer = "";
+    if (isNew) message = "";
     const tool = { ...tools.get(changed.toolCallId), ...changed };
     tools.set(changed.toolCallId, tool);
     const call = {
@@ -99,6 +104,12 @@ export const makeUpdateReader = (turnId: string): UpdateReader => {
     begin: ({ id, isNew }) => {
       sessionId = id;
       if (isNew) costBefore = 0;
+    },
+    takeAnswer: () => {
+      const taken = answer.trim();
+      message = "";
+      answer = "";
+      return taken;
     },
     toolCall: (id) => (id === undefined ? undefined : tools.get(id)),
     read: (params) => {

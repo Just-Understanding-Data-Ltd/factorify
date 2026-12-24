@@ -3,7 +3,7 @@
  * thread that can be watched in T3. Factorify talks to the T3 server of its own machine, over MCP, and
  * asks for each model as "<T3's provider instance>/<model>".
  */
-import { type AgentProvider, chosenModel, modelsPerInstance, type ProviderInstance, settingsFor, type SignInStatus, toolsRefused, turnFailure, type TurnRequest, wantsSettings } from "@factorify/provider-core";
+import { type AgentProvider, chosenModel, modelsPerInstance, type ProviderInstance, settingsFor, type SignInStatus, turnFailure, type TurnRequest, wantsSettings } from "@factorify/provider-core";
 import { isInstalled } from "@factorify/provider-core/node";
 import { Effect } from "effect";
 import { t3Info } from "./info";
@@ -11,7 +11,7 @@ import { type Mcp, openMcp } from "./mcp";
 import { listModels, parseModel } from "./models";
 import { asTurnFailure, findServer, isRunning, programOf, recordsOf, type T3Error, type T3Server } from "./server";
 import { keptToken, signIn } from "./sign-in";
-import { LONGEST_PROMPT, runThread } from "./turn";
+import { runThread } from "./turn";
 
 const { displayName } = t3Info;
 
@@ -45,12 +45,7 @@ const findModels = (mcp: Mcp, model: string) =>
 
 const runTurn = (request: TurnRequest) =>
   Effect.gen(function* () {
-    const refused = toolsRefused(displayName, request.tools);
-    if (refused) return yield* refused;
     if (!isHere(request)) return yield* turnFailure("crashed", `${displayName}'s program "${programOf(request)}" is not on this machine`, { retryable: false });
-    if (request.prompt.length > LONGEST_PROMPT) {
-      return yield* turnFailure("failed", `The prompt has ${request.prompt.length} characters, and ${displayName} takes ${LONGEST_PROMPT} at most`);
-    }
     const name = chosenModel(request.model, /^t3\//);
     const model = name === undefined ? undefined : parseModel(name);
     if (name !== undefined && model === undefined) {
@@ -69,7 +64,7 @@ const runTurn = (request: TurnRequest) =>
 
 export const t3Provider: AgentProvider = {
   info: t3Info,
-  capabilities: { resume: true, fork: false, tools: false },
+  capabilities: { resume: true, fork: false, tools: true },
   signIn: {
     // Its first turn signs in by itself, so there is no login to start.
     hosts: [],

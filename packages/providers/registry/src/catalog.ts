@@ -66,10 +66,10 @@ const SETTINGS: Readonly<Record<ProviderId, ProviderSettings>> = {
   codex: { ...EITHER, settingsFolder: "~/.codex" },
   agy: EITHER,
   pi: { ...EITHER, settingsFolder: "~/.pi/agent" },
-  cursor: { ...EITHER, takesTools: false, settingsFolder: "~/.cursor" },
+  cursor: { ...EITHER, settingsFolder: "~/.cursor" },
   kiro: { ...EITHER, settingsFolder: "~/.kiro" },
   opencode: { ...EITHER, takesApiKey: false },
-  t3: { takesApiKey: false, takesSignIn: true, takesTools: false, settingsFolder: "~/.t3" },
+  t3: { ...EITHER, takesApiKey: false, settingsFolder: "~/.t3" },
   "openai-compat": { ...EITHER, takesSignIn: false },
 };
 

@@ -58,6 +58,23 @@ describe("an agent that speaks the Agent Client Protocol", { timeout: 30_000 }, 
     expect(trial.seen()).toMatch(/"id":"ask-3","error":\{"code":-32601/);
   });
 
+  it("can be lent tools by message, all in one conversation, and does not answer with what it said before", async () => {
+    const byMessage = acpProvider({ ...agent, tools: { by: "messages" } });
+    const lent = async (answer: string) => {
+      let calls = 0;
+      const tool: TurnTool = { name: GIVEN_TOOL.name, description: "", inputSchema: { type: "object" }, call: () => Effect.sync(() => ({ text: answer, isError: (calls += 1) > 1 })) };
+      const trial = await tryTurn(byMessage, standIn(), "uses a tool", { tools: [tool] });
+      const ended = await trial.run();
+      expect(trial.seen().match(/"method":"session\/(?:new|prompt)"/g)).toEqual(['"method":"session/new"', '"method":"session/prompt"', '"method":"session/prompt"']);
+      expect(trial.seen()).toContain('"mcpServers":[]');
+      expect(calls).toBe(1);
+      return ended;
+    };
+    expect(await lent("It costs 12 euros")).toMatchObject({ success: { text: "It costs 12 euros", nativeSessionId: "conv-new" } });
+    // It says nothing to that, and what it said before was a call.
+    expect(failureOf(await lent(""))).toMatchObject({ reason: "failed", message: "Example ended without an answer" });
+  });
+
   it("answers with its last message, not with what it said between its tools", async () => {
     const tool: SessionUpdate = { sessionUpdate: "tool_call", toolCallId: "t1", title: "Look", kind: "read" };
     expect(await endOf({ updates: [say("Let me look. "), tool, say("Hello "), say("there")] })).toMatchObject({ success: { text: ANSWER } });

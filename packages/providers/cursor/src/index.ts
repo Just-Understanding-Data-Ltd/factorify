@@ -22,6 +22,8 @@ const cursorAgent: AcpAgent = {
   authMethodId: "cursor_login",
   // Its default mode edits files and runs allowed commands without asking.
   safeguards: [{ id: "mode", value: "ask" }],
+  // In that mode it sees the tools of a server and cannot call them: it would answer without them, as if it had looked.
+  tools: { by: "messages" },
   signIn: {
     loginArgs: ["login"],
     hosts: ["cursor.com"],

@@ -121,12 +121,14 @@ const valuesOf = (option: OptionDescriptor): ReadonlyArray<{ readonly value: str
 const takenBy = ({ options = [] }: ProviderModel): ReadonlySet<string> =>
   new Set(options.flatMap((option) => valuesOf(option).map(({ value }) => `${option.id}=${String(value)}`)));
 
-/** What is particular to a provider that passes turns on to other agents. */
+/** What is particular to some providers. */
 interface Particulars {
   /** How it names the models of another agent, when a name alone is not enough. */
   readonly modelPrefix?: string;
   /** False for one that is not told how many tokens a turn used. */
   readonly reportsUsage?: boolean;
+  /** False for one whose agent is given no server of the turn's tools: its calls are made for it. */
+  readonly connects?: boolean;
 }
 
 /**
@@ -137,7 +139,7 @@ export const describeProvider = (
   provider: AgentProvider,
   standIn: MakeStandIn,
   sent: (id: string, value: string | boolean) => string,
-  { modelPrefix = "", reportsUsage = true }: Particulars = {},
+  { modelPrefix = "", reportsUsage = true, connects = true }: Particulars = {},
 ): void => {
   const { info, capabilities } = provider;
   const attempt = (scene: Scene, changes?: RequestChanges) => tryTurn(provider, standIn, scene, changes);
@@ -275,7 +277,7 @@ export const describeProvider = (
     /** Nothing answers at the address of the turn's server any more, and no file has its token. */
     const isGone = async (trial: TurnTrial) => {
       const server = trial.toolServer?.();
-      expect(server === undefined).toBe(trial.toolServer === undefined);
+      expect(server !== undefined).toBe(connects);
       if (server === undefined) return;
       await expect(fetch(server.url)).rejects.toThrow("fetch failed");
       expect(readersOf(trial, server.token)).toEqual([]);
@@ -364,8 +366,8 @@ export const describeProvider = (
     it.runIf(capabilities.tools)("fails a turn whose agent never saw its tools, and no other", async () => {
       const trial = await attempt("answers", { tools: [toolThat(() => Effect.die("never called"))] });
       const ended = await trial.run();
-      // An agent whose calls we make for it was told of them with its prompt.
-      if (trial.toolServer === undefined) return expect(ended).toMatchObject({ _tag: "Success", success: { text: ANSWER } });
+      // It was told of them with its prompt.
+      if (!connects) return expect(ended).toMatchObject({ _tag: "Success", success: { text: ANSWER } });
       const failure = failureOf(ended);
       expect(failure).toMatchObject({ reason: "failed", retryable: true });
       expect(failure.message).toContain("without connecting to its tools");

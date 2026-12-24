@@ -178,7 +178,7 @@ yield* agent("offer", { prompt: "Write an offer for A1.", tools: [lookUpPrice] }
 
 `run` may do what a handler may. When it fails, the agent is told why and goes on. A step that is tried again may call a tool twice, so one that changes something must be safe to repeat. Every call within a step sees the same `idempotencyKey`, so add what was asked for: `${idempotencyKey}/${sku}`.
 
-Claude Code, Codex, pi, OpenCode, Kiro, Antigravity and services with OpenAI's chat API take tools. With Cursor and T3 Code the step fails before the agent starts.
+Every agent takes tools. In Cursor and T3 Code it asks for each call in a message and is told the answer in the next one, so a thread in T3 shows both.
 
 ### Better instructions by themselves
 

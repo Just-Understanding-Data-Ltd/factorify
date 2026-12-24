@@ -3,7 +3,8 @@ import { createInterface } from "node:readline";
 import type * as acp from "@agentclientprotocol/sdk";
 import type { Json } from "effect/Schema";
 import { decodeMessage, decodePlan, type Setting } from "./acp-plan.ts";
-import { answerOfTool, fromSession, type Given, wantedTool } from "./fake-tools.ts";
+import { answerByMessage } from "./by-message.ts";
+import { answerOfTool, fromSession, type Given, given, wantedTool } from "./fake-tools.ts";
 import { note, noteStart, startStubbornHelper, written } from "./fake-record.ts";
 
 type Id = string | number;
@@ -34,6 +35,7 @@ let settings: ReadonlyArray<Setting> = [...plan.settings, ...settingsWith(modelI
 let sessionId = NEW_SESSION;
 let authenticated = !plan.wantsAuthentication;
 let promptId: Id = 0;
+let prompted = "";
 let unanswered = plan.asks.length;
 /** The server that the conversation was opened with, if any. */
 let lent: Given | undefined;
@@ -70,19 +72,26 @@ const mayCall = async (): Promise<boolean> => {
   write({ jsonrpc: "2.0", id: TOOL_ASK, method: "session/request_permission" satisfies acp.ClientRequestMethod, params: { sessionId, ...rest, toolCall: { toolCallId: "t1", ...toolCall }, options } });
   return (await chosen) === "id-allow_once";
 };
-const useTool = async () => {
+const useTool = async (server: Given) => {
   const call = { toolCallId: "t1", title: "factorify_look_up_price" };
   update({ sessionUpdate: "tool_call", ...call, kind: "other", status: "pending", rawInput: wantedTool()?.input } satisfies acp.SessionUpdate);
-  const text = (await answerOfTool(lent)) ?? "";
+  const text = (await answerOfTool(server)) ?? "";
   update({ sessionUpdate: "tool_call_update", ...call, status: "completed", content: [{ type: "content", content: { type: "text", text } }] } satisfies acp.SessionUpdate);
   update({ sessionUpdate: "agent_message_chunk", messageId: "m1", content: { type: "text", text } } satisfies acp.SessionUpdate);
   answer(promptId, { stopReason: "end_turn" });
 };
 /** What it does once its client has answered all it asked. */
 const work = () => {
-  if (wantedTool() !== undefined) return void useTool();
-  void answerOfTool(lent);
-  return finish();
+  const wanted = wantedTool();
+  const server = lent ?? given();
+  if (wanted === undefined) {
+    void answerOfTool(server);
+    return finish();
+  }
+  if (server !== undefined) return void useTool(server);
+  // It numbers no message, so only a new prompt tells one from the next.
+  update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: answerByMessage(prompted, wanted) } } satisfies acp.SessionUpdate);
+  return answer(promptId, { stopReason: "end_turn" });
 };
 
 const open = (id: Id, continued: string | undefined, { mcpServers = [] }: Params) => {
@@ -106,8 +115,9 @@ const change = (id: Id, { configId, value }: Params) => {
   return answer(id, plan.terse ? {} : { configOptions: settings });
 };
 
-const prompt = (id: Id) => {
+const prompt = (id: Id, { prompt: parts = [] }: Params) => {
   promptId = id;
+  prompted = parts.map(({ text }) => text).join("");
   if (plan.ends === "never" || plan.ends === "when cancelled") startStubbornHelper();
   for (const body of plan.firstUpdates) update(body);
   if (plan.asks.length === 0) return work();

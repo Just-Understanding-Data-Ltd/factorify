@@ -6,12 +6,12 @@
 import {
   type AgentProvider,
   checkSettings,
+  lendByMessage,
   makeTurnLog,
   modelsPerInstance,
   type ProviderInfo,
   type ProviderInstance,
   type ProviderModel,
-  toolsRefused,
   type TurnFailure,
   turnFailure,
   type TurnLog,
@@ -56,15 +56,16 @@ export type ToolAccess =
    * that a request is about in its `_meta`, where the agent's program says it. The title is no proof of anything: it is
    * words for a person, and those of a command can be the command itself.
    */
-  | { readonly by: "session"; readonly asked: (meta: Schema.Json | undefined) => { readonly server: string; readonly tool: string } | undefined };
+  | { readonly by: "session"; readonly asked: (meta: Schema.Json | undefined) => { readonly server: string; readonly tool: string } | undefined }
+  /** It calls no tool of a server, or not in the mode it has to work in: it asks for each call in what it says. */
+  | { readonly by: "messages" };
 
 export interface AcpAgent {
   readonly info: ProviderInfo;
   readonly bin: string;
   /** What starts it as an Agent Client Protocol server. */
   readonly args: ReadonlyArray<string>;
-  /** Absent for one that cannot be lent any. */
-  readonly tools?: ToolAccess;
+  readonly tools: ToolAccess;
   readonly signIn: ProgramSignIn;
   /** The variable that points it at another settings folder. */
   readonly homeVariable: string | undefined;
@@ -97,7 +98,7 @@ const stoppedShort = (stopReason: string, log: TurnLog): TurnFailure | undefined
 
 /** Whether a request for leave is about a tool of the server that its conversation was told of. */
 const isAboutLentTool = ({ tools }: AcpAgent, lent: ToolServer | undefined, meta: Schema.Json | undefined): boolean => {
-  const asked = tools?.by === "session" ? tools.asked(meta) : undefined;
+  const asked = tools.by === "session" ? tools.asked(meta) : undefined;
   return lent !== undefined && asked?.server === TOOL_SERVER && lent.names.includes(asked.tool);
 };
 
@@ -136,17 +137,20 @@ const converse = (
     const { id, isNew } = yield* prepare;
     updates.begin({ id, isNew });
     log.add({ nativeSessionId: id, events: [] });
-    const answering = yield* Effect.forkChild(ask("session/prompt", { sessionId: id, prompt: [{ type: "text", text: request.prompt }] }));
-    const answered = yield* Fiber.join(answering).pipe(
-      Effect.onInterrupt(() => {
-        link.notify("session/cancel", { sessionId: id });
-        return Fiber.await(answering).pipe(Effect.timeoutOption(GOODBYE));
-      }),
-    );
-    const { stopReason } = yield* understood("session/prompt", decodePromptEnd(answered));
-    const short = stoppedShort(stopReason, log);
-    if (short) return yield* short;
-    const text = log.answer();
+    const say = (prompt: string) =>
+      Effect.gen(function* () {
+        const answering = yield* Effect.forkChild(ask("session/prompt", { sessionId: id, prompt: [{ type: "text", text: prompt }] }));
+        const answered = yield* Fiber.join(answering).pipe(
+          Effect.onInterrupt(() => {
+            link.notify("session/cancel", { sessionId: id });
+            return Fiber.await(answering).pipe(Effect.timeoutOption(GOODBYE));
+          }),
+        );
+        const { stopReason } = yield* understood("session/prompt", decodePromptEnd(answered));
+        const short = stoppedShort(stopReason, log);
+        return short ? yield* short : updates.takeAnswer();
+      });
+    const text = yield* agent.tools.by === "messages" ? lendByMessage(request, log, say) : say(request.prompt);
     return text ? { ...log.facts(), text } : yield* turnFailure("failed", `${displayName} ended without an answer`, log.facts());
   });
 };
@@ -172,7 +176,7 @@ const withProgram = <A>(
       host.env,
       isolated,
     );
-    const connected = tools === undefined ? env : agent.tools?.by === "settings" ? tools.within(env) : pastProxies(env);
+    const connected = tools === undefined ? env : agent.tools.by === "settings" ? tools.within(env) : pastProxies(env);
     const process = { bin: setup.binaryPath || agent.bin, args: agent.args, env: connected };
     const link = makeConnection(listener);
     return yield* withConnection({ displayName: info.displayName, process, cwd, log: place.log, link }, use(link, cwd));
@@ -182,7 +186,7 @@ const answerTurn = (agent: AcpAgent, request: TurnRequest, tools: ToolServer | u
   Effect.suspend(() => {
     const { workspacePath } = request;
     const { permissions = readWorkspaceOnly } = agent;
-    const lent = agent.tools?.by === "session" ? tools : undefined;
+    const lent = agent.tools.by === "session" ? tools : undefined;
     const log = makeTurnLog(request.onOutput);
     const updates = makeUpdateReader(request.turnId);
     return withProgram(
@@ -209,10 +213,10 @@ const answerTurn = (agent: AcpAgent, request: TurnRequest, tools: ToolServer | u
     );
   });
 
-const runTurn = (agent: AcpAgent, request: TurnRequest): Effect.Effect<TurnResult, TurnFailure> => {
-  const { displayName } = agent.info;
-  return (agent.tools ? undefined : toolsRefused(displayName, request.tools)) ?? withTools(displayName, request.tools, (tools) => answerTurn(agent, request, tools));
-};
+const runTurn = (agent: AcpAgent, request: TurnRequest): Effect.Effect<TurnResult, TurnFailure> =>
+  agent.tools.by === "messages"
+    ? answerTurn(agent, request, undefined)
+    : withTools(agent.info.displayName, request.tools, (tools) => answerTurn(agent, request, tools));
 
 /**
  * The models a new conversation offers. An agent tells a model's settings only once it is chosen, so
@@ -256,7 +260,7 @@ export const acpProvider = (agent: AcpAgent): AgentProvider => ({
   isPresent: isProgramHere(agent.bin),
   models: modelsPerInstance((instance) => listModels(agent, instance)),
   info: agent.info,
-  capabilities: { resume: true, fork: false, tools: agent.tools !== undefined },
+  capabilities: { resume: true, fork: false, tools: true },
   signIn: programSignIn(agent.bin, agent.homeVariable, agent.signIn),
   missingSetup: (setup) =>
     agent.keyVariable === undefined && configuredKey(setup) !== undefined

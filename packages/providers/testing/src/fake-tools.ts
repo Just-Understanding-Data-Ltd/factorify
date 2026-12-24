@@ -96,7 +96,8 @@ export const fromSession = (servers: ReadonlyArray<SessionServer>, allows: Given
   return server && { url: server.url, authorization: server.headers.find(({ name }) => name === "Authorization")?.value ?? "", allows };
 };
 
-const given = (): Given | undefined => {
+/** The server that the program was told of as it was started. */
+export const given = (): Given | undefined => {
   const config = after("--mcp-config");
   if (config !== undefined) return fromClaude(config);
   return fromCodex() ?? fromPi() ?? (variable("XDG_CONFIG_HOME") ? fromOpenCode() : fromAntigravity());

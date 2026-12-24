@@ -42,7 +42,7 @@ export interface StandIn {
   readonly isRunning: () => boolean;
   /** How often it was started or called. */
   readonly starts: () => number;
-  /** The server of its turn's tools, as the agent found it; undefined when it found none. Left out for an agent whose calls we make for it. */
+  /** The server of its turn's tools, as the agent found it; undefined when it found none. Left out when there is no program to find one. */
   readonly toolServer?: () => { readonly url: string; readonly token: string } | undefined;
   /** Leaves what an earlier turn on the same machine would have, such as a sign-in that the provider keeps. */
   readonly prepare?: (instance: ProviderInstance) => void;

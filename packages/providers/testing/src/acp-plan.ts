@@ -88,6 +88,7 @@ export const decodeMessage = Schema.decodeSync(
           configId: Schema.optionalKey(Schema.String),
           value: Schema.optionalKey(Schema.Union([Schema.String, Schema.Boolean])),
           mcpServers: Schema.optionalKey(Schema.Array(SessionServer)),
+          prompt: Schema.optionalKey(Schema.Array(Schema.Struct({ text: Schema.String }))),
         }),
       ),
       /** Its client's answer to a request for leave. */

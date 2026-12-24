@@ -1,6 +1,7 @@
 import { mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { ANSWER, describeProvider, failureOf, type RequestChanges, type Scene, temporaryFolder, tryTurn, turnRequest } from "@factorify/provider-testing";
+import type { TurnTool } from "@factorify/provider-core";
+import { ANSWER, describeProvider, failureOf, GIVEN_TOOL, type RequestChanges, type Scene, temporaryFolder, tryTurn, turnRequest } from "@factorify/provider-testing";
 import { Effect, Fiber } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { t3Provider } from "./index";
@@ -11,6 +12,7 @@ describeProvider(t3Provider, (scene, dir) => fakeT3(scene, dir), (id, value) => 
   modelPrefix: "codex/",
   // T3 does not tell an MCP client how many tokens a run used.
   reportsUsage: false,
+  connects: false,
 });
 
 /** A turn with a fake T3 of its own. */
@@ -166,6 +168,39 @@ describe("T3 Code", { timeout: 30_000 }, () => {
   it("says what T3 refused", async () => {
     const { run } = await attempt({ refusals: { t3_thread_launch: "Model model-z is not offered by codex" } });
     expect(failureOf(await run())).toMatchObject({ reason: "failed", retryable: false, message: "Model model-z is not offered by codex" });
+  });
+});
+
+describe("tools lent to an agent in T3 Code", { timeout: 30_000 }, () => {
+  const toolThatSays = (text: string): TurnTool => ({
+    name: GIVEN_TOOL.name,
+    description: "The price of a product",
+    inputSchema: { type: "object" },
+    call: () => Effect.succeed({ text, isError: false }),
+  });
+
+  // T3 asks a person before an agent calls a server's tool in its strictest mode, and the others allow far more than our tools.
+  it("are called by message, in the same thread, which may do no more than before", async () => {
+    const { t3, run, starts } = await attempt({}, { model: "codex/model-a", tools: [toolThatSays("It costs 12 euros")] }, "uses a tool");
+    expect(await run()).toMatchObject({ success: { text: "It costs 12 euros", nativeSessionId: "thread-1" } });
+    const [launch, ...others] = t3.calls("t3_thread_launch");
+    expect(others).toEqual([]);
+    expect(launch).toMatchObject({ title: "Factorify: Say hello", runtimeMode: "approval-required" });
+    expect(launch?.["message"]).toMatch(/^Say hello\n\nFor this request, and no later one, you may use the tools of mine[^]*\nlook_up_price: The price of a product\n[^]*\n\n\(Nobody watches this thread\./);
+    const [answer, ...more] = t3.calls("t3_thread_send");
+    expect([answer?.["threadId"], more]).toEqual(["thread-1", []]);
+    expect(answer?.["message"]).toMatch(/^I ran [^<]*\n\n<answer-(\w+) tool="look_up_price">\nIt costs 12 euros\n<\/answer-\1>\n\n/);
+    expect([t3.calls("t3_thread_configure"), t3.calls("t3_thread_interrupt")]).toEqual([[], []]);
+    expect(starts()).toBe(1);
+  });
+
+  it("fit in what T3 takes in one message, or the turn starts no thread", async () => {
+    const long = await attempt({}, { tools: [toolThatSays("x".repeat(200_000))] }, "uses a tool");
+    expect(await long.run()).toMatchObject({ _tag: "Success" });
+    expect(long.t3.calls("t3_thread_send")[0]?.["message"]).toMatch(/ tool="look_up_price">\nx+\n[^]*characters left out/);
+    const tooLong = await attempt({}, { prompt: "x".repeat(119_500), tools: [toolThatSays("12")] }, "uses a tool");
+    expect(failureOf(await tooLong.run()).message).toMatch(/^The prompt has 1\d+ characters, and T3 Code takes 1\d+ at most$/);
+    expect(tooLong.t3.calls("t3_thread_launch")).toEqual([]);
   });
 });
 

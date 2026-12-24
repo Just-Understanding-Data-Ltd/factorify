@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import type { IncomingHttpHeaders } from "node:http";
 import { join } from "node:path";
-import { ANSWER, FORBIDDEN_SETTINGS, type Scene, SOMETHING_BROKE, type StandIn } from "@factorify/provider-testing";
+import { ANSWER, answerByMessage, FORBIDDEN_SETTINGS, GIVEN_TOOL, type Scene, SOMETHING_BROKE, type StandIn } from "@factorify/provider-testing";
 import { serve } from "@factorify/testing/testing";
 import { Result, Schema } from "effect";
 import { recordsOf } from "./server";
@@ -44,7 +44,7 @@ export const LOOKS: Readonly<Record<Scene, ReadonlyArray<FakeLook>>> = {
   "is signed out": [],
   "says nothing": [{ status: "completed" }],
   hangs: [{ status: "running", items: [thought] }],
-  // T3 cannot be given any.
+  // What it says depends on the message: see `begin`.
   "uses a tool": [],
 };
 
@@ -96,6 +96,8 @@ const ModelSelection = Schema.Struct({
   options: optional(Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Boolean]))),
 });
 
+/** The most characters of a message. */
+const Text = Schema.String.pipe(Schema.check(Schema.isMaxLength(120_000)));
 /** What T3 0.1.16 takes, from the rules it publishes for the tools Factorify calls. It refuses anything else. */
 const INPUTS: Readonly<Record<string, Schema.Codec<object, Json>>> = {
   orchestrator_capabilities: Schema.Struct({ search: optional(Schema.String) }),
@@ -109,12 +111,12 @@ const INPUTS: Readonly<Record<string, Schema.Codec<object, Json>>> = {
     interactionMode: Schema.Literals(["default", "plan"]),
     workspaceStrategy: Schema.Struct({ type: Schema.Literal("root") }),
     modelSelection: optional(ModelSelection),
-    message: Schema.String.pipe(Schema.check(Schema.isMaxLength(120_000))),
+    message: Text,
     clientRequestId: Schema.String,
   }),
   // From the rules of 0.1.17.
   t3_thread_configure: Schema.Struct({ threadId: Schema.String, modelSelection: ModelSelection }),
-  t3_thread_send: Schema.Struct({ threadId: Schema.String, message: Schema.String, clientRequestId: Schema.String }),
+  t3_thread_send: Schema.Struct({ threadId: Schema.String, message: Text, clientRequestId: Schema.String }),
   t3_thread_wait: Schema.Struct({ ...RUN, timeoutMs: Schema.Number, untilDelegatedWorkSettled: Schema.Boolean }),
   t3_thread_read: Schema.Struct({
     threadId: Schema.String,
@@ -148,7 +150,14 @@ const whole = (value: Json | undefined): number => (typeof value === "number" ? 
 const PAIRING_CODE = "PAIR-1234";
 const GOOD_TOKEN = "a-token-from-before";
 
-export const fakeT3 = async (scene: Scene, dir: string, { looks = LOOKS[scene], token = "good", refusals = {}, stubborn = false }: FakeT3Options = {}): Promise<FakeT3> => {
+/** An item of a run in a thread. */
+interface Held extends FakeItem {
+  readonly runId: string;
+}
+/** What is in a thread that was there before the test. */
+const OLD: ReadonlyArray<Held> = [{ type: "user_message", text: "An earlier question" }, said("An earlier answer")].map((item) => ({ ...item, runId: "run-0" }));
+
+export const fakeT3 = async (scene: Scene, dir: string, { looks: planned = LOOKS[scene], token = "good", refusals = {}, stubborn = false }: FakeT3Options = {}): Promise<FakeT3> => {
   const home = join(dir, "t3-home");
   const program = join(dir, "t3");
   const log = join(dir, "pairing");
@@ -157,8 +166,11 @@ export const fakeT3 = async (scene: Scene, dir: string, { looks = LOOKS[scene], 
 
   let seen = "";
   let starts = 0;
+  let looks = planned;
   let looked = 0;
   let run: { readonly threadId: string; readonly runId: string; status: string } | undefined;
+  /** What the runs before this one left in its thread. */
+  let before: ReadonlyArray<Held> = [];
   const tokens = new Set(token === "good" && scene !== "is signed out" ? [GOOD_TOKEN] : []);
   const codes = new Set([PAIRING_CODE]);
   const grants = new Map<string, typeof Decision.Type.authorization>();
@@ -168,9 +180,16 @@ export const fakeT3 = async (scene: Scene, dir: string, { looks = LOOKS[scene], 
 
   const isOver = () => run === undefined || !["running", "waiting"].includes(run.status);
   const look = (): FakeLook => looks[Math.min(looked, looks.length) - 1] ?? { status: "running" };
-  const begin = (threadId: string) => {
+  const itemsIn = (threadId: string): ReadonlyArray<Held> => {
+    if (run?.threadId !== threadId) return threadId === "thread-1" ? [] : OLD;
+    const { runId } = run;
+    return [...before, ...[{ type: "user_message", text: "The prompt" }, ...(look().items ?? [])].map((item) => ({ ...item, runId }))];
+  };
+  const begin = (threadId: string, held: ReadonlyArray<Held>, message: string) => {
+    before = held;
     looked = 0;
-    run = { threadId, runId: "run-1", status: "running" };
+    if (scene === "uses a tool") looks = [{ status: "running", items: [thought] }, { status: "completed", items: [thought, said(answerByMessage(message, GIVEN_TOOL))] }];
+    run = { threadId, runId: `run-${Number(held.at(-1)?.runId.slice("run-".length) ?? 0) + 1}`, status: "running" };
     return { threadId, runId: run.runId, status: "preparing" };
   };
 
@@ -189,24 +208,23 @@ export const fakeT3 = async (scene: Scene, dir: string, { looks = LOOKS[scene], 
       nextCursor: whole(cursor) + 1 < projects.size ? whole(cursor) + 1 : null,
     }),
     t3_project_delete: ({ projectId }) => ({ deleted: projects.delete(text(projectId)) }),
-    t3_thread_launch: () => begin("thread-1"),
+    t3_thread_launch: ({ message }) => begin("thread-1", [], text(message)),
     t3_thread_configure: () => ({}),
-    t3_thread_send: ({ threadId }) => begin(text(threadId)),
+    t3_thread_send: ({ threadId, message }) => begin(text(threadId), itemsIn(text(threadId)), text(message)),
     t3_thread_wait: ({ runId }) => {
       looked += 1;
       if (run && !isOver()) run.status = look().status;
       return { threadId: run?.threadId ?? "", runId: text(runId), status: run?.status ?? "idle", timedOut: !isOver() };
     },
     t3_thread_read: ({ threadId, afterPosition, itemId, textOffset, maxCharsPerItem }) => {
-      const earlier: ReadonlyArray<FakeItem> = text(threadId) === "thread-1" ? [] : [{ type: "user_message", text: "An earlier question" }, said("An earlier answer")];
-      const items = [...earlier, ...(run ? [{ type: "user_message", text: "The prompt" }, ...(look().items ?? [])] : [])]
+      const items = itemsIn(text(threadId))
         .map((item, position) => {
           const all = item.text ?? null;
           const [start, end] = [whole(textOffset), whole(textOffset) + whole(maxCharsPerItem)];
           return {
             position,
             itemId: `item-${position}`,
-            runId: position < earlier.length ? "run-0" : "run-1",
+            runId: item.runId,
             type: item.type,
             status: item.status ?? "completed",
             title: item.title ?? null,
