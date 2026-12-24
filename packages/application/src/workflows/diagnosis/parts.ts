@@ -1,9 +1,8 @@
 /** What a run's diagnosis and the system's say alike. */
-import { Option } from "effect";
 import type { FactoryStopRow } from "@domains/factories";
 import type { Worker } from "@domains/hosts";
 import type { QueueRefusal } from "@domains/queues";
-import { decodeStrings } from "@factorify/runtime";
+import { parseStrings } from "@factorify/runtime";
 import type { ClaimExplanation } from "../dispatch";
 import type { Finding } from "../../platform/schemas-diagnosis";
 import { ago, dollars, duration, oneLine, sentence, START_WORKER, workerName } from "../../platform/words";
@@ -20,7 +19,7 @@ export const BRING_WORKFLOW =
 export const nameOf = ({ worker_id, host_slug }: Pick<Worker, "worker_id" | "host_slug">): string => workerName(worker_id, host_slug);
 
 /** The workflows that a worker has, each as `name@version`. */
-export const workflowsOf = ({ workflows_json }: Worker): ReadonlyArray<string> => Option.getOrElse(decodeStrings(workflows_json), () => []);
+export const workflowsOf = ({ workflows_json }: Worker): ReadonlyArray<string> => parseStrings(workflows_json);
 
 export const lastHeardFrom = (worker: Worker, now: number): string => `was last heard from ${ago(worker.last_heartbeat_at, now)}`;
 

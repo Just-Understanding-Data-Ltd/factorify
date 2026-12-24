@@ -1,7 +1,7 @@
 /** What the diagnosis of the whole system says, over a control plane that is brought into each state. */
 import { Effect, Schema } from "effect";
 import { expect } from "vitest";
-import { defaultFactorifyConfig, mergeFactorifyConfig } from "@factorify/config";
+import { defaultFactorifyConfig } from "@factorify/config";
 import { fakeR2Config, test } from "@factorify/testing/testing";
 import { sweepControlPlane } from "../maintenance";
 import { later, ok, reopen, t, useWorkflowTest } from "../run-workflow/testing";
@@ -43,7 +43,7 @@ const IN_R2 = "backups/sqlite/x.db";
 const withR2 = (everyHours = 24): ControlPlaneDeps => ({
   ...t.deps,
   r2Config: fakeR2Config,
-  configStore: fixedConfigStore(mergeFactorifyConfig({ backups: { everyHours } })),
+  configStore: fixedConfigStore({ ...defaultFactorifyConfig, backups: { ...defaultFactorifyConfig.backups, everyHours } }),
 });
 
 test("says of a system that lacks nothing how each part is, and that nothing needs doing", () => Effect.gen(function* () {
@@ -200,13 +200,13 @@ test("says which queues are stopped or slowed, and which of that needs doing som
       todo: "See why they failed: pnpm factorify cp runs.list --status failed --limit 5",
     },
   ]);
-  yield* reopen(mergeFactorifyConfig({ adaptiveQueues: { ...defaultFactorifyConfig.adaptiveQueues, enabled: true } }));
+  yield* reopen({ ...defaultFactorifyConfig, adaptiveQueues: { ...defaultFactorifyConfig.adaptiveQueues, enabled: true } });
   setQueue("cwnd = 2, last_signal = 'rate_limit'");
   expect(yield* checks(codes)).toEqual([{ text: 'The queue "default" lowered its own limit to 2 of 8, last because of a rate limit.' }]);
 }));
 
 test("says that a spend cap stops everything for today, or one queue", () => Effect.gen(function* () {
-  yield* reopen(mergeFactorifyConfig({ spend: { enforced: true, perRunMaxMillicents: null, dailyUtcMaxMillicents: 500_000, allowedBilledProviders: [] } }));
+  yield* reopen({ ...defaultFactorifyConfig, spend: { enforced: true, perRunMaxMillicents: null, dailyUtcMaxMillicents: 500_000, allowedBilledProviders: [] } });
   setQueue("spend_cap_millicents = 200000");
   const first = yield* t.begin("r1");
   yield* first.startStep("draw");

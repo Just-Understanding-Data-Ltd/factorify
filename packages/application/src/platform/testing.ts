@@ -28,6 +28,15 @@ export const openTestDb = (dbPath = ":memory:") =>
     Effect.tap(runMigrations),
   );
 
+/** Every row of every table, by which a test sees what was written, or that nothing was. */
+export const everyRow = ({ raw }: SqliteDb) =>
+  Object.fromEntries(
+    raw
+      .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
+      .all()
+      .map(({ name }) => [String(name), raw.prepare(`SELECT * FROM "${String(name)}" ORDER BY rowid`).all()] as const),
+  );
+
 export const openUseCaseTestDb = Effect.fnUntraced(function* (dbPath?: string) {
   const db = yield* openTestDb(dbPath);
   const bus = makeEventBus();

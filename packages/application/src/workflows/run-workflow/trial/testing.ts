@@ -1,7 +1,7 @@
 /** The control plane's journal as a trial of the SDK's journal rules and histories: one run that worker w1 carries out. */
 import { Effect, Schema } from "effect";
 import { expect } from "vitest";
-import { defaultFactorifyConfig, mergeFactorifyConfig } from "@factorify/config";
+import { defaultFactorifyConfig } from "@factorify/config";
 import { JournalError, type RunJournal } from "@factorify/sdk";
 import { type ApprovalRule, type JournalTrial, TRIAL } from "@factorify/sdk/journal-rules/testing";
 import { workflowKey } from "@factorify/sdk/protocol";
@@ -17,10 +17,10 @@ import { factory, later, NEVER_SLOWS, ok, reopen, t } from "../testing";
 const UnusedSignals = Schema.Struct({ signals: Schema.fromJsonString(Schema.Array(Schema.String)) });
 const decodeUnused = Schema.decodeUnknownSync(Schema.Array(UnusedSignals));
 
-export const trialConfig = mergeFactorifyConfig({
+export const trialConfig = {
   ...NEVER_SLOWS,
   retry: { ...defaultFactorifyConfig.retry, maxAttempts: TRIAL.maxAttempts, initialIntervalSec: 0 },
-});
+};
 
 /** As a worker hears it over HTTP: a conflict says that the lease has moved on, and anything else is final. */
 const heard = <A>(call: Effect.Effect<A, ControlPlaneError>): Effect.Effect<A, JournalError> =>

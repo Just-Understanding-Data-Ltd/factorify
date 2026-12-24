@@ -9,7 +9,7 @@ import { run } from "@factorify/testing/testing";
 import { failureCode } from "../../platform/testing";
 import { sweepControlPlane } from "../../workflows/maintenance";
 import { registerVerticalPlugin } from "../../workflows/plugins";
-import { factory, failed, later, ok, reopen, NEVER_SLOWS, t, T0, useWorkflowTest, type WorkflowTest } from "../../workflows/run-workflow/testing";
+import { factory, failed, later, ok, reopen, review, NEVER_SLOWS, t, T0, useWorkflowTest, type WorkflowTest } from "../../workflows/run-workflow/testing";
 import { createAnnotation } from "../annotations/use-cases";
 import { cancelRun } from "../runs/run-control";
 import { getEconomics } from "./use-cases";
@@ -39,7 +39,6 @@ const press = Effect.suspend(() =>
 useWorkflowTest(() => NEVER_SLOWS);
 beforeEach(() => run(press));
 
-const review = (name: string) => ({ kind: "review", name }) as const;
 const picture = (name: string, factoryId = "pictures") => ({ kind: "child", name, factoryId, title: name, input: { name } }) as const;
 
 type Attempt = Effect.Success<ReturnType<WorkflowTest["take"]>>;

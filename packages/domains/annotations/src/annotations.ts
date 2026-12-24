@@ -5,8 +5,8 @@
  */
 import { and, desc, eq, gt, inArray, isNotNull, isNull, lte, notExists, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
-import { Effect, Option } from "effect";
-import { attempt, type ControlPlaneError, type ControlPlaneSqlite, decodeStrings, newId, parseJsonObject } from "@factorify/runtime";
+import { Effect } from "effect";
+import { attempt, type ControlPlaneError, type ControlPlaneSqlite, newId, parseJsonObject, parseStrings } from "@factorify/runtime";
 import type { Annotation, AnnotationVerdict, Remarks } from "@factorify/sdk/protocol";
 import { annotations } from "./schema";
 
@@ -48,7 +48,7 @@ export const insertAnnotation = (db: ControlPlaneSqlite, said: NewAnnotation): s
 
 /** The tags and the page's own fields of a row, or none for a row that has gone. */
 export const readRemarks = (row: { readonly tags_json: string | null; readonly data_json: string | null }): Pick<Annotation, "tags" | "data"> => ({
-  tags: Option.getOrElse(decodeStrings(row.tags_json), () => []),
+  tags: parseStrings(row.tags_json),
   data: parseJsonObject(row.data_json),
 });
 

@@ -1,11 +1,9 @@
 /** `factorify review`, and the decisions that answer it: `approve`, `reject` and `send-back`. */
 import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
-import { counted, duration, listed, scoredText, type WaitingReview } from "@factorify/application/control-plane/schemas";
+import { counted, duration, listed, quoted, scoredText, type WaitingReview } from "@factorify/application/control-plane/schemas";
 import { Clock, Effect } from "effect";
 import { type Command, misuse, printed, refuse } from "./command";
 import { doing, findRun, isOver, nameOf } from "./runs";
-
-const quoted = (names: ReadonlyArray<string>): string => listed(names.map((name) => `"${name}"`));
 
 const oneReview = ({ runId, title, factoryId, review, since, score, passMark, blockers, steps, goesBackTo }: WaitingReview, now: number): string => {
   const scored = score === null ? "Nothing scored it." : scoredText(score, passMark, blockers);

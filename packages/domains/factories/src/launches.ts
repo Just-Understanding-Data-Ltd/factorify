@@ -6,7 +6,7 @@ import { and, asc, desc, eq, gt, gte, inArray, isNotNull, like, lte, max, min, n
 import { Option, Schema } from "effect";
 import { lastSentBackBy, type Span, SUPERVISOR_FACTORY_ID } from "@domains/factory-runs";
 import { factoryEvents, factoryRuns, workflowJournal } from "@domains/factory-runs/schema";
-import { type ControlPlaneSqlite, decodeStrings } from "@factorify/runtime";
+import { type ControlPlaneSqlite, parseStrings } from "@factorify/runtime";
 import { NOTE_MARK } from "@factorify/sdk/protocol";
 import { LaunchInput, Look, LOOK } from "@factorify/supervisor/launch";
 import { openStop } from "./factory-stops";
@@ -166,7 +166,7 @@ export const trialsOfChanges = (db: ControlPlaneSqlite, since: string): Readonly
   return new Map(
     [...last].flatMap(([factoryId, { at, behind }]) => {
       const runId = lastSentBackBy(db, factoryId, "supervisor", at);
-      return runId === undefined ? [] : [[runId, Option.getOrElse(decodeStrings(behind), () => [])] as const];
+      return runId === undefined ? [] : [[runId, parseStrings(behind)] as const];
     }),
   );
 };

@@ -13,7 +13,7 @@ import {
 import { buildSanitizedOAuthEnv, exitCodeOf, runProcess } from "@factorify/provider-core/node";
 import { providerById, providerForProtocol } from "@factorify/provider-registry";
 import type { TurnTool, WantedSettings } from "@factorify/provider-core";
-import type { StandingConversation } from "@factorify/sdk";
+import type { CommandRun, StandingConversation } from "@factorify/sdk";
 import { type AgentChoice, type AgentThread, type Artifact, MAX_ENTRY_VALUE_CHARS, mimeTypeOf, runOfStanding, standingSessionId, type StepUsage } from "@factorify/sdk/protocol";
 import { choiceOf } from "@factorify/sdk/settings";
 import { Effect, Option, Schema } from "effect";
@@ -266,12 +266,7 @@ const MAX_READ_CHARS = 16 * MAX_ENTRY_VALUE_CHARS;
 /** Run a command in the run's folder and answer what it printed. */
 export const runCommand = (
   site: WorkSite,
-  { command: [bin, ...args], stdin, timeoutSec = COMMAND_TIMEOUT_SEC, spends, onCutShort, onUsed }: {
-    readonly command: readonly [string, ...ReadonlyArray<string>];
-    readonly stdin?: string | undefined;
-    readonly timeoutSec?: number | undefined;
-    /** Who is paid, when the command does not say. */
-    readonly spends?: string | undefined;
+  { command: [bin, ...args], stdin, timeoutSec = COMMAND_TIMEOUT_SEC, spends, onCutShort, onUsed }: CommandRun & {
     /** Told what the command had said it spent when it was stopped before its end. */
     readonly onCutShort?: ((spend: Spend) => Effect.Effect<void>) | undefined;
     /** Told when the command was to buy something and has not said for how much, so that it does not pass for free. */

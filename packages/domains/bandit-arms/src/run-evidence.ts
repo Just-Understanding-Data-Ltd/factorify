@@ -7,7 +7,7 @@ import { Option, Schema } from "effect";
 import { lastVerdictOn } from "@domains/annotations";
 import { listRunEntries } from "@domains/factory-runs";
 import { type EvidenceTrace, type GoodExample, promptChars } from "@factorify/optimizer/proposal";
-import { decodeStrings, type ControlPlaneSqlite } from "@factorify/runtime";
+import { type ControlPlaneSqlite, parseStrings } from "@factorify/runtime";
 import { answerIn, CriterionResultSchema, type RunEntry } from "@factorify/sdk/protocol";
 
 /** The most characters of one text and of one run, counted as they are sent. */
@@ -38,7 +38,7 @@ export const remarksOn = (db: ControlPlaneSqlite, runId: string) =>
   ).map(({ verdict, note, tags_json, created_at }) => ({
     verdict,
     at: created_at,
-    text: [note?.trim() ?? "", ...Option.getOrElse(decodeStrings(tags_json), () => []).map((tag) => `#${tag}`)].filter(Boolean).join(" "),
+    text: [note?.trim() ?? "", ...parseStrings(tags_json).map((tag) => `#${tag}`)].filter(Boolean).join(" "),
   }));
 
 /**

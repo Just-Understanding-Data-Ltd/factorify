@@ -1,8 +1,18 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { pruneClosedRunHistory } from "@domains/factory-runs";
-import { runClosings } from "@domains/factory-runs/schema";
-import { createRunClosingsFactory, insertRuns } from "@domains/factory-runs/testing";
+import { auditLog } from "@domains/audit/schema";
+import { createAuditLogFactory } from "@domains/audit/testing";
+import { factoryEvents, runActivities, runClosings, runSpans, workflowJournal, workflowSignals } from "@domains/factory-runs/schema";
+import {
+  createFactoryEventsFactory,
+  createRunActivitiesFactory,
+  createRunClosingsFactory,
+  createRunSpansFactory,
+  createWorkflowJournalFactory,
+  createWorkflowSignalsFactory,
+  insertRuns,
+} from "@domains/factory-runs/testing";
 import { stepUsage } from "@domains/spend/schema";
 import { createStepUsageFactory } from "@domains/spend/testing";
 import { plansOf } from "@factorify/testing/testing";
@@ -19,43 +29,15 @@ const RECENT = "2026-12-01T00:00:00.000Z"; // inside 90 days
 const HISTORY_TABLES = ["workflow_journal", "workflow_signals", "run_activities", "run_spans"] as const;
 
 /** A run with one row in every history table, one event and one audit entry. */
-const seedRun = (db: SqliteDb, id: string, status: string, updatedAt: string) => {
-  insertRuns(db.orm, { id, status, created_at: updatedAt, updated_at: updatedAt });
-  db.raw
-    .prepare(
-      `INSERT INTO workflow_journal (id, run_id, activity_name, idempotency_key, status, created_at, updated_at)
-       VALUES (?, ?, 'stage', ?, 'completed', ?, ?)`,
-    )
-    .run(`j-${id}`, id, `key-${id}`, updatedAt, updatedAt);
-  db.raw
-    .prepare(
-      `INSERT INTO workflow_signals (id, run_id, signal_name, deferred_token, created_at) VALUES (?, ?, 'go', ?, ?)`,
-    )
-    .run(`s-${id}`, id, `tok-${id}`, updatedAt);
-  db.raw
-    .prepare(
-      `INSERT INTO run_activities (id, run_id, stage_id, activity_name, scheduled_at, created_at, updated_at)
-       VALUES (?, ?, 'stage', 'act', ?, ?, ?)`,
-    )
-    .run(`a-${id}`, id, updatedAt, updatedAt, updatedAt);
-  db.raw
-    .prepare(
-      `INSERT INTO run_spans (id, trace_id, span_id, run_id, stage_id, stage_kind, status, started_at)
-       VALUES (?, 'trace', ?, ?, 'stage', 'agent', 'ok', ?)`,
-    )
-    .run(`sp-${id}`, `span-${id}`, id, updatedAt);
-  db.raw
-    .prepare(
-      `INSERT INTO factory_events (event_id, schema_version, event_type, occurred_at, source, actor, run_id)
-       VALUES (?, '1', 'run_completed', ?, 'control-plane', 'system', ?)`,
-    )
-    .run(`evt-${id}`, updatedAt, id);
-  db.raw
-    .prepare(
-      `INSERT INTO audit_log (id, actor, action, resource_type, resource_id, created_at)
-       VALUES (?, 'operator', 'run.closed', 'run', ?, ?)`,
-    )
-    .run(`aud-${id}`, id, updatedAt);
+const seedRun = ({ orm }: SqliteDb, id: string, status: string, at: string) => {
+  const written = { run_id: id, created_at: at };
+  insertRuns(orm, { id, status, created_at: at, updated_at: at });
+  orm.insert(workflowJournal).values(createWorkflowJournalFactory({ ...written, updated_at: at })).run();
+  orm.insert(workflowSignals).values(createWorkflowSignalsFactory(written)).run();
+  orm.insert(runActivities).values(createRunActivitiesFactory({ ...written, updated_at: at })).run();
+  orm.insert(runSpans).values(createRunSpansFactory({ run_id: id, started_at: at })).run();
+  orm.insert(factoryEvents).values(createFactoryEventsFactory({ run_id: id, occurred_at: at })).run();
+  orm.insert(auditLog).values(createAuditLogFactory({ resource_id: id, created_at: at })).run();
 };
 
 /** The runs that still have a row in `table`. */

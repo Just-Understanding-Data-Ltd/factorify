@@ -504,11 +504,7 @@ describe("what limits proposals", () => {
     const test = await news({ enabled: true, everyRuns: 1, maxPerDay: 100 });
     await test.article("bad", 40);
     test.addArm("other", "retired");
-    await run(test.deps.queueAndon.pushBatch("default", { factoryId: "news", armId: "other", items: [{ runId: "o1", title: "o1", payloadJson: "{}" }] }));
-    const attempt = await run(test.take("o1"));
-    await run(attempt.startStep("check", "eval"));
-    await run(attempt.finishStep("check", ok({ score: 10, note: "Dull" }), { kind: "eval", score: 10, blockers: 0 }));
-    await run(attempt.finish());
+    await test.article("o1", 10, { armId: "other" });
     await test.asked({ parentArmId: "other" }, new Date());
     await test.cancelLast();
     await test.article("fine", 95);
@@ -642,7 +638,7 @@ describe("from an accepted proposal to its arm", () => {
     // Until somebody makes it active, only a run that names it is given it.
     await run(test.push("next", "news"));
     expect(test.db.raw.prepare(`SELECT arm_id FROM factory_runs WHERE id = 'next'`).get()).toMatchObject({ arm_id: "base" });
-    await run(test.deps.queueAndon.pushBatch("default", { factoryId: "news", armId: `arm_${runId}`, items: [{ runId: "tried", title: "tried", payloadJson: "{}" }] }));
+    await run(test.push("tried", "news", {}, `arm_${runId}`));
     const tried = test.db.raw.prepare(`SELECT arm_id, manifest_json FROM factory_runs WHERE id = 'tried'`).get();
     expect(tried).toMatchObject({ arm_id: `arm_${runId}` });
     expect(json(tried?.["manifest_json"])).toMatchObject({ config: { agents: { writer: { instructions: "Write in Markdown. Lead with the point." } } } });
@@ -755,13 +751,7 @@ describe("the bandit list and the operator's request", () => {
     add.run("best", "best", "active", 9, 9);
     add.run("poor", "poor", "active", 2, 2);
     add.run("old", "old", "retired", 10, 10);
-    for (const arm of ["best", "poor"]) {
-      await run(test.deps.queueAndon.pushBatch("default", { factoryId: "news", armId: arm, items: [{ runId: `run-${arm}`, title: arm, payloadJson: "{}" }] }));
-      const attempt = await run(test.take(`run-${arm}`));
-      await run(attempt.startStep("check", "eval"));
-      await run(attempt.finishStep("check", ok({ score: 10, note: "Dull" }), { kind: "eval", score: 10, blockers: 0 }));
-      await run(attempt.finish());
-    }
+    for (const armId of ["best", "poor"]) await test.article(`run-${armId}`, 10, { armId });
     const first = await test.asked();
     expect(first.parentArmId).toBe("best");
     await run(cancelRun.run(test.deps, { runId: first.runId }));

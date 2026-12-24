@@ -1,7 +1,7 @@
 import type { SQLOutputValue } from "node:sqlite";
 import { Effect, Exit, Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { defaultFactorifyConfig, mergeFactorifyConfig } from "@factorify/config";
+import { defaultFactorifyConfig } from "@factorify/config";
 import { requestRunCancel } from "@domains/factory-runs";
 import { failureOf, parseJson, run } from "@factorify/testing/testing";
 import { proposeUniqueTopics } from "./propose-topics";
@@ -111,6 +111,11 @@ const setup = async (config = defaultFactorifyConfig) => {
   await run(addQueue(deps, "default", 4));
   await run(registerArticleWorker(deps));
 
+  /** Gives the factory an active arm. */
+  const addArm = (id: string, slug = id, config: object = {}) =>
+    db.raw
+      .prepare(`INSERT INTO bandit_arms (id, factory_id, slug, config_json, updated_at) VALUES (?, ?, ?, ?, 'then')`)
+      .run(id, FACTORY, slug, JSON.stringify(config));
   const push = (runId: string) => run(pushRun(deps, runId));
   const claim = async () => {
     const { job } = await run(claimRun.run(deps, { workerId: "w1" }));
@@ -134,7 +139,7 @@ const setup = async (config = defaultFactorifyConfig) => {
         `SELECT status, output_json, failure_json FROM run_activities WHERE run_id = ? AND activity_kind = 'attempt' AND attempt = ?`,
       )
       .get(runId, attempt);
-  return { ...testDb, push, claim, complete, row, spendOf, runCount, eventsOf, attemptRecord };
+  return { ...testDb, addArm, push, claim, complete, row, spendOf, runCount, eventsOf, attemptRecord };
 };
 
 /** Seconds a requeued run waits: from its requeue (updated_at) to not_before. */
@@ -144,10 +149,8 @@ const backoffSec = (row: Readonly<Record<string, SQLOutputValue>> | undefined): 
 describe("completeWorkerRun retries", () => {
   // @spec INV-DISPATCH-010
   it("requeues a retryable failure below max_attempts with the retry backoff and records the failure on the attempt", async () => {
-    const { push, claim, complete, row, spendOf, eventsOf, attemptRecord, db } = await setup();
-    db.raw
-      .prepare(`INSERT INTO bandit_arms (id, factory_id, slug, config_json, updated_at) VALUES ('default', ?, 'default', '{}', 'then')`)
-      .run(FACTORY);
+    const { addArm, push, claim, complete, row, spendOf, eventsOf, attemptRecord, db } = await setup();
+    addArm("default");
     const arm = () => db.raw.prepare(`SELECT trials, successes, total_cost_millicents FROM bandit_arms WHERE id = 'default'`).get();
     const reward = () => db.raw.prepare(`SELECT reward_sum FROM bandit_arms WHERE id = 'default'`).get();
     await push("r1");
@@ -287,7 +290,7 @@ describe("completeWorkerRun retries", () => {
 
   // @spec INV-DISPATCH-010
   it("reads max_attempts from [retry]: a limit of one fails a retryable failure at once", async () => {
-    const config = mergeFactorifyConfig({ retry: { ...defaultFactorifyConfig.retry, maxAttempts: 1 } });
+    const config = { ...defaultFactorifyConfig, retry: { ...defaultFactorifyConfig.retry, maxAttempts: 1 } };
     const { push, claim, complete, row } = await setup(config);
     await push("r1");
     await claim();
@@ -325,10 +328,8 @@ describe("completeWorkerRun of a worker that stops", () => {
 
 describe("completeWorkerRun under a cancel request", () => {
   it("ends the run cancelled without counting a bandit trial, a success or a reward, whatever the attempt reports, and keeps its cost", async () => {
-    const { db, push, claim, complete, row } = await setup();
-    db.raw
-      .prepare(`INSERT INTO bandit_arms (id, factory_id, slug, config_json, updated_at) VALUES ('default', ?, 'default', '{}', 'then')`)
-      .run(FACTORY);
+    const { db, addArm, push, claim, complete, row } = await setup();
+    addArm("default");
     const arm = () =>
       db.raw.prepare(`SELECT trials, successes, reward_sum, total_cost_millicents FROM bandit_arms WHERE id = 'default'`).get();
     const cancelWhileRunning = async (runId: string) => {
@@ -355,9 +356,7 @@ describe("completeWorkerRun under a cancel request", () => {
 describe("completeWorkerRun and failures that are not the stage's", () => {
   const withArm = async () => {
     const t = await setup();
-    t.db.raw
-      .prepare(`INSERT INTO bandit_arms (id, factory_id, slug, config_json, updated_at) VALUES ('default', ?, 'default', '{}', 'then')`)
-      .run(FACTORY);
+    t.addArm("default");
     const arm = () => t.db.raw.prepare(`SELECT trials FROM bandit_arms WHERE id = 'default'`).get();
     const queue = () => t.db.raw.prepare(`SELECT status, consecutive_failures FROM queues WHERE id = 'default'`).get();
     return { ...t, arm, queue };
@@ -484,12 +483,8 @@ describe("completeWorkerRun and failures that are not the stage's", () => {
 
 describe("runs created from a push or a topic proposal", () => {
   it("carry the pinned arm's id and settings, count as their own root and are at no step yet", async () => {
-    const { deps, db } = await setup();
-    db.raw
-      .prepare(
-        `INSERT INTO bandit_arms (id, factory_id, slug, status, config_json, updated_at) VALUES ('arm_1', ?, 'bold', 'active', '{"tone":"bold"}', 'then')`,
-      )
-      .run(FACTORY);
+    const { deps, db, addArm } = await setup();
+    addArm("arm_1", "bold", { tone: "bold" });
     await run(deps.queueAndon.pushBatch("default", { factoryId: FACTORY, armId: "bold", items: [{ runId: "pushed", title: "p", payloadJson: "{}" }] }));
     await run(deps.queueAndon.pushBatch("default", { factoryId: FACTORY, armId: "auto", items: [{ runId: "sampled", title: "s", payloadJson: "{}" }] }));
     await run(proposeUniqueTopics(deps, "default", { factoryId: FACTORY, armId: "bold", topics: [{ title: "t", payloadJson: "{}" }] }));
@@ -503,12 +498,8 @@ describe("runs created from a push or a topic proposal", () => {
   });
 
   it("are shared out between the factory's active arms when they name none", async () => {
-    const { deps, db } = await setup();
-    for (const slug of ["bold", "calm"]) {
-      db.raw
-        .prepare(`INSERT INTO bandit_arms (id, factory_id, slug, status, config_json, updated_at) VALUES (?, ?, ?, 'active', '{}', 'then')`)
-        .run(slug, FACTORY, slug);
-    }
+    const { deps, db, addArm } = await setup();
+    for (const id of ["bold", "calm"]) addArm(id);
     const titles = Array.from({ length: 6 }, (_, index) => ({ title: `item ${index}`, payloadJson: "{}" }));
     await run(deps.queueAndon.pushBatch("default", { factoryId: FACTORY, items: titles }));
     await run(proposeUniqueTopics(deps, "default", { factoryId: FACTORY, topics: [{ title: "a topic", payloadJson: "{}" }] }));
@@ -530,10 +521,8 @@ it("has every run of a push on record, and the push itself, by the time it tells
 });
 
 it("reads the last runs of the factory once for a push, however many items it holds", async () => {
-  const { db, deps } = await setup();
-  for (const slug of ["bold", "calm", "dry"]) {
-    db.raw.prepare(`INSERT INTO bandit_arms (id, factory_id, slug, status, config_json, updated_at) VALUES (?, ?, ?, 'active', '{}', 'then')`).run(slug, FACTORY, slug);
-  }
+  const { db, deps, addArm } = await setup();
+  for (const id of ["bold", "calm", "dry"]) addArm(id);
   const prepare = vi.spyOn(db.raw, "prepare");
   await run(deps.queueAndon.pushBatch("default", { factoryId: FACTORY, items: Array.from({ length: 12 }, (_, n) => ({ title: `item ${n}`, payloadJson: "{}" })) }));
   const reads = prepare.mock.calls.filter(([statement]) => statement.startsWith('select "arm_id" from "factory_runs"'));
@@ -721,11 +710,7 @@ describe("pushing an input that has already run", () => {
   /** Two arms of the factory, and pushes of one input that name them. */
   const withTwoArms = async () => {
     const test = await setup();
-    for (const slug of ["bold", "calm"]) {
-      test.db.raw
-        .prepare(`INSERT INTO bandit_arms (id, factory_id, slug, status, config_json, updated_at) VALUES (?, ?, ?, 'active', '{}', 'then')`)
-        .run(`arm_${slug}`, FACTORY, slug);
-    }
+    for (const slug of ["bold", "calm"]) test.addArm(`arm_${slug}`, slug);
     const pushRivers = (armId?: string, runId?: string) =>
       test.deps.queueAndon.pushBatch("default", {
         factoryId: FACTORY,

@@ -26,6 +26,12 @@ const proposalProblem = (current: string, proposed: Proposal): string | undefine
   return undefined;
 };
 
+/** How the instructions may change, whatever the reason. */
+const HOW_TO_CHANGE = [
+  "Change as little as that takes, and keep what works. State rules in general terms: do not name these runs or their subjects.",
+  "Give the complete new instructions, not a description of the change.",
+];
+
 export const reflectionPrompt = ({ agent: name, targetFactoryId, instructions, keep, traces, goodExamples, learnFrom }: ProposalInput): string => {
   const header = [
     `You improve the instructions of the agent "${name}" in the factory "${targetFactoryId}". It is given them at the start of every conversation, before the task itself.`,
@@ -44,8 +50,7 @@ export const reflectionPrompt = ({ agent: name, targetFactoryId, instructions, k
       [
         "Find what separates the best measured runs from the worst measured runs, and change the instructions to move future runs towards the best group.",
         "Remember that measured metrics say what happened and not why: treat your diagnosis as a hypothesis.",
-        "Change as little as that takes, and keep what works. State rules in general terms: do not name these runs or their subjects.",
-        "Give the complete new instructions, not a description of the change.",
+        ...HOW_TO_CHANGE,
       ].join(" "),
     ].join("\n\n");
   }
@@ -56,8 +61,7 @@ export const reflectionPrompt = ({ agent: name, targetFactoryId, instructions, k
     ...(goodExamples.length > 0 ? ["Work that passed well. The new instructions must still lead to work like it:", asData("work-that-passed", goodExamples)] : []),
     [
       "Find the one cause that explains most of these runs, and change the instructions to remove it.",
-      "Change as little as that takes, and keep what works. State rules in general terms: do not name these runs or their subjects.",
-      "Give the complete new instructions, not a description of the change.",
+      ...HOW_TO_CHANGE,
     ].join(" "),
   ].join("\n\n");
 };

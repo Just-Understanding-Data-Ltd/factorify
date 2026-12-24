@@ -4,7 +4,7 @@ import { basename, dirname, join } from "node:path";
 import { Clock, Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type FactorifyConfig, mergeFactorifyConfig } from "@factorify/config";
+import { defaultFactorifyConfig, type FactorifyConfig } from "@factorify/config";
 import { factoryEvents } from "@domains/factory-runs/schema";
 import { createFactoryEventsFactory } from "@domains/factory-runs/testing";
 import { failureOf, fakeR2Config, must, openFakeR2, run, tempDir } from "@factorify/testing/testing";
@@ -21,7 +21,7 @@ afterEach(() => {
 });
 
 const openPlane = (backups: Backups, options: Parameters<typeof openUseCaseTestDeps>[1] = {}) =>
-  run(openUseCaseTestDeps(fixedConfigStore(mergeFactorifyConfig({ backups })), options));
+  run(openUseCaseTestDeps(fixedConfigStore({ ...defaultFactorifyConfig, backups: { ...defaultFactorifyConfig.backups, ...backups } }), options));
 
 /** The database says that a copy of it was made then, unless the event is of another kind. */
 const noteCopy = (db: SqliteDb, at: number, r2Key: string, event_type = "backup_completed") => {

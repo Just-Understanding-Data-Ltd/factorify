@@ -17,7 +17,7 @@
  * - The clock sweep finishes the timers of typed workflows that are due and wakes the runs that sleep on
  *   them. Forgotten entries stay in the journal; only retention deletes rows.
  *
- * Writes to factory_runs and annotations go through their domains' interim functions, inside the
+ * Writes to factory_runs and annotations go through their domains' functions, inside the
  * same BEGIN IMMEDIATE transaction.
  */
 import { and, asc, desc, eq, inArray, like, or, sql, type SQL } from "drizzle-orm";

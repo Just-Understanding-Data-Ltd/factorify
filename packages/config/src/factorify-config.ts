@@ -252,26 +252,3 @@ export const defaultFactorifyConfig: FactorifyConfig = {
   },
   machines: [],
 };
-
-/** Some of the settings of some tables. A list is given whole. */
-type FactorifyConfigOverrides = {
-  readonly [Table in keyof FactorifyConfig]?: FactorifyConfig[Table] extends ReadonlyArray<object> ? FactorifyConfig[Table] : Partial<FactorifyConfig[Table]>;
-};
-
-export const mergeFactorifyConfig = (overrides: FactorifyConfigOverrides): FactorifyConfig => ({
-  controlPlane: { ...defaultFactorifyConfig.controlPlane, ...overrides.controlPlane },
-  storage: { ...defaultFactorifyConfig.storage, ...overrides.storage },
-  backups: { ...defaultFactorifyConfig.backups, ...overrides.backups },
-  spend: { ...defaultFactorifyConfig.spend, ...overrides.spend },
-  alerts: { ...defaultFactorifyConfig.alerts, ...overrides.alerts },
-  workers: { ...defaultFactorifyConfig.workers, ...overrides.workers },
-  providerPacing: { ...defaultFactorifyConfig.providerPacing, ...overrides.providerPacing },
-  adaptiveQueues: { ...defaultFactorifyConfig.adaptiveQueues, ...overrides.adaptiveQueues },
-  gepa: { ...defaultFactorifyConfig.gepa, ...overrides.gepa },
-  runs: { ...defaultFactorifyConfig.runs, ...overrides.runs },
-  queues: overrides.queues ?? defaultFactorifyConfig.queues,
-  schedules: { ...defaultFactorifyConfig.schedules, ...overrides.schedules },
-  retention: { ...defaultFactorifyConfig.retention, ...overrides.retention },
-  retry: { ...defaultFactorifyConfig.retry, ...overrides.retry },
-  machines: overrides.machines ?? defaultFactorifyConfig.machines,
-});

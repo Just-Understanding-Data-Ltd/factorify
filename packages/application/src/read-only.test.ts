@@ -1,7 +1,6 @@
-import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { Effect, Exit } from "effect";
+import { Effect, Exit, Record } from "effect";
 import { describe, expect, it } from "vitest";
 import { insertRuns } from "@domains/factory-runs/testing";
 import { PROPOSAL_FACTORY_ID } from "@factorify/optimizer/proposal";
@@ -12,25 +11,14 @@ import type { ControlPlaneDeps } from "./platform/use-case";
 import { answerComparison, openComparison } from "./features/comparisons/use-cases";
 import { addBenchmarkCase, createBenchmark, createWebhook, startProviderOAuth, testWebhook } from "./use-cases";
 import { getWorkflowView, saveWorkflowView } from "./features/factories/use-cases";
-import { addQueue, execute, openUseCaseTestDeps } from "./platform/testing";
+import { addFactories } from "./workflows/run-workflow/testing";
+import { addQueue, everyRow, execute, openUseCaseTestDeps } from "./platform/testing";
 
 // INV-DISPATCH-023: a GET reads. Every catalog entry served with GET runs against a database seeded
-// through the write use cases, and no table may change: same row count, same content hash.
+// through the write use cases, and no table may change.
 
-/** Row count and a hash of every row, in rowid order, for each table. */
-const snapshot = (db: SqliteDb): Readonly<Record<string, string>> => {
-  const tables = db.raw
-    .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
-    .all()
-    .map((row) => String(row.name));
-  return Object.fromEntries(
-    tables.map((table) => {
-      const rows = db.raw.prepare(`SELECT * FROM "${table}" ORDER BY rowid`).all();
-      const hash = createHash("sha256").update(JSON.stringify(rows)).digest("hex").slice(0, 16);
-      return [table, `${rows.length}:${hash}`];
-    }),
-  );
-};
+/** The rows of each table as text, in rowid order. */
+const snapshot = (db: SqliteDb): Readonly<Record<string, string>> => Record.map(everyRow(db), (rows) => JSON.stringify(rows));
 
 /** The tables whose snapshot differs. */
 const changedTables = (before: Readonly<Record<string, string>>, after: Readonly<Record<string, string>>) =>
@@ -85,12 +73,7 @@ const seedDatabase = async (deps: ControlPlaneDeps, db: SqliteDb): Promise<Reado
   db.raw
     .prepare(`INSERT INTO rubrics (id, name, version, pass_threshold, criteria_json, updated_at) VALUES ('rb', 'R', '1', 85, '[]', '2026-12-01T00:00:00Z')`)
     .run();
-  db.raw
-    .prepare(
-      `INSERT INTO factories (id, name, version, output_type, workflow_name, workflow_version, default_rubric_id, updated_at)
-       VALUES (?, 'Read factory', '1', 'video', 'article', 1, 'rb', '2026-12-01T00:00:00Z')`,
-    )
-    .run(IDS.factoryId);
+  await Effect.runPromise(addFactories(db, IDS.factoryId));
   await seed(deps, "workers.register", { workerId: "w-read", hostSlug: "studio", name: "Reader", capabilities: [], workflows: ["article@1"], caller: "worker" });
   await seed(deps, "queues.push", {
     queueId: "default",
@@ -224,7 +207,7 @@ describe("GET use cases are read-only", () => {
     const { db, deps } = await Effect.runPromise(openUseCaseTestDeps());
     await boot(deps);
     const ids = await seedDatabase(deps, db);
-    const emptyTables = Object.entries(snapshot(db)).filter(([, state]) => state.startsWith("0:"));
+    const emptyTables = Object.entries(snapshot(db)).filter(([, rows]) => rows === "[]");
     expect(emptyTables).toEqual([]);
 
     const results = await runEveryGet(deps, ids);

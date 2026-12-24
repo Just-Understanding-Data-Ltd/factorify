@@ -4,12 +4,10 @@ import { defaultFactorifyConfig } from "@factorify/config";
 import { registerVerticalPlugin } from "../plugins";
 import { cancelRun, terminateRun } from "../../features/runs/run-control";
 import { resumeRun } from "../../features/runs/use-cases";
-import { factory, failed, later, NEVER_SLOWS, ok, reopen, t, useWorkflowTest } from "./testing";
+import { factory, failed, later, NEVER_SLOWS, ok, reopen, review, signal, t, useWorkflowTest } from "./testing";
 
 useWorkflowTest();
 
-const review = (name: string) => ({ kind: "review", name }) as const;
-const signal = (name: string) => ({ kind: "signal", name }) as const;
 /** The statuses of the signals of one name that a run holds or held, oldest first. */
 const signalsOf = (runId: string, name: string) =>
   t.db.raw

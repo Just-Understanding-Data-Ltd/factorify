@@ -3,7 +3,7 @@ import { FinishStepInputSchema, type StepUsage, StopStepInputSchema } from "@fac
 import { stepUsage } from "@domains/spend/schema";
 import { Effect, Schema, Struct } from "effect";
 import { describe, expect, it } from "vitest";
-import { defaultFactorifyConfig, mergeFactorifyConfig } from "@factorify/config";
+import { defaultFactorifyConfig } from "@factorify/config";
 import { terminateRun } from "../../features/runs/run-control";
 import { ok, reopen, t, T0, useWorkflowTest } from "./testing";
 
@@ -27,7 +27,7 @@ describe("what a step used", () => {
   // Nobody is billed for the answers of a subscription, so their price was thrown away and could never be found again.
   // @spec INV-DUR-071
   it("is kept whoever paid for it, and is no money: no run, arm or cap counts it", () => Effect.runPromise(Effect.gen(function* () {
-    yield* reopen(mergeFactorifyConfig({ spend: { ...defaultFactorifyConfig.spend, enforced: true, perRunMaxMillicents: 100, dailyUtcMaxMillicents: 150 } }));
+    yield* reopen({ ...defaultFactorifyConfig, spend: { ...defaultFactorifyConfig.spend, enforced: true, perRunMaxMillicents: 100, dailyUtcMaxMillicents: 150 } });
     yield* t.push("r1");
     const run = yield* t.take("r1");
     const before = yield* run.startStep("write");

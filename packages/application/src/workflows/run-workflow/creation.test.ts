@@ -1,5 +1,5 @@
 import type { SQLOutputValue } from "node:sqlite";
-import { defaultFactorifyConfig, mergeFactorifyConfig } from "@factorify/config";
+import { defaultFactorifyConfig } from "@factorify/config";
 import { Effect, Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { signWebhookPayload } from "@domains/factories";
@@ -314,7 +314,7 @@ it("keeps a run on the version it was created with when its factory moves on, th
 
 // @spec INV-DUR-006
 it("keeps the version through a retry and a rewind", () => Effect.runPromise(Effect.gen(function* () {
-  const t = yield* openWorkflowTest(mergeFactorifyConfig({ retry: { ...defaultFactorifyConfig.retry, initialIntervalSec: 0 } }));
+  const t = yield* openWorkflowTest({ ...defaultFactorifyConfig, retry: { ...defaultFactorifyConfig.retry, initialIntervalSec: 0 } });
   yield* t.push("r1");
   yield* registerVerticalPlugin(t.db, { id: "test", name: "Test", version: "2", rubrics: [], arms: [], factories: [factory("fac", { workflow: { name: "article", version: 2 } })] });
   yield* t.register("w2", { workflows: ["article@2"] });

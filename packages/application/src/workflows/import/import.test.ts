@@ -7,7 +7,7 @@ import { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { Effect } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { storedRowWriter } from "@domains/factory-runs";
-import { defaultFactorifyConfig, mergeFactorifyConfig } from "@factorify/config";
+import { defaultFactorifyConfig } from "@factorify/config";
 import { type DiskWork, keptIn } from "@factorify/testing/disk/testing";
 import { closeWithTest, failureOf, fakeR2Config, must, openFakeR2, run, tempDir } from "@factorify/testing/testing";
 import { locateRunArtifact } from "../artifacts";
@@ -291,7 +291,7 @@ describe("bringing the work of another control plane into this one", () => {
     const r2 = await openFakeR2();
     vi.stubGlobal("fetch", r2.fetch);
     const storage = { ...defaultFactorifyConfig.storage, moveLocalFilesToR2: true };
-    const deps = { ...t.deps, r2Config: fakeR2Config, configStore: fixedConfigStore(mergeFactorifyConfig({ storage })) };
+    const deps = { ...t.deps, r2Config: fakeR2Config, configStore: fixedConfigStore({ ...defaultFactorifyConfig, storage }) };
     await run(makeLocalFileMover(deps)(new Date("2036-01-01T00:00:00.000Z")));
     vi.unstubAllGlobals();
     const key = "runs/theirs-passed/attempt-1/film.mp4";

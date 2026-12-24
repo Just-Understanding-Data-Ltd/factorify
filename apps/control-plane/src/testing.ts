@@ -35,34 +35,27 @@ export const WebhookCreated = Schema.Struct({
 });
 
 /** A factory whose article is drafted, reviewed by a person and published. */
+const EXAMPLE_FACTORY = {
+  id: "example-editorial",
+  name: "Article",
+  version: "1.0.0",
+  outputType: "text/markdown",
+  workflow: { name: "article", version: 1 },
+  defaultRubricId: "article-rubric",
+  approvalMode: "needs_human_approve",
+} as const;
 const EXAMPLE_PLUGIN = {
   id: "example",
   name: "Example",
   version: "1.0.0",
   rubrics: [{ id: "article-rubric", name: "Article rubric", version: "1.0.0", passThreshold: 85, criteriaJson: "[]" }],
-  factories: [
-    {
-      id: "example-editorial",
-      name: "Article",
-      version: "1.0.0",
-      outputType: "text/markdown",
-      workflow: { name: "article", version: 1 },
-      defaultRubricId: "article-rubric",
-      approvalMode: "needs_human_approve",
-    },
-  ],
+  factories: [EXAMPLE_FACTORY],
   arms: [],
 };
 
 /** Registers factories that carry out `article@1`, for tests that only need their runs. */
 export const addFactories = (db: SqliteDb, ...ids: ReadonlyArray<string>) =>
-  Effect.runPromise(
-    registerVerticalPlugin(db, {
-      ...EXAMPLE_PLUGIN,
-      id: "test",
-      factories: ids.map((id) => ({ id, name: id, version: "1.0.0", outputType: "text/markdown", workflow: { name: "article", version: 1 }, defaultRubricId: "article-rubric", approvalMode: "needs_human_approve" })),
-    }),
-  );
+  Effect.runPromise(registerVerticalPlugin(db, { ...EXAMPLE_PLUGIN, id: "test", factories: ids.map((id) => ({ ...EXAMPLE_FACTORY, id, name: id })) }));
 
 /** Adds active arms to a factory, whose settings are empty unless they are given. */
 export const addArms = (
@@ -117,7 +110,7 @@ export const articleWorker = (base: string, workerId: string, token = "") => {
 export const exampleVerticals = (more: object = {}): string => {
   const dir = tempDir();
   mkdirSync(join(dir, "example"));
-  const plugin = { ...EXAMPLE_PLUGIN, factories: EXAMPLE_PLUGIN.factories.map((factory) => ({ ...factory, ...more })) };
+  const plugin = { ...EXAMPLE_PLUGIN, factories: [{ ...EXAMPLE_FACTORY, ...more }] };
   writeFileSync(join(dir, "example", "index.mjs"), `export default ${JSON.stringify(plugin)};`);
   return dir;
 };

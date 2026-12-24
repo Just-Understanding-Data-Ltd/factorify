@@ -1,31 +1,16 @@
-import { createHash } from "node:crypto";
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { defaultFactorifyConfig, mergeFactorifyConfig } from "@factorify/config";
+import { defaultFactorifyConfig } from "@factorify/config";
 import { run } from "@factorify/testing/testing";
 import { controlPlaneCatalog } from "../../catalog";
 import type { SqliteDb } from "../../platform/db/sqlite";
 import { abortedAttemptReport, leaseRenewalAbort } from "../../workflows/worker-runtime";
 import { claimForW1, openFactoryTestDeps, openQueuedRunTestDeps, pushRun, registerArticleWorker } from "../../workflows/run-workflow/testing";
-import { addQueue, execute, failureCode, fixedConfigStore } from "../../platform/testing";
+import { addQueue, everyRow, execute, failureCode, fixedConfigStore } from "../../platform/testing";
 import { registerWorker, renewWorkerLease } from "./use-cases";
 
 // Worker calls on a claimed run, run through each use case's full pipeline (input
 // decoding, handler) as every adapter runs them, against the exact production DDL.
-
-/** A hash of the rows of every table, or of every one but `except`, so "changed nothing" covers the whole database. */
-const databaseHash = (db: SqliteDb, except = ""): string =>
-  createHash("sha256")
-    .update(
-      JSON.stringify(
-        db.raw
-          .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
-          .all()
-          .filter(({ name }) => name !== except)
-          .map((row) => db.raw.prepare(`SELECT * FROM "${String(row.name)}" ORDER BY rowid`).all()),
-      ),
-    )
-    .digest("hex");
 
 /** Worker w1 holds attempt 1 of run_a. */
 const setup = async () => {
@@ -75,7 +60,7 @@ describe("worker calls name their attempt", () => {
 
     const { db, deps } = await setup();
     // A renewal that is refused is an event, and nothing else.
-    const state = () => databaseHash(db, "factory_events");
+    const state = () => ({ ...everyRow(db), factory_events: [] });
     const before = state();
     for (const [id, raw] of calls) {
       const call = { ...raw, workerId: "w1", runId: "run_a" };
@@ -83,7 +68,7 @@ describe("worker calls name their attempt", () => {
       const other = execute(deps, id, { ...call, ...(id === "workers.recordFile" ? fileOf(2) : {}), attempt: 2 });
       if (id === "workers.renewLease") expect((await run(other)).output).toMatchObject({ renewed: false });
       else expect(await run(failureCode(other)), id).toBe(id.startsWith("supervisors.") ? "not_found" : "conflict");
-      expect(state(), id).toBe(before);
+      expect(state(), id).toEqual(before);
     }
   });
 
@@ -209,9 +194,10 @@ describe("a file that a worker stored itself", () => {
 describe("spend limits on a claim", () => {
   it("carries the per-run cap, the allowed providers and the run's spend so far, only while spend is enforced", async () => {
     const claimWith = async (enforced: boolean) => {
-      const config = mergeFactorifyConfig({
-        spend: { enforced, perRunMaxMillicents: 5_000, allowedBilledProviders: ["elevenlabs"] },
-      });
+      const config = {
+        ...defaultFactorifyConfig,
+        spend: { ...defaultFactorifyConfig.spend, enforced, perRunMaxMillicents: 5_000, allowedBilledProviders: ["elevenlabs"] },
+      };
       const { db, deps } = await run(openFactoryTestDeps(fixedConfigStore(config)));
       await run(addQueue(deps, "default", 4));
       await run(
@@ -302,7 +288,7 @@ describe("two processes under one worker name", () => {
   // @spec INV-DISPATCH-050
   it("refuses the second one and says what to do, and nothing it asks changes the first one's registration or runs", async () => {
     const { db, call, refusal, holder } = await taken();
-    const before = databaseHash(db);
+    const before = everyRow(db);
     const refused = await refusal("register", { ...worker, instanceId: "b" });
     expect(refused.code).toBe("conflict");
     expect(refused.message).toBe(
@@ -312,7 +298,7 @@ describe("two processes under one worker name", () => {
     expect((await refusal("drain", { instanceId: "b", caller: "worker" })).code).toBe("not_found");
     expect((await call("claim", { instanceId: "b" })).output).toEqual({ job: null });
     expect((await refusal("deregister", { instanceId: "b" })).code).toBe("conflict");
-    expect(databaseHash(db)).toBe(before);
+    expect(everyRow(db)).toEqual(before);
     expect(holder()).toEqual({ status: "running", leased_by_worker: "w1" });
     // The first one goes on, and may register again with what it offers.
     await call("heartbeat", { inFlight: 1, instanceId: "a" });

@@ -2,14 +2,14 @@
 import { Effect, Schema } from "effect";
 import { test } from "@factorify/testing/testing";
 import { describe, expect } from "vitest";
-import { defaultFactorifyConfig, mergeFactorifyConfig } from "@factorify/config";
+import { defaultFactorifyConfig } from "@factorify/config";
 import { pruneClosedRunHistory, timeOutExpiredRuns } from "@domains/factory-runs";
 import { sweepControlPlane } from "../maintenance";
 import { failed, later, ok, reopen, T0, t, useWorkflowTest } from "../run-workflow/testing";
 import { RunDiagnosisSchema } from "../../platform/schemas-diagnosis";
 import { execute, failureCode } from "../../platform/testing";
 
-useWorkflowTest(() => mergeFactorifyConfig({ retry: { ...defaultFactorifyConfig.retry, initialIntervalSec: 30, maxAttempts: 3 } }));
+useWorkflowTest(() => ({ ...defaultFactorifyConfig, retry: { ...defaultFactorifyConfig.retry, initialIntervalSec: 30, maxAttempts: 3 } }));
 
 const SECOND = 1_000;
 const MINUTE = 60 * SECOND;
@@ -193,7 +193,7 @@ describe("a queued run", () => {
   }));
 
   test("says that its queue lowered its own limit", () => Effect.gen(function* () {
-    yield* reopen(mergeFactorifyConfig({ adaptiveQueues: { ...defaultFactorifyConfig.adaptiveQueues, enabled: true } }));
+    yield* reopen({ ...defaultFactorifyConfig, adaptiveQueues: { ...defaultFactorifyConfig.adaptiveQueues, enabled: true } });
     setQueue("cwnd = 1, last_signal = 'rate_limit'");
     yield* t.push("r1");
     yield* t.take("r1");
@@ -204,7 +204,7 @@ describe("a queued run", () => {
   }));
 
   test("says when a spend cap is reached, and until when", () => Effect.gen(function* () {
-    yield* reopen(mergeFactorifyConfig({ spend: { enforced: true, perRunMaxMillicents: null, dailyUtcMaxMillicents: 500_000, allowedBilledProviders: [] } }));
+    yield* reopen({ ...defaultFactorifyConfig, spend: { enforced: true, perRunMaxMillicents: null, dailyUtcMaxMillicents: 500_000, allowedBilledProviders: [] } });
     const first = yield* t.begin("r1");
     yield* first.startStep("draw");
     yield* first.finishStep("draw", ok(), { costMillicents: 600_000 });
@@ -392,7 +392,7 @@ describe("a running run", () => {
 
   // How often the control plane looks was taken for how often a worker reports.
   test("does not say so of a worker that reports in time, however often the control plane looks", () => Effect.gen(function* () {
-    yield* reopen(mergeFactorifyConfig({ workers: { ...defaultFactorifyConfig.workers, heartbeatIntervalSec: 5 } }));
+    yield* reopen({ ...defaultFactorifyConfig, workers: { ...defaultFactorifyConfig.workers, heartbeatIntervalSec: 5 } });
     yield* t.push("r1");
     yield* (yield* t.take("r1")).startStep("draw");
     later(30 * SECOND);
@@ -400,7 +400,7 @@ describe("a running run", () => {
   }));
 
   test("says that its last attempt is lost with its worker", () => Effect.gen(function* () {
-    yield* reopen(mergeFactorifyConfig({ retry: { ...defaultFactorifyConfig.retry, maxAttempts: 1 } }));
+    yield* reopen({ ...defaultFactorifyConfig, retry: { ...defaultFactorifyConfig.retry, maxAttempts: 1 } });
     yield* t.push("r1");
     yield* (yield* t.take("r1")).startStep("draw");
     later(MINUTE);

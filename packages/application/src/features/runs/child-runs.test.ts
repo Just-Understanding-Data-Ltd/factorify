@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mergeFactorifyConfig, type FactorifyConfig } from "@factorify/config";
+import { defaultFactorifyConfig, type FactorifyConfig } from "@factorify/config";
 import { run } from "@factorify/testing/testing";
 import type { SqliteDb } from "../../platform/db/sqlite";
 import { cancelRun, terminateRun } from "./run-control";
@@ -8,7 +8,7 @@ import { openQueuedRunTestDeps } from "../../workflows/run-workflow/testing";
 import { failureCode, fixedConfigStore } from "../../platform/testing";
 
 const setup = (runs: Partial<FactorifyConfig["runs"]> = {}) =>
-  run(openQueuedRunTestDeps("run_root", fixedConfigStore(mergeFactorifyConfig({ runs }))));
+  run(openQueuedRunTestDeps("run_root", fixedConfigStore({ ...defaultFactorifyConfig, runs: { ...defaultFactorifyConfig.runs, ...runs } })));
 
 const child = (title: string, runId?: string, parentClosePolicy?: "terminate" | "request_cancel" | "abandon") => ({
   parentRunId: "run_root",

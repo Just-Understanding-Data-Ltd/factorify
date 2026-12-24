@@ -40,12 +40,10 @@ pnpm exec vitest run --project lint
 
 Three rules list exceptions in `.oxlintrc.json`. `pinned.ts` holds how many each may have, and `exceptions.test.ts` fails when one is no longer needed. The same goes for the parts of Effect that may still change: `tsconfig.json` lists the ones we use, and any other is an error.
 
-A rule that looks for a name of Effect asks `effectNames` in `context.mjs`, which knows it however the file imports it.
-
-Each rule has a test beside it, and `plugin.test.ts` runs the real Oxlint with the real configuration over a small fixture repository. `browser-entries.test.ts` follows the imports of everything a browser may load, and fails when one leads to Node, the database or a use case. Oxlint's JavaScript plugins are still an alpha feature, so its version is pinned.
+Each rule has a test beside it. A rule that looks for a name of Effect asks `effectNames` in `context.mjs`, which knows it however the file imports it. `browser-entries.test.ts` follows the imports of everything a browser may load, and fails when one leads to Node, the database or a use case. Oxlint's JavaScript plugins are still an alpha feature, so its version is pinned.
 
 ## Project checks
 
 `check-project.ts` checks that each table is declared once and has a row builder for tests, that packages don't depend on each other in a circle, and that no account ids or live secrets are written in the source. Every rule in `docs/tx/design/*.yml` names a test, which names the rule with `// @spec INV-...`. No such comment may name a rule that does not exist. A link in a document leads to a file and a heading that are there.
 
-It also checks what Oxlint can't check about itself (`loopholes.ts`). Oxlint obeys a disable comment even in a file where a rule forbids it, so comments that hide an error are looked for in the raw text of every file git knows. There are no `.d.ts` files, no lint or TypeScript configuration beside the root's and the workbench's, and no code that either checker passes over: Oxlint is asked which files it reads. `.oxlintrc.json`, `tsconfig.json` and the scripts that run the checks are at least as strict as `pinned.ts` says, and CI runs each part of `pnpm check`. Test fixtures that need such a comment join it from parts.
+It also checks what Oxlint can't check about itself (`loopholes.ts`): that no file has a comment that hides an error, that there are no `.d.ts` files, no lint or TypeScript configuration beside the root's and the workbench's, and no code that either checker passes over, that the settings are at least as strict as `pinned.ts` says, and that CI runs each part of `pnpm check`. Test fixtures that need such a comment join it from parts.
