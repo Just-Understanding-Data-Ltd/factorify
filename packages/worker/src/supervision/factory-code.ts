@@ -30,7 +30,8 @@ const CHECK_MINUTES = 5;
 const MAX_PRINTED = 16 * 1024 * 1024;
 
 const FACTORIFY = resolve(fileURLToPath(new URL("../../../../", import.meta.url)));
-const environment = () => buildSanitizedOAuthEnv(programEnvironment(false));
+/** What the programs that work on the code are given of this process's environment, which leaves its secrets out. */
+export const environment = () => buildSanitizedOAuthEnv(programEnvironment(false));
 
 /**
  * The checkout that holds a vertical, because what the vertical imports may be anywhere in it. The vertical's own

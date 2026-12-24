@@ -28,6 +28,7 @@ import { counted, sentence } from "../../platform/words";
 import { startFactoryFor, stopFactoryFor } from "../factory-stops";
 import { notify } from "../notify";
 import { newsOf } from "./news";
+import { workersWithCode } from "./workers";
 
 /** The launch that a worker acts for. */
 export interface Claimed {
@@ -126,7 +127,7 @@ export const startAsSupervisor = (deps: ActDeps, claimed: Claimed) =>
     yield* report(deps, held, "supervisor_started", `"${factoryName}" runs again`, detail);
   });
 
-/** Count a change that is about to be used, and answer how many more there may be for the problem it is about. */
+/** Count a change that is about to be used. Answers how many more there may be for the problem it is about, and which other workers do not get it. */
 export const recordChange = (deps: ActDeps, claimed: Claimed, { changeId, changed, commit }: { readonly changeId: string; readonly changed: string; readonly commit?: string | undefined }) =>
   Effect.gen(function* () {
     const done = yield* inTransaction(deps.db.orm, (tx) => {
@@ -154,7 +155,8 @@ export const recordChange = (deps: ActDeps, claimed: Claimed, { changeId, change
       if (!done.whileStopped) yield* report(deps, held, "supervisor_changed", `The code of "${held.factoryName}" was changed by its supervisor`, `${sentence(words)} ${HOW_BACK}`);
       deps.bus.emit("supervisor.updated", { factoryId: held.factoryId });
     }
-    return { left: done.left };
+    const elsewhere = yield* attempt("all", () => workersWithCode(deps.db.orm, done.held.factoryId).filter((id) => id !== claimed.workerId));
+    return { left: done.left, elsewhere };
   });
 
 /** Why a run may not be sent back by a supervisor, or undefined when it may. */

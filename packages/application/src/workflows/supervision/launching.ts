@@ -28,11 +28,9 @@ import {
   type Span,
   wakeEarly,
 } from "@domains/factory-runs";
-import { someWorkerOffers } from "@domains/hosts";
 import { attempt, type ControlPlaneError, inTransaction } from "@factorify/runtime";
 import { everyMs, type SupervisorSettings } from "@factorify/sdk/factory-settings";
-import { workflowKey } from "@factorify/sdk/protocol";
-import { supervise, supervisorPlugin } from "@factorify/supervisor";
+import { supervisorPlugin } from "@factorify/supervisor";
 import { codeCapability, type LaunchInput, type News, SUPERVISOR_FACTORY_ID, SUPERVISOR_QUEUE_ID } from "@factorify/supervisor/launch";
 import { Cause, Effect } from "effect";
 import type { ControlPlaneDeps } from "../../platform/use-case";
@@ -41,6 +39,7 @@ import { announceBuiltInRun, type BuiltIn, insertBuiltInRun } from "../built-in-
 import { closingOf } from "../closing";
 import { notify } from "../notify";
 import { newsOf } from "./news";
+import { workersWithCode } from "./workers";
 
 export const SUPERVISION_DEPS = ["db", "factoryDefinitions", "annotations", "alerts", "notifier", "configStore", "auditLog", "instrumentation", "bus"] as const;
 type Deps = Pick<ControlPlaneDeps, (typeof SUPERVISION_DEPS)[number]>;
@@ -50,7 +49,6 @@ const ITSELF = "system:supervisor";
 
 /** All supervisors share one queue. Each works for one factory at a time, so it needs no limit of its own. */
 const LAUNCHES: BuiltIn = { plugin: supervisorPlugin, factoryId: SUPERVISOR_FACTORY_ID, queueId: SUPERVISOR_QUEUE_ID, maxConcurrency: 100, prefix: "run_look" };
-const LAUNCH_WORKFLOW = workflowKey(supervise(() => undefined));
 
 /** So many launches are searched for a conversation that goes on. */
 const RECENT_LAUNCHES = 20;
@@ -199,7 +197,7 @@ const tellWhenUnserved = (deps: Deps, { factoryId, name }: Looked, run: FactoryR
   Effect.gen(function* () {
     const waited = now.getTime() - Date.parse(run.updated_at);
     if (run.status !== "queued" || waited < UNSERVED_MS) return;
-    if (someWorkerOffers(deps.db.orm, { workflow: LAUNCH_WORKFLOW, capability: codeCapability(factoryId) })) return;
+    if (workersWithCode(deps.db.orm, factoryId).length > 0) return;
     yield* notify(deps, {
       factoryId,
       runId: run.id,

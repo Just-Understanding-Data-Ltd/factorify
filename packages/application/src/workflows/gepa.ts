@@ -29,7 +29,7 @@ import {
 } from "@domains/bandit-arms";
 import { type FactoryRow, improveOf, rewardOf } from "@domains/factories";
 import { appendFactoryEvent, declaredSchemas, entryOutcome, factoryPassMark, findEntry, makeFactoryEventEnvelope, sha256Hex } from "@domains/factory-runs";
-import { someWorkerOffers } from "@domains/hosts";
+import { workersOffering } from "@domains/hosts";
 import { ACCEPTED_STEP, improveInstructions, optimizerPlugin, Proposal, PROPOSAL_FACTORY_ID, PROPOSAL_QUEUE_ID, type ProposalInput } from "@factorify/optimizer";
 import { criteriaOf } from "@domains/rubrics";
 import { type MeasuredLearning, measuredLearning } from "@factorify/sdk/factory-settings";
@@ -72,7 +72,7 @@ interface ProposalRequest extends ProposalTarget {
 
 /** Why a proposal waits in the queue, when no worker can carry it out now. */
 export const noticeOf = (db: Db, { status, instanceId }: { readonly status: ProposalStatus; readonly instanceId: string }): string | null =>
-  status !== "queued" || someWorkerOffers(db.orm, { workflow: workflowKey(improveInstructions), capability: agentCapability(instanceId) })
+  status !== "queued" || workersOffering(db.orm, { workflow: workflowKey(improveInstructions), capability: agentCapability(instanceId) }).length > 0
     ? null
     : `No online worker can ask "${instanceId}", so it waits until one can`;
 

@@ -1,0 +1,171 @@
+/** This machine, which has the code of a factory, as the supervisor of that factory uses it. */
+import { randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve, sep } from "node:path";
+import { type AnswerOf, controlPlaneContracts, pathSegment } from "@factorify/application/control-plane/catalog";
+import { runProcess } from "@factorify/provider-core/node";
+import { StepContext, StepError } from "@factorify/sdk";
+import type { WorkflowRegistry } from "@factorify/sdk/engine";
+import type { SupervisionHost } from "@factorify/supervisor";
+import { Effect, type Schema } from "effect";
+import { type ControlPlaneClient, isTransient, patiently, type RunHeld, type WorkerClientError } from "../client";
+import { SCRATCH_MAX_AGE_MS, sweepStaleScratch } from "../scratch-sweep";
+import { environment, type SupervisedFactory } from "./factory-code";
+
+/** The end of what a command printed is what matters, and an agent reads no more than this at once. */
+const MAX_PRINTED = 30_000;
+const TEST_MINUTES = 30;
+
+/** Files up to this size are fetched without being asked for, and so is what a reviewer sees first. */
+const SMALL_BYTES = 5 * 1024 * 1024;
+const MOST_SMALL = 40;
+const MOST_LISTED = 100;
+const FETCHES_AT_ONCE = 4;
+/** What the agent is told of a run at once. All of it is in a file beside that. */
+const MAX_TOLD = 40_000;
+
+const failed = (signature: string, message: string) => new StepError({ signature, message });
+
+/** A refusal of the control plane, in the words that it has for the agent. */
+const asStepError = (error: WorkerClientError): StepError =>
+  new StepError({ signature: "supervision_refused", message: error.reason ?? `The control plane did not answer: ${error.message}`, ...(isTransient(error) ? { retryable: true } : {}) });
+
+/** Ask the control plane something as the launch that this step belongs to. */
+const asLaunch = <A>(call: (launch: RunHeld) => Effect.Effect<A, WorkerClientError>): Effect.Effect<A, StepError, StepContext> =>
+  StepContext.use(({ runId, attempt }) => Effect.mapError(patiently(call({ runId, attempt })), asStepError));
+
+/** The same JSON with the end of its long texts left out. */
+const shortened = (json: Schema.Json, most: number): Schema.Json => {
+  if (typeof json === "string") return json.length <= most ? json : `${json.slice(0, most)}... (${json.length} characters in all)`;
+  if (json === null || typeof json !== "object") return json;
+  // Entries of an array have their places as names.
+  return Array.isArray(json) ? json.map((each: Schema.Json) => shortened(each, most)) : Object.fromEntries(Object.entries(json).map(([name, value]) => [name, shortened(value, most)]));
+};
+
+const bounded = (json: Schema.Json): Schema.Json => {
+  const [first = json, ...shorter] = [20_000, 4_000, 1_000, 200].map((most) => shortened(json, most));
+  return [first, ...shorter].find((each) => JSON.stringify(each).length <= MAX_TOLD) ?? shorter.at(-1) ?? first;
+};
+
+type SeenRun = AnswerOf<typeof controlPlaneContracts.supervisors.readRun>;
+type SeenFile = SeenRun["files"][number];
+
+const onDisk = <A>(work: () => A): Effect.Effect<A, StepError> => Effect.try({ try: work, catch: (error) => failed("file_failed", error instanceof Error ? error.message : String(error)) });
+
+/** What `makeControlPlaneClient` gives that a supervisor's machine uses. */
+type Client = Pick<ControlPlaneClient, "readNews" | "readRun" | "stopSupervised" | "startSupervised" | "recordChange" | "makeRunAgain" | "tellPerson" | "readPublishedFile">;
+
+export const supervisionHost = (factory: SupervisedFactory, client: Client, registry: Pick<WorkflowRegistry, "renew">): SupervisionHost => {
+  const { folder } = factory;
+
+  /** Where a path of the agent's is. It has commands for what is elsewhere, so this only catches its mistakes. */
+  const inFolder = (path: string): Effect.Effect<string, StepError> => {
+    const place = resolve(folder, path);
+    return place.startsWith(`${folder}${sep}`) ? Effect.succeed(place) : Effect.fail(failed("outside_folder", `${path} is not in your folder, ${folder}`));
+  };
+
+  const command = (text: string, minutes: number) =>
+    Effect.gen(function* () {
+      let printed = "";
+      let isCut = false;
+      const keep = (more: string) => {
+        printed += more;
+        isCut ||= printed.length > MAX_PRINTED;
+        printed = printed.slice(-MAX_PRINTED);
+      };
+      const end = yield* runProcess({ process: { bin: "/bin/sh", args: ["-c", text], env: environment() }, cwd: folder, timeoutMs: minutes * 60_000, onStdout: keep, onStderr: keep });
+      const how = end === null || end.exitCode === null ? `it did not start: ${end?.stderr ?? "the look is over"}` : end.timedOut ? `stopped after ${minutes} min` : `exit ${end.exitCode}`;
+      return { isWell: end?.exitCode === 0 && !end.timedOut, text: [...(isCut ? [`[only the last ${MAX_PRINTED} characters]`] : []), printed.trimEnd(), `[${how}]`].filter(Boolean).join("\n") };
+    });
+
+  const looks = join(folder, ".factorify", "looks");
+  /** A folder for what a run made, which the project's own version control does not see. */
+  const placeFor = (run: string): Effect.Effect<string, StepError> => {
+    const name = pathSegment(run);
+    if (name === undefined) return Effect.fail(failed("no_such_run", `No run is called "${run}"`));
+    return onDisk(() => {
+      sweepStaleScratch([looks], SCRATCH_MAX_AGE_MS, Date.now());
+      const place = join(looks, name);
+      mkdirSync(place, { recursive: true });
+      writeFileSync(join(looks, ".gitignore"), "*\n");
+      return place;
+    });
+  };
+
+  /** Fetch a file unless an earlier look did. What was published never changes. */
+  const fetched = (place: string, { name, uri, bytes }: SeenFile) =>
+    Effect.gen(function* () {
+      const file = pathSegment(name);
+      if (uri === null || file === undefined) return { not_fetched: "It is not kept anywhere that a worker can read" };
+      const path = join(place, file);
+      if (existsSync(path) && statSync(path).size === bytes) return { path };
+      const content = yield* asLaunch((launch) => client.readPublishedFile({ ...launch, uri }));
+      yield* onDisk(() => writeFileSync(path, content));
+      return { path };
+    }).pipe(Effect.catch(({ message }) => Effect.succeed({ not_fetched: message })));
+
+  const lookAtRun = (run: string, named: ReadonlyArray<string>) =>
+    Effect.gen(function* () {
+      const seen = yield* asLaunch((launch) => client.readRun({ ...launch, run }));
+      const place = yield* placeFor(run);
+      const everything = join(place, "run.json");
+      yield* onDisk(() => writeFileSync(everything, JSON.stringify(seen, undefined, 2)));
+      const small = new Set(seen.files.filter(({ bytes }) => bytes <= SMALL_BYTES).slice(0, MOST_SMALL));
+      const isWanted = (file: SeenFile) => file.isMain || small.has(file) || named.includes(file.name);
+      const { files: made, run: about, waitsAt, said } = seen;
+      const steps = seen.steps.map(({ error, ...step }) => ({ ...step, error: error && { signature: error.signature, message: error.message } }));
+      const files = yield* Effect.forEach(
+        // What a reviewer sees first comes first.
+        [...made.filter(({ isMain }) => isMain), ...made.filter(({ isMain }) => !isMain)].slice(0, MOST_LISTED),
+        (file) => {
+          const { url: _url, uri: _uri, ...known } = file;
+          return Effect.map(isWanted(file) ? fetched(place, file) : Effect.succeed({ not_fetched: "Name it in `files` to have it" }), (where) => ({ ...known, ...where }));
+        },
+        { concurrency: FETCHES_AT_ONCE },
+      );
+      return { did: bounded({ ...about, waitsAt, steps, said }), files, all_of_it: everything };
+    });
+
+  return {
+    folder,
+    get tools() {
+      return factory.tools();
+    },
+    news: asLaunch(client.readNews),
+    lookAtRun,
+    run: (text, minutes) => Effect.map(command(text, minutes), (ended) => ended.text),
+    write: (path, text) =>
+      Effect.flatMap(inFolder(path), (place) =>
+        onDisk(() => {
+          mkdirSync(dirname(place), { recursive: true });
+          writeFileSync(place, text);
+        }),
+      ),
+    edit: (path, before, after) =>
+      Effect.gen(function* () {
+        const place = yield* inFolder(path);
+        const parts = (yield* onDisk(() => readFileSync(place, "utf8"))).split(before);
+        if (parts.length !== 2) return yield* failed("text_not_found_once", parts.length === 1 ? `${path} does not hold that text` : `${path} holds that text ${parts.length - 1} times. Give more of what is around it`);
+        yield* onDisk(() => writeFileSync(place, parts.join(after)));
+      }),
+    stop: (reason) => asLaunch((launch) => client.stopSupervised({ ...launch, reason })),
+    start: asLaunch(client.startSupervised),
+    makeAgain: (again) => asLaunch((launch) => client.makeRunAgain({ ...launch, ...again })),
+    tell: (notice) => asLaunch((launch) => client.tellPerson({ ...launch, ...notice })),
+    load: ({ changed, commit, test }) =>
+      Effect.gen(function* () {
+        if (test !== undefined) {
+          const { isWell, text } = yield* command(test, TEST_MINUTES);
+          if (!isWell) return yield* failed("tests_failed", `The code from before stays in use, because the tests did not pass:\n${text}`);
+        }
+        const unusable = (why: string) => failed("code_unusable", `The code from before stays in use, because this cannot be used: ${why}`);
+        yield* Effect.mapError(factory.check, unusable);
+        // One id for however often it has to be said.
+        const changeId = randomUUID();
+        const { left, elsewhere } = yield* asLaunch((launch) => client.recordChange({ ...launch, changeId, changed, ...(commit === undefined ? {} : { commit }) }));
+        const workflows = yield* Effect.mapError(factory.load, unusable);
+        yield* Effect.mapError(registry.renew(workflows), ({ message }) => unusable(message));
+        return { left, elsewhere };
+      }),
+  };
+};

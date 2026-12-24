@@ -37,8 +37,8 @@ const machine = (over: Partial<SupervisionHost> = {}) => {
     run: (command, minutes) => Effect.as(note("run", command, String(minutes)), "it printed this"),
     write: (path, text) => note("write", path, text),
     edit: (path, before, after) => note("edit", path, before, after),
-    stop: (reason) => note("stop", reason),
-    load: ({ changed, commit = "", test = "" }) => Effect.as(note("load", changed, commit, test), "2 more changes may be loaded"),
+    stop: (reason) => Effect.as(note("stop", reason), { byPerson: false }),
+    load: ({ changed, commit = "", test = "" }) => Effect.as(note("load", changed, commit, test), { left: 2, elsewhere: ["laptop"] }),
     makeAgain: ({ run, fromStep, note: said }) => note("again", run, fromStep, said),
     start: note("start"),
     tell: ({ title, needsThem }) => note("tell", title, String(needsThem)),
@@ -185,8 +185,16 @@ describe("what a supervisor may do", () => {
     ]);
     expect(heard[0]).toContain('"steps":[]');
     expect(heard[3]).toBe("it printed this");
-    expect(heard[6]).toContain("2 more changes may be loaded");
+    expect(heard[2]).toBe("It is stopped.");
+    expect(heard[6]).toMatch(/2 more changes.*laptop/);
     expect(heard.filter((answer) => answer.startsWith("refused"))).toEqual([]);
+  }));
+
+  test("does not include starting what a person has stopped, which it is told", () => Effect.gen(function* () {
+    let heard = "";
+    const { host } = machine({ stop: () => Effect.succeed({ byPerson: true }) });
+    yield* started((ask) => Effect.map(use(ask, "stop_factory", { reason: "Captions split a number" }), (answer) => ((heard = answer), well)), { host });
+    expect(heard).toContain("only they start it again");
   }));
 
   // @spec INV-WF-110

@@ -113,9 +113,11 @@ export interface WorkflowRegistry {
   /** What a worker registers with: `name@version` of each. */
   readonly keys: ReadonlyArray<string>;
   readonly find: (ref: WorkflowRef) => AnyWorkflow | undefined;
+  /** Put these in the place of those of the same name and version. A run that is under way goes on with what it was started with. */
+  readonly renew: (workflows: Iterable<AnyWorkflow>) => Effect.Effect<void, DuplicateWorkflow>;
 }
 
-export const workflowRegistry = (workflows: Iterable<AnyWorkflow>): Effect.Effect<WorkflowRegistry, DuplicateWorkflow> =>
+const keyed = (workflows: Iterable<AnyWorkflow>): Effect.Effect<Map<string, AnyWorkflow>, DuplicateWorkflow> =>
   Effect.gen(function* () {
     const byKey = new Map<string, AnyWorkflow>();
     for (const workflow of workflows) {
@@ -127,5 +129,12 @@ export const workflowRegistry = (workflows: Iterable<AnyWorkflow>): Effect.Effec
       }
       byKey.set(key, workflow);
     }
-    return { keys: [...byKey.keys()], find: (ref) => byKey.get(workflowKey(ref)) };
+    return byKey;
   });
+
+export const workflowRegistry = (workflows: Iterable<AnyWorkflow>): Effect.Effect<WorkflowRegistry, DuplicateWorkflow> =>
+  Effect.map(keyed(workflows), (byKey) => ({
+    keys: [...byKey.keys()],
+    find: (ref) => byKey.get(workflowKey(ref)),
+    renew: (renewed) => Effect.map(keyed(renewed), (found) => found.forEach((workflow, key) => byKey.set(key, workflow))),
+  }));

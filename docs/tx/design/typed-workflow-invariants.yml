@@ -576,6 +576,11 @@ invariants:
     enforcement: integration_test
     subsystem: supervision
     test_ref: packages/application/src/features/supervisors/use-cases.test.ts
+  - id: INV-WF-119
+    rule: "A change that a supervisor makes shall be tested with the command that its settings name, checked and counted, in this order, before it is used. When one of these fails, the code in use shall stay, and its agent shall be told why."
+    enforcement: integration_test
+    subsystem: supervision
+    test_ref: packages/worker/src/supervision/machine.test.ts
   - id: INV-WF-120
     rule: "A run shall read its arm's settings by the schemas of the workflow version it was created with, from what the arm was set to at that time, and with the default of each setting that the arm leaves out and that has one. When they do not fit, the run shall fail before it does or asks for anything, and name the arm, each setting that does not fit and what that one allows."
     enforcement: integration_test
@@ -626,6 +631,16 @@ invariants:
     enforcement: integration_test
     subsystem: checks
     test_ref: packages/application/src/features/factories/use-cases.test.ts
+  - id: INV-WF-130
+    rule: "A conversation that outlasts its run shall go on in the agent's own record of it, in the folder that it belongs to, from question to question and from run to run, also after a question that was broken off. An agent that no longer has it shall be told what was said, as far as the newest of it fits."
+    enforcement: integration_test
+    subsystem: supervision
+    test_ref: packages/worker/src/step-host.test.ts
+  - id: INV-WF-131
+    rule: "A factory that its supervisor stopped and whose code it changed shall start again only once the change is in use and a run that was made again with it has come out well. Until then only that run is let through, and what is queued waits and is lost to nobody."
+    enforcement: integration_test
+    subsystem: supervision
+    test_ref: packages/worker/src/supervision/supervision.e2e.test.ts
   - id: INV-WF-072
     rule: "While its steps have tries left and nobody sends it back or cancels it, a run shall end with the status and the value it has undisturbed (which branch wins a race aside), whatever worker dies or loses its lease at whatever moment, whichever call to the control plane is lost or repeated, and however early, late or often its waits are answered; and it shall end after a bounded number of claims."
     enforcement: integration_test

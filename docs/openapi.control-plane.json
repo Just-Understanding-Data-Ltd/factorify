@@ -18884,11 +18884,19 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "elsewhere": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Other online workers that have the code of the factory. They go on with what they have until it is brought up to date there and they are started again."
           }
         },
         "required": [
           "ok",
-          "left"
+          "left",
+          "elsewhere"
         ],
         "additionalProperties": true
       },

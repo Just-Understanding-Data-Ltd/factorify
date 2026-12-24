@@ -7,6 +7,7 @@ import type { StepUsage } from "@factorify/sdk/protocol";
 import { agentCapability, choiceOf } from "@factorify/sdk/settings";
 import { Effect } from "effect";
 import { DEFAULT_AGENT_WORKSPACE_ROOT } from "./agent-bridge";
+import { standingSessionId } from "./agent-threads";
 import type { ClaimedRun, ControlPlaneClient } from "./client";
 import type { Spend, WorkerRuntimeConfig } from "./runtime-config";
 import type { QueueKeeper } from "./queue-keeper";
@@ -74,7 +75,7 @@ export const makeStepHost = (job: {
     return {
       folder,
       addCost: ({ millicents, providerId }) => record({ costMillicents: millicents, providerId }),
-      askAgent: ({ agent, instanceId, model, reasoning, options, prompt, cutOff, thread, timeoutSec, tools }) =>
+      askAgent: ({ agent, instanceId, model, reasoning, options, prompt, cutOff, thread, standing, timeoutSec, tools }) =>
         Effect.suspend(() => {
           const capability = agentCapability(instanceId);
           if (!queues.has(capability)) {
@@ -82,9 +83,9 @@ export const makeStepHost = (job: {
           }
           asked += 1;
           // ":" cannot be in a step's name, so no two questions of a run share a conversation.
-          const sessionId = `${run.id}:${name}:${run.attempts}:${asked}`;
+          const sessionId = standing ? standingSessionId(run.id) : `${run.id}:${name}:${run.attempts}:${asked}`;
           const bill = openBill();
-          return askAgent(site, {
+          return askAgent(standing ? { ...site, folder: standing.folder } : site, {
             prompt,
             cutOff,
             provider: instanceId,
@@ -92,6 +93,7 @@ export const makeStepHost = (job: {
             reasoning,
             options,
             thread,
+            standing,
             timeoutSec,
             tools,
             sessionId,

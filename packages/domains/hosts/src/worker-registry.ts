@@ -59,17 +59,16 @@ export const workerClaimProfile = (db: ControlPlaneSqlite, workerId: string): Wo
   };
 };
 
-/** Whether an online worker lists this workflow, as `name@version`, and this capability. */
-export const someWorkerOffers = (db: ControlPlaneSqlite, { workflow, capability }: { readonly workflow: string; readonly capability: string }): boolean =>
+/** The online workers that list this workflow, as `name@version`, and this capability, by their ids. */
+export const workersOffering = (db: ControlPlaneSqlite, { workflow, capability }: { readonly workflow: string; readonly capability: string }): ReadonlyArray<string> =>
   db
-    .select({ capabilities: workers.capabilities_json, workflows: workers.workflows_json })
+    .select({ id: workers.worker_id, capabilities: workers.capabilities_json, workflows: workers.workflows_json })
     .from(workers)
     .where(eq(workers.status, "online"))
+    .orderBy(asc(workers.worker_id))
     .all()
-    .some(
-      (worker) =>
-        Option.exists(decodeStrings(worker.capabilities), (names) => names.includes(capability)) &&
-        Option.exists(decodeStrings(worker.workflows), (names) => names.includes(workflow)),
+    .flatMap(({ id, capabilities, workflows }) =>
+      Option.exists(decodeStrings(capabilities), (names) => names.includes(capability)) && Option.exists(decodeStrings(workflows), (names) => names.includes(workflow)) ? [id] : [],
     );
 
 /** Whether any registered worker lists this workflow, as `name@version`, also one that is away for now. */

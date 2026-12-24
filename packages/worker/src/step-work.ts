@@ -13,16 +13,19 @@ import {
 import { buildSanitizedOAuthEnv, exitCodeOf, runProcess } from "@factorify/provider-core/node";
 import { providerById, providerForProtocol } from "@factorify/provider-registry";
 import type { TurnTool, WantedSettings } from "@factorify/provider-core";
+import type { StandingConversation } from "@factorify/sdk";
 import { type AgentChoice, type AgentThread, type Artifact, MAX_ENTRY_VALUE_CHARS, mimeTypeOf, type StepUsage } from "@factorify/sdk/protocol";
 import { choiceOf } from "@factorify/sdk/settings";
 import { Effect, Option, Schema } from "effect";
 import { runAgentTurn } from "./agent-bridge";
-import { answerOf, FACTORY_QUESTION, isAtHand, waitingFor, withoutFailedTurns } from "./agent-threads";
-import { type AgentMessage, type ClaimedRun, type ControlPlaneClient, isTransient, outcomeRetries, patiently, type WorkerClientError } from "./client";
+import { answerOf, FACTORY_QUESTION, isAtHand, joined, nativeIdOf, standingSessionId, waitingFor, withoutFailedTurns } from "./agent-threads";
+import { type AgentMessage, type ClaimedRun, type ControlPlaneClient, type Conversations, isTransient, outcomeRetries, patiently, type WorkerClientError } from "./client";
 import { programEnvironment } from "./machine-share";
 import type { Spend, WorkerRuntimeConfig } from "./runtime-config";
 
 const AGENT_TIMEOUT_SEC = 900;
+/** How much an agent is told of a conversation that has gone on for weeks, when it no longer has it itself. */
+const MAX_STANDING_CHARS = 100_000;
 const COMMAND_TIMEOUT_SEC = 3600;
 /** sysexits EX_TEMPFAIL: the command failed for now, and the same work is worth another try. */
 const EXIT_TRY_AGAIN = 75;
@@ -68,6 +71,8 @@ interface AgentQuestion extends WantedSettings {
   readonly sessionId: string;
   /** A conversation to carry on. What was said in it after the thread's last answer is left out. */
   readonly thread?: AgentThread | undefined;
+  /** The question goes on with a conversation that outlasts the run, wherever that is by now. Nobody else writes in it. */
+  readonly standing?: StandingConversation | undefined;
   readonly tools?: ReadonlyArray<TurnTool> | undefined;
   readonly spendLimits: PaidCallLimits | undefined;
   /** The messages that the attempt's questions answer or carry on from, so that no two take the same one. */
@@ -112,9 +117,19 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
         return failed({ errorSignature: "unknown_agent_provider", errorMessage: `"${stageId}" names the agent "${providerId}", which this worker does not have` });
       }
 
-      const before = yield* patiently(client.getConversations(run.id)).pipe(Effect.result);
+      const { standing } = question;
+      const goesOnFrom = standing?.goesOnFrom;
+      const nothing: Conversations = { sessions: [], messages: [] };
+      const ofEarlierRun =
+        goesOnFrom === undefined
+          ? Effect.succeed(nothing)
+          : // Old runs are removed.
+            Effect.catchIf(patiently(client.getConversations(goesOnFrom)), ({ status }) => status === 404, () => Effect.succeed(nothing));
+      const before = yield* Effect.all([ofEarlierRun, patiently(client.getConversations(run.id))]).pipe(Effect.result);
       if (before._tag === "Failure") return unavailable("read the run's conversation")(before.failure);
-      let everything = before.success;
+      const [earlierRun, ownBefore] = before.success;
+      const withEarlier = (own: Conversations): Conversations => (standing ? joined(earlierRun, own, MAX_STANDING_CHARS) : own);
+      let everything = withEarlier(ownBefore);
       let conversations = withoutFailedTurns(everything);
       const keyOf = ({ session_id, turn_index }: AgentMessage) => `${session_id}#${turn_index}`;
       const take = (message: AgentMessage): boolean => {
@@ -122,7 +137,7 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
         question.answering.add(keyOf(message));
         return isFree;
       };
-      const waiting = waitingFor(conversations, stageId);
+      const waiting = standing ? [] : waitingFor(conversations, stageId);
       const latest = waiting.at(-1);
       const operators = latest !== undefined && take(latest) ? latest : undefined;
       const earlier = operators === undefined ? [] : waiting.slice(0, -1).filter(take);
@@ -136,6 +151,9 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
       const goesOn = atHand && provider.capabilities.resume && !provider.capabilities.fork && take(last);
       const isCopy = thread !== undefined && !goesOn;
       const sessionId = operators?.session_id ?? (goesOn ? last.session_id : question.sessionId);
+      const parentOfStanding = goesOnFrom === undefined ? undefined : earlierRun.sessions.find(({ session_id }) => session_id === standingSessionId(goesOnFrom))?.session_id;
+      const nativeId =
+        goesOn || standing ? (nativeIdOf(conversations, sessionId, providerId) ?? (parentOfStanding && nativeIdOf(conversations, parentOfStanding, providerId))) : undefined;
       if (operators === undefined) {
         const asked = yield* patiently(
           client.upsertSession({
@@ -145,9 +163,9 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
             stageId,
             protocol: provider.info.protocol,
             providerId,
-            nativeSessionId: (goesOn ? conversations.sessions.find(({ session_id }) => session_id === sessionId)?.native_session_id : undefined) ?? sessionId,
+            nativeSessionId: nativeId ?? sessionId,
             workspacePath: folder,
-            ...(isCopy ? { parentSessionId: thread.sessionId, forkedFromTurn: thread.turn } : {}),
+            ...(isCopy ? { parentSessionId: thread.sessionId, forkedFromTurn: thread.turn } : parentOfStanding ? { parentSessionId: parentOfStanding } : {}),
             status: "active",
           }),
         ).pipe(
@@ -158,7 +176,7 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
                 sessionId,
                 stageId,
                 role: "user",
-                ...(isCopy ? { mode: "fork" } : goesOn ? { mode: "resume" } : {}),
+                ...(isCopy ? { mode: "fork" } : goesOn || nativeId !== undefined ? { mode: "resume" } : {}),
                 contentText: question.prompt,
                 metadataJson: FACTORY_QUESTION,
               }),
@@ -168,7 +186,7 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
           Effect.result,
         );
         if (asked._tag === "Failure") return unavailable("start the agent's conversation")(asked.failure);
-        everything = asked.success;
+        everything = withEarlier(asked.success);
         conversations = withoutFailedTurns(everything);
       }
       // Looked up by conversation: other steps of the run may be asking their own questions now.

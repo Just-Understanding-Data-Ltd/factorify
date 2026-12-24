@@ -42,11 +42,12 @@ const sha256Hex = (content: string | Buffer) => createHash("sha256").update(cont
 let runs = 0;
 
 /** A run that worker w1 holds, and its steps' tools. */
-const claimed = async (options: { readonly arm?: OpenRun["arm"]; readonly artifactsRoot?: true; readonly r2?: true; readonly attempts?: number; readonly spendLimits?: ClaimSpendLimits; readonly agents?: ReadonlyArray<string>; readonly queues?: WorkerQueueSettings; readonly retryBaseMs?: number; readonly onOwed?: Parameters<typeof makeSpendLedger>[0] } = {}) => {
+const claimed = async (options: { readonly arm?: OpenRun["arm"]; readonly artifactsRoot?: true; readonly r2?: true; readonly attempts?: number; readonly spendLimits?: ClaimSpendLimits; readonly agents?: ReadonlyArray<string>; readonly queues?: WorkerQueueSettings; readonly retryBaseMs?: number; readonly onOwed?: Parameters<typeof makeSpendLedger>[0]; readonly on?: Awaited<ReturnType<typeof boot>> } = {}) => {
   const { attempts = 2 } = options;
-  const { srv, base, dir } = await boot();
+  const plane = options.on ?? (await boot());
+  const { srv, base, dir } = plane;
   const runId = `run_host_${process.pid}_${(runs += 1)}`;
-  await Effect.runPromise(srv.queueAndon.pushBatch("default", { factoryId: "example-editorial", items: [{ runId, title: "Tea", payloadJson: "{}" }] }));
+  await Effect.runPromise(srv.queueAndon.pushBatch("default", { factoryId: "example-editorial", items: [{ runId, title: `Tea ${runs}`, payloadJson: "{}" }] }));
   srv.db.raw
     .prepare(`UPDATE factory_runs SET status = 'running', attempts = ?, leased_by_worker = 'w1', lease_expires_at = '2099-01-01T00:00:00.000Z' WHERE id = ?`)
     .run(attempts, runId);
@@ -91,7 +92,7 @@ const claimed = async (options: { readonly arm?: OpenRun["arm"]; readonly artifa
     folders.push(tools.folder);
     return tools;
   };
-  return { srv, base, dir, runId, client, ledger, abort, host, queues, clock, step, costs, sessions, thread: () => readJson(fetch(`${base}/v1/runs/${runId}/hierarchy`), Hierarchy) };
+  return { plane, srv, base, dir, runId, client, ledger, abort, host, queues, clock, step, costs, sessions, thread: () => readJson(fetch(`${base}/v1/runs/${runId}/hierarchy`), Hierarchy) };
 };
 
 /** A `claude` that takes a while, then answers with the question it was given, in a conversation of its own. */
@@ -865,6 +866,86 @@ describe("carrying on a conversation", { timeout: 30_000 }, () => {
     const { step } = await claimed();
     const thread = { ...ask, sessionId: "elsewhere", turn: 1 };
     expect(await failureOf((await step("fix")).askAgent({ ...ask, prompt: "Fix it", thread }))).toMatchObject({ signature: "agent_thread_missing" });
+  });
+});
+
+describe("a conversation that outlasts its run", { timeout: 30_000 }, () => {
+  /** A `claude` whose conversations are kept by their folder, as the real one's are. It answers with how it went on, and how much it was told. */
+  const keeping = () => {
+    const bin = tempDir();
+    const folder = tempDir();
+    writeFileSync(
+      join(bin, "claude.cjs"),
+      `const fs=require("node:fs"),args=process.argv.slice(2).join(" ");
+       const asked=fs.readFileSync(0,"utf8").trim(),from=/--resume=(\\S+)/.exec(args)?.[1];
+       const kept=(id)=>require("node:path").join(process.cwd(),id);
+       if(from&&!fs.existsSync(kept(from))){console.error("No conversation found");process.exit(1)}
+       const id=from??"native-"+process.pid;
+       fs.appendFileSync(kept(id),asked+"\\n");
+       if(asked.includes("break off")){console.log(JSON.stringify({type:"system",subtype:"init",session_id:id}));process.exit(1)}
+       console.log(JSON.stringify({type:"result",session_id:id,result:(args.includes("--fork-session")?"copied ":"")+fs.readFileSync(kept(id),"utf8")}));`,
+    );
+    putClaude(bin, [`exec '${process.execPath}' '${join(bin, "claude.cjs")}' "$@"`]);
+    vi.stubEnv("PATH", `${bin}:${process.env["PATH"] ?? ""}`);
+    return folder;
+  };
+  const ask = { instanceId: "claude" };
+
+  // @spec INV-WF-130
+  it("goes on in one conversation of the agent's own, in its own folder, from question to question and from run to run", async () => {
+    const folder = keeping();
+    const first = await claimed();
+    const look = async (of: Awaited<ReturnType<typeof claimed>>, name: string, prompt: string, goesOnFrom?: string) =>
+      (await run((await of.step(name)).askAgent({ ...ask, prompt, standing: { folder, goesOnFrom } }))).text;
+    expect(await look(first, "look-1", "One")).toBe("One");
+    expect(await look(first, "look-2", "Two")).toBe("One\nTwo");
+    const second = await claimed({ on: first.plane });
+    expect(await look(second, "look-1", "Three", first.runId)).toBe("One\nTwo\nThree");
+    expect(await look(second, "look-2", "Four", first.runId)).toBe("One\nTwo\nThree\nFour");
+    // Each run shows what was said in it, and no more.
+    const { agentThread, sessions } = await second.thread();
+    expect(agentThread.filter(({ role }) => role === "user").map(({ content_text }) => content_text)).toEqual(["Three", "Four"]);
+    expect(sessions).toHaveLength(1);
+    expect(second.sessions.get("look-2")).toBe(second.sessions.get("look-1"));
+  });
+
+  // @spec INV-WF-130
+  it("goes on also after a question that was broken off, and one that was never asked", async () => {
+    const folder = keeping();
+    const first = await claimed();
+    const standing = { folder };
+    expect(await failureOf((await first.step("look-1")).askAgent({ ...ask, prompt: "One, then break off", standing }))).toBeDefined();
+    const second = await claimed({ on: first.plane });
+    const { text } = await run((await second.step("look-1")).askAgent({ ...ask, prompt: "Two", standing: { folder, goesOnFrom: first.runId } }));
+    expect(text).toBe("One, then break off\nTwo");
+    const third = await claimed({ on: first.plane });
+    expect((await run((await third.step("look-1")).askAgent({ ...ask, prompt: "Three", standing: { folder, goesOnFrom: "run_removed" } }))).text).toBe("Three");
+  });
+
+  // @spec INV-WF-130
+  it("is told of, as far as the end of it that fits, when the agent no longer has it", async () => {
+    const folder = keeping();
+    const first = await claimed();
+    const long = "w".repeat(60_000);
+    for (const [name, prompt] of [["look-1", `Oldest ${long}`], ["look-2", "Newest"]] as const) {
+      await run((await first.step(name)).askAgent({ ...ask, prompt, standing: { folder } }));
+    }
+    for (const kept of readdirSync(folder)) rmSync(join(folder, kept));
+    const second = await claimed({ on: first.plane });
+    const { text } = await run((await second.step("look-1")).askAgent({ ...ask, prompt: "And now?", standing: { folder, goesOnFrom: first.runId } }));
+    expect(text).toContain("You are carrying on an earlier conversation");
+    expect(text).toContain("Newest");
+    expect(text).toContain("And now?");
+    expect(text.length).toBeLessThan(140_000);
+  });
+
+  it("is left alone by an operator's messages to the step, which its next question does not answer", async () => {
+    const folder = keeping();
+    const { step, client, runId } = await claimed();
+    const standing = { folder };
+    const { thread } = await run((await step("look-1")).askAgent({ ...ask, prompt: "One", standing }));
+    await run(client.postAgentMessage(runId, { sessionId: thread.sessionId, stageId: "look-1", role: "user", contentText: "Make it a poem" }));
+    expect((await run((await step("look-1")).askAgent({ ...ask, prompt: "Two", standing }))).text).toBe("One\nTwo");
   });
 });
 

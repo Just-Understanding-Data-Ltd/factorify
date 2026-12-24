@@ -12,6 +12,12 @@ const Files = Schema.Array(Schema.NonEmptyString).annotate({ description: "Files
 
 const NOT_LOADED = new StepError({ signature: "change_not_loaded", message: "You changed files that are not in use yet. Call load_change first, or put them back as they were with run_command and load that" });
 
+const inUse = ({ left, elsewhere }: { readonly left: number; readonly elsewhere: ReadonlyArray<string> }): string =>
+  [
+    `It is in use. You may load ${left === 0 ? "no more changes" : left === 1 ? "one more change" : `${left} more changes`} for this problem.`,
+    ...(elsewhere.length === 0 ? [] : [`These workers have the code too, and go on with what they have until somebody brings it up to date there and starts them again: ${elsewhere.join(", ")}. Tell the person.`]),
+  ].join(" ");
+
 /** The tools for one look, by how far its settings let it go. */
 export const toolsFor = (host: SupervisionHost, { may = "fix", test }: LaunchInput["supervisor"]): ReadonlyArray<Tool> => {
   /** Files it has changed since it last loaded them. Changes it made with a command are not seen here. */
@@ -46,7 +52,7 @@ export const toolsFor = (host: SupervisionHost, { may = "fix", test }: LaunchInp
     Tool("stop_factory", {
       description: "Stop the factory: none of its queued runs is begun until it is started again. Runs that are under way go on.",
       input: Schema.Struct({ reason: Schema.NonEmptyString.annotate({ description: "What is wrong, in one sentence for the person" }) }),
-      run: ({ reason }) => Effect.as(host.stop(reason), "It is stopped."),
+      run: ({ reason }) => Effect.map(host.stop(reason), ({ byPerson }) => (byPerson ? "The person had stopped it before you, so only they start it again, and nothing is made again meanwhile." : "It is stopped.")),
     }),
     Tool("start_factory", {
       description: "Start the factory again that you stopped.",
@@ -80,9 +86,9 @@ export const toolsFor = (host: SupervisionHost, { may = "fix", test }: LaunchInp
         commit: Schema.optionalKey(Schema.NonEmptyString).annotate({ description: "The commit that holds it, where there is one" }),
       }),
       run: (change) =>
-        Effect.map(host.load({ ...change, ...(test === undefined ? {} : { test }) }), (left) => {
+        Effect.map(host.load({ ...change, ...(test === undefined ? {} : { test }) }), (loaded) => {
           hasUnloaded = false;
-          return `It is in use. ${left}`;
+          return inUse(loaded);
         }),
     }),
     Tool("make_again", {

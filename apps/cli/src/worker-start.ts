@@ -94,7 +94,7 @@ const start = Effect.fnUntraced(function* (flags: ReadonlyMap<string, string>, {
   if (!(yield* isThere(folder))) {
     return yield* Effect.fail(`No folder ${folder}. Start in your project, or say where your workflows are with --verticals.`);
   }
-  const { workflows, problems } = yield* loadWorkflows(folder);
+  const { workflows, supervised, problems } = yield* loadWorkflows(folder);
   if (workflows.length === 0) {
     return yield* Effect.fail([`No workflows found in ${folder}. A plugin is <folder>/<name>/index.ts.`, ...problems].join("\n"));
   }
@@ -123,6 +123,7 @@ const start = Effect.fnUntraced(function* (flags: ReadonlyMap<string, string>, {
     url,
     token: token?.value,
     workflows,
+    supervised,
     queues: queues?.settings,
     id: env["FACTORIFY_WORKER_ID"] || undefined,
     name: flags.get("name") ?? (env["FACTORIFY_WORKER_NAME"] || undefined),
@@ -133,8 +134,10 @@ const start = Effect.fnUntraced(function* (flags: ReadonlyMap<string, string>, {
     artifactsRoot: artifactsRoot ? resolve(atHome(artifactsRoot)) : undefined,
     r2: r2FromEnv(env),
     media: mediaFromEnv(env),
-    onStarted: (worker) =>
-      print(`Worker ${worker.workerId} takes ${worker.workflows.join(", ")} from ${url} (queues: ${worker.queues.join(", ")}; agents: ${agents.join(", ") || "none"}). Ctrl-C stops it.`),
+    onStarted: (worker) => {
+      const what = [`queues: ${worker.queues.join(", ")}`, `agents: ${agents.join(", ") || "none"}`, ...(supervised.length === 0 ? [] : [`supervisors of: ${supervised.map(({ id }) => id).join(", ")}`])];
+      print(`Worker ${worker.workerId} takes ${worker.workflows.join(", ")} from ${url} (${what.join("; ")}). Ctrl-C stops it.`);
+    },
   })
     .run()
     .pipe(Effect.mapError((error) => (error.reason === "outdated" ? refuse(`Worker stopped: ${error.message}`) : refusal(error, url, token))));

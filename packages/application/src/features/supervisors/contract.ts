@@ -144,7 +144,11 @@ export const recordChange = contract({
   auth: "worker-bearer",
   http: http("record-change"),
   input: Schema.Struct({ ...Claimed.fields, changeId: Schema.NonEmptyString, changed: said(4000), commit: Schema.optional(said(200)) }),
-  output: Schema.Struct({ ok: Schema.Literal(true), left: Schema.Int }),
+  output: Schema.Struct({
+    ok: Schema.Literal(true),
+    left: Schema.Int,
+    elsewhere: Schema.Array(Schema.String).annotate({ description: "Other online workers that have the code of the factory. They go on with what they have until it is brought up to date there and they are started again." }),
+  }),
   effects: WRITE_IDEMPOTENT,
 });
 

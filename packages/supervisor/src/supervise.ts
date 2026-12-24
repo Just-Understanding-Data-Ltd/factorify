@@ -31,9 +31,13 @@ export interface SupervisionHost {
   readonly run: (command: string, minutes: number) => Done<string>;
   readonly write: (path: string, text: string) => Done<void>;
   readonly edit: (path: string, before: string, after: string) => Done<void>;
-  readonly stop: (reason: string) => Done<void>;
-  /** Test the code with this command, check it and use it from now on. Answers how many more changes may be loaded. */
-  readonly load: (change: { readonly changed: string; readonly commit?: string; readonly test?: string }) => Done<string>;
+  /** `byPerson`: a person had stopped it before, so it is theirs to start. */
+  readonly stop: (reason: string) => Done<{ readonly byPerson: boolean }>;
+  /**
+   * Test the code with this command, check it and use it from now on. Answers how many more changes may be loaded, and
+   * which other workers have this code and go on with what they have.
+   */
+  readonly load: (change: { readonly changed: string; readonly commit?: string; readonly test?: string }) => Done<{ readonly left: number; readonly elsewhere: ReadonlyArray<string> }>;
   readonly makeAgain: (again: { readonly run: string; readonly fromStep: string; readonly note: string }) => Done<void>;
   readonly start: Done<void>;
   readonly tell: (notice: { readonly title: string; readonly detail: string; readonly needsThem: boolean }) => Done<void>;

@@ -5,14 +5,17 @@ import { codeVersion } from "@factorify/config";
 import type { MediaProvider } from "@factorify/media-core";
 import { improveInstructions } from "@factorify/optimizer";
 import type { AnyWorkflow } from "@factorify/sdk";
-import { runWorkflow, workflowRegistry } from "@factorify/sdk/engine";
+import { runWorkflow, type WorkflowRegistry, workflowRegistry } from "@factorify/sdk/engine";
 import { workflowKey } from "@factorify/sdk/protocol";
+import { codeCapability, supervise } from "@factorify/supervisor";
 import { Effect, Schema } from "effect";
 import { makeOffer } from "./agent-instances";
 import { makeControlPlaneClient, type WorkerClientError } from "./client";
 import type { WorkerRuntimeConfig } from "./runtime-config";
 import { mediaCapabilities } from "./media";
 import { thisHost } from "./oauth-driver";
+import type { SupervisedFactory } from "./supervision/factory-code";
+import { supervisionHost } from "./supervision/machine";
 import { startWorker } from "./worker-loop";
 
 /** Why a worker could not start, or ended by itself (`outdated`); `message` says what to do about it. */
@@ -34,6 +37,8 @@ export interface WorkerOptions {
   readonly token?: string | undefined;
   /** The workflows this worker carries out. */
   readonly workflows: ReadonlyArray<AnyWorkflow>;
+  /** The factories among them that an agent looks after, as `loadWorkflows` finds them: this worker has their code, and can use a change to it. */
+  readonly supervised?: ReadonlyArray<SupervisedFactory> | undefined;
   /**
    * What it can do, how much of each at once, and what that uses up:
    * `{ film: { slots: 2, resource: "gpu", memoryGb: 20 }, agent: 4 }`. DEFAULT_QUEUES when absent.
@@ -103,75 +108,122 @@ const runtimeOf = ({ artifactsRoot, r2, media }: WorkerOptions): WorkerRuntimeCo
   ...(r2 ? { r2 } : {}),
 });
 
+const registryOf = (workflows: ReadonlyArray<AnyWorkflow>): Effect.Effect<WorkflowRegistry, WorkerStartError> =>
+  Effect.mapError(workflowRegistry(workflows), ({ message }) => new WorkerStartError({ reason: "duplicate_workflow", message }));
+
+/** One worker, which carries out what is in this registry. */
+const work = (options: WorkerOptions, registry: WorkflowRegistry, engine: typeof runWorkflow): Effect.Effect<never, WorkerStartError> =>
+  Effect.gen(function* () {
+    const { url, workflows, name, capabilities = [] } = options;
+    const read = readWorkerQueues(options.queues ?? DEFAULT_QUEUES);
+    if (!read.ok) return yield* new WorkerStartError({ reason: "invalid_queues", message: `Worker queues: ${read.message}` });
+    const { queues } = read;
+    const host = options.hostSlug ?? hostname();
+    const workerId = options.id ?? workerIdOf(host, name);
+    const version = options.version ?? codeVersion();
+    const runtime = runtimeOf(options);
+    const heartbeatIntervalMs = options.heartbeatIntervalMs ?? 15_000;
+
+    const client = makeControlPlaneClient({ baseUrl: url, bearerToken: options.token ?? "", workerId });
+    /** `refresh`: it was already running, and only changed what it offers. When it was drained, it stays drained. */
+    const register = (offered: ReadonlyArray<string>, refresh?: true) =>
+      client.register({
+        hostSlug: host,
+        name: name ?? "Worker",
+        capabilities: offered,
+        maxConcurrency: queues.reduce((sum, { slots }) => sum + slots, 0),
+        version,
+        workflows: registry.keys,
+        refresh,
+      });
+    const offer = makeOffer({
+      client,
+      host: thisHost(),
+      queues,
+      others: [...new Set([...capabilities, ...mediaCapabilities(options.media)])],
+      registerAgain: (offered) => register(offered, true),
+    });
+    yield* offer.look;
+    return yield* Effect.scoped(
+      Effect.gen(function* () {
+        const { over } = yield* Effect.acquireRelease(
+          startWorker({
+            client,
+            register: Effect.suspend(() => register(offer.registered())),
+            controlPlaneUrl: url,
+            workerId,
+            hostSlug: host,
+            queues,
+            capabilities: offer.capabilities,
+            missing: offer.missing,
+            workflows: registry,
+            pollIntervalMs: options.pollIntervalMs ?? 3000,
+            heartbeatIntervalMs,
+            runtime,
+            ...(options.leaseRenewIntervalMs === undefined ? {} : { leaseRenewIntervalMs: options.leaseRenewIntervalMs }),
+            ...(options.shutdownGraceMs === undefined ? {} : { shutdownGraceMs: options.shutdownGraceMs }),
+            runWorkflow: engine,
+          }).pipe(Effect.mapError(startError(url))),
+          (worker) => worker.stop(),
+          // Registering is retried for a while, and must not hold up an interruption.
+          { interruptible: true },
+        );
+        yield* offer.keepUp;
+        yield* Effect.forkScoped(Effect.forever(Effect.delay(offer.keepUp, heartbeatIntervalMs)));
+        const own = [...new Set(workflows.map(workflowKey))];
+        if (options.onStarted) options.onStarted({ workerId, workflows: own, queues: queues.map(workerQueueText), capabilities: [...offer.capabilities] });
+        else yield* Effect.log(`Worker ${workerId} takes ${own.join(", ")} from ${url}`);
+        return yield* new WorkerStartError({ reason: "outdated", message: yield* over });
+      }),
+    );
+  });
+
+/** A person who ends a supervisor sees it stop within this time. */
+const SUPERVISOR_RENEW_MS = 5_000;
+
+/**
+ * The worker beside a worker, for the agents that look after its factories. It has places of its own, so that they are
+ * asked also while the other one is full, and it puts the code that they change in the place of the other one's.
+ */
+const workOfSupervisors = (options: WorkerOptions, supervised: ReadonlyArray<SupervisedFactory>, code: WorkflowRegistry, engine: typeof runWorkflow) =>
+  Effect.gen(function* () {
+    const { url, token, hostSlug, version, pollIntervalMs, heartbeatIntervalMs, shutdownGraceMs } = options;
+    const id = `${options.id ?? workerIdOf(hostSlug ?? hostname(), options.name)}-supervisor`;
+    const name = options.name === undefined ? "Supervisor" : `${options.name} supervisor`;
+    const client = makeControlPlaneClient({ baseUrl: url, bearerToken: token ?? "", workerId: id });
+    const hosts = new Map(supervised.map((factory) => [factory.id, supervisionHost(factory, client, code)]));
+    const workflows = [supervise((factoryId) => hosts.get(factoryId))];
+    const own: WorkerOptions = {
+      url,
+      token,
+      id,
+      name,
+      hostSlug,
+      version,
+      workflows,
+      pollIntervalMs,
+      heartbeatIntervalMs,
+      shutdownGraceMs,
+      queues: { agent: supervised.length },
+      capabilities: supervised.map((factory) => codeCapability(factory.id)),
+      leaseRenewIntervalMs: SUPERVISOR_RENEW_MS,
+      onStarted: () => undefined,
+    };
+    return yield* work(own, yield* registryOf(workflows), engine);
+  }).pipe(
+    // The other one may have hours of work under way, and it ends by itself once it cannot read an answer either.
+    Effect.catchIf(({ reason }) => reason === "outdated", ({ message }) => Effect.andThen(Effect.logWarning(`No supervisor is started here any more. ${message}`), Effect.never)),
+  );
+
 /** A worker on another engine than the SDK's, for tests. */
 export const makeWorker = (options: WorkerOptions, engine: typeof runWorkflow): Worker => ({
   run: () =>
     Effect.gen(function* () {
-      const { url, workflows, name, capabilities = [] } = options;
-      const registry = yield* workflowRegistry([...workflows, ...BUILT_IN_WORKFLOWS]).pipe(
-        Effect.mapError(({ message }) => new WorkerStartError({ reason: "duplicate_workflow", message })),
-      );
-      const read = readWorkerQueues(options.queues ?? DEFAULT_QUEUES);
-      if (!read.ok) return yield* new WorkerStartError({ reason: "invalid_queues", message: `Worker queues: ${read.message}` });
-      const { queues } = read;
-      const host = options.hostSlug ?? hostname();
-      const workerId = options.id ?? workerIdOf(host, name);
-      const version = options.version ?? codeVersion();
-      const runtime = runtimeOf(options);
-      const heartbeatIntervalMs = options.heartbeatIntervalMs ?? 15_000;
-
-      const client = makeControlPlaneClient({ baseUrl: url, bearerToken: options.token ?? "", workerId });
-      /** `refresh`: it was already running, and only changed what it offers. When it was drained, it stays drained. */
-      const register = (offered: ReadonlyArray<string>, refresh?: true) =>
-        client.register({
-          hostSlug: host,
-          name: name ?? "Worker",
-          capabilities: offered,
-          maxConcurrency: queues.reduce((sum, { slots }) => sum + slots, 0),
-          version,
-          workflows: registry.keys,
-          refresh,
-        });
-      const offer = makeOffer({
-        client,
-        host: thisHost(),
-        queues,
-        others: [...new Set([...capabilities, ...mediaCapabilities(options.media)])],
-        registerAgain: (offered) => register(offered, true),
-      });
-      yield* offer.look;
-      return yield* Effect.scoped(
-        Effect.gen(function* () {
-          const { over } = yield* Effect.acquireRelease(
-            startWorker({
-              client,
-              register: Effect.suspend(() => register(offer.registered())),
-              controlPlaneUrl: url,
-              workerId,
-              hostSlug: host,
-              queues,
-              capabilities: offer.capabilities,
-              missing: offer.missing,
-              workflows: registry,
-              pollIntervalMs: options.pollIntervalMs ?? 3000,
-              heartbeatIntervalMs,
-              runtime,
-              ...(options.leaseRenewIntervalMs === undefined ? {} : { leaseRenewIntervalMs: options.leaseRenewIntervalMs }),
-              ...(options.shutdownGraceMs === undefined ? {} : { shutdownGraceMs: options.shutdownGraceMs }),
-              runWorkflow: engine,
-            }).pipe(Effect.mapError(startError(url))),
-            (worker) => worker.stop(),
-            // Registering is retried for a while, and must not hold up an interruption.
-            { interruptible: true },
-          );
-          yield* offer.keepUp;
-          yield* Effect.forkScoped(Effect.forever(Effect.delay(offer.keepUp, heartbeatIntervalMs)));
-          const own = [...new Set(workflows.map(workflowKey))];
-          if (options.onStarted) options.onStarted({ workerId, workflows: own, queues: queues.map(workerQueueText), capabilities: [...offer.capabilities] });
-          else yield* Effect.log(`Worker ${workerId} takes ${own.join(", ")} from ${url}`);
-          return yield* new WorkerStartError({ reason: "outdated", message: yield* over });
-        }),
-      );
+      const { supervised = [] } = options;
+      const registry = yield* registryOf([...options.workflows, ...BUILT_IN_WORKFLOWS]);
+      const main = work(options, registry, engine);
+      // Either one that cannot start ends both.
+      return yield* supervised.length === 0 ? main : Effect.raceFirst(main, workOfSupervisors(options, supervised, registry, engine));
     }),
 });
 

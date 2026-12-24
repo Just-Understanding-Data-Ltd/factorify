@@ -114,6 +114,13 @@ describe("a worker's token, on a control plane that asks everybody for one", () 
     leaveRun: (client) => client.leaveRun({ ...held, because: { reason: "waiting", names: ["look"] } }),
     finishRun: (client) => client.finishRun({ ...held, outcome: { ok: true, value: 1 } }),
     complete: (client) => client.complete({ ...held, stageId: "draft", ok: false, durationMs: 1 }),
+    readNews: (client) => client.readNews(held),
+    readRun: (client) => client.readRun({ ...held, run: held.runId }),
+    stopSupervised: (client) => client.stopSupervised({ ...held, reason: "Cold tea" }),
+    startSupervised: (client) => client.startSupervised(held),
+    recordChange: (client) => client.recordChange({ ...held, changeId: "c1", changed: "Hotter water" }),
+    makeRunAgain: (client) => client.makeRunAgain({ ...held, run: held.runId, fromStep: "draft", note: "Hotter" }),
+    tellPerson: (client) => client.tellPerson({ ...held, title: "Cold tea", detail: "Twice", needsThem: false }),
     upsertSession: (client) => client.upsertSession({ sessionId: "s1", nativeSessionId: "n1", providerId: "claude", protocol: "claude-agent-rpc" }),
     getConversations: (client) => client.getConversations(held.runId),
     postStreamEvent: (client) => client.postStreamEvent(held.runId, { ...said, itemType: "reasoning" }),
@@ -139,7 +146,8 @@ describe("a worker's token, on a control plane that asks everybody for one", () 
     const { srv, base } = await secured();
     await run(srv.queueAndon.pushBatch("default", { factoryId: "example-editorial", items: [{ runId: held.runId, title: "Tea", payloadJson: "{}" }] }));
     // Those that are refused are refused for what was sent: the token was good.
-    expect(await answersTo(base, WORKER)).toEqual({ ...Object.fromEntries(Object.keys(calls).map((name) => [name, "ok"])), uploadFile: 400, recordFile: 400, readPublishedFile: 400, finishRun: 409, complete: 409 });
+    const noSupervisor = Object.fromEntries(["readNews", "readRun", "stopSupervised", "startSupervised", "recordChange", "makeRunAgain", "tellPerson"].map((name) => [name, 404]));
+    expect(await answersTo(base, WORKER)).toEqual({ ...Object.fromEntries(Object.keys(calls).map((name) => [name, "ok"])), uploadFile: 400, recordFile: 400, readPublishedFile: 400, finishRun: 409, complete: 409, ...noSupervisor });
   });
 
   it("does none of that for anybody without one", async () => {

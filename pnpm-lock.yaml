@@ -861,6 +861,9 @@ importers:
       '@factorify/sdk':
         specifier: workspace:*
         version: link:../sdk
+      '@factorify/supervisor':
+        specifier: workspace:*
+        version: link:../supervisor
       effect:
         specifier: 'catalog:'
         version: 4.2.1

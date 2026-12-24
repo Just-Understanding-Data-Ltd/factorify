@@ -32,7 +32,7 @@ import {
   type WorkerOAuthReport,
 } from "@factorify/application/control-plane/worker";
 
-const { enrichments, events, providers, runTranscripts, sessions, workers } = controlPlaneContracts;
+const { enrichments, events, providers, runTranscripts, sessions, supervisors, workers } = controlPlaneContracts;
 
 export class WorkerClientError extends Data.TaggedError("WorkerClientError")<{
   /** The use case that was called, or what was done with a file. */
@@ -40,6 +40,8 @@ export class WorkerClientError extends Data.TaggedError("WorkerClientError")<{
   /** Absent when no answer came. */
   readonly status?: number;
   readonly message: string;
+  /** Why the control plane refused, in its own words. */
+  readonly reason?: string;
   /** The control plane could not read the question, so it was not sent, or this worker cannot read the answer. The same worker need not try again. */
   readonly undecodable?: "question" | "answer";
   /** The answer that this worker cannot read. Absent when it is not JSON, so not from a control plane. */
@@ -93,8 +95,8 @@ const RefusalSchema = Schema.fromJsonString(Schema.Struct({ error: Schema.String
 
 /** A status that is not a success, with why the control plane refused when it said so. */
 const refused = (endpoint: string, status: number, body: string): WorkerClientError => {
-  const reason = Option.match(Schema.decodeUnknownOption(RefusalSchema)(body), { onNone: () => "", onSome: ({ error }) => `: ${error.slice(0, 500)}` });
-  return new WorkerClientError({ endpoint, status, message: `HTTP ${status}${reason}` });
+  const reason = Option.getOrUndefined(Schema.decodeUnknownOption(RefusalSchema)(body))?.error.slice(0, 500);
+  return new WorkerClientError({ endpoint, status, message: `HTTP ${status}${reason === undefined ? "" : `: ${reason}`}`, ...(reason === undefined ? {} : { reason }) });
 };
 
 const asWorkerError = ({ reason, useCaseId: endpoint, status, text, body, message }: ControlPlaneClientError): WorkerClientError => {
@@ -113,6 +115,12 @@ const decoded =
 
 /** What a call takes besides what the client fills in. */
 type InputOf<C extends UseCaseContract, Filled extends string = "workerId" | "instanceId"> = Omit<C["input"]["Encoded"], Filled>;
+
+/** The attempt at a run that a call is about. */
+export interface RunHeld {
+  readonly runId: string;
+  readonly attempt: number;
+}
 
 export const makeControlPlaneClient = (cfg: {
   readonly baseUrl: string;
@@ -188,6 +196,15 @@ export const makeControlPlaneClient = (cfg: {
     askWait: (wait: AskWaitInput) => ask(workers.askWait, { workerId, ...wait }, JOURNAL_TIMEOUT_MS),
     leaveRun: (run: LeaveRunInput) => ask(workers.leaveRun, { workerId, ...run }, JOURNAL_TIMEOUT_MS),
     finishRun: (run: FinishRunInput) => ask(workers.finishRun, { workerId, ...run }, JOURNAL_TIMEOUT_MS),
+
+    /** What the supervisor of a factory asks and does, each time as the launch of its that this worker holds. */
+    readNews: (launch: RunHeld) => ask(supervisors.readNews, { workerId, ...launch }, JOURNAL_TIMEOUT_MS),
+    readRun: (run: InputOf<typeof supervisors.readRun>) => ask(supervisors.readRun, { workerId, ...run }, JOURNAL_TIMEOUT_MS),
+    stopSupervised: (stop: InputOf<typeof supervisors.stopSupervised>) => ask(supervisors.stopSupervised, { workerId, ...stop }),
+    startSupervised: (launch: RunHeld) => send(supervisors.startSupervised, { workerId, ...launch }),
+    recordChange: (change: InputOf<typeof supervisors.recordChange>) => ask(supervisors.recordChange, { workerId, ...change }),
+    makeRunAgain: (again: InputOf<typeof supervisors.makeRunAgain>) => send(supervisors.makeRunAgain, { workerId, ...again }),
+    tellPerson: (notice: InputOf<typeof supervisors.tellPerson>) => send(supervisors.tellPerson, { workerId, ...notice }),
 
     /** Send a finished file through the control plane, for a worker with nowhere of its own to publish it. */
     uploadFile: (file: {
