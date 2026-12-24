@@ -11,8 +11,10 @@
  * factory says and no run used, `neverUsed(editorial)` tells at the end.
  */
 import type { MediaKind, MediaRequest } from "@factorify/media-core";
-import { Duration, Effect, Schema } from "effect";
-import { choiceOf } from "./settings";
+import { Duration, Effect, type Layer, Schema } from "effect";
+import { TestClock } from "effect/testing";
+import { agentCapability, choiceOf } from "./settings";
+import { buildSite, built, type RunServices } from "./effect-definition";
 import { runWorkflow } from "./engine";
 import { armNamed, type Factory } from "./factory";
 import { mimeTypeOf } from "./file-types";
@@ -86,10 +88,15 @@ const testAgents = (played: TestHostOptions["agent"]) => {
   };
 };
 
+/** The needs that stand for every agent. */
+const ALL_AGENTS = ["agent", "agent-bridge"];
+/** An agent called "fact-checker" is most likely the constant FactChecker. */
+const inCode = (agent: string): string => agent.replaceAll(/(?:^|[^A-Za-z0-9]+)([A-Za-z0-9])/g, (_, letter: string) => letter.toUpperCase());
+
 /** A machine that answers from the test. */
 export const testHost = (options: TestHostOptions = {}): StepHost => {
   const askAgent = testAgents(options.agent);
-  const tools: StepHost["tools"] = ({ name, report }) => {
+  const tools: StepHost["tools"] = ({ name, needs, report }) => {
     const missing = (what: string) =>
       new StepError({ signature: "not_in_test", message: `Step "${name}" used ${what}, which this test does not provide` });
     const pay = (millicents = options.costMillicents) => (millicents === undefined ? Effect.void : report.addCost({ millicents, providerId: "test" }));
@@ -98,6 +105,12 @@ export const testHost = (options: TestHostOptions = {}): StepHost => {
       addCost: report.addCost,
       folder: "/test-run",
       askAgent: (ask) => {
+        // A worker that has the agent answers all the same, but keeps no place for it: more would be at work than its queue allows.
+        if (![agentCapability(ask.instanceId), ...ALL_AGENTS].some((need) => needs.includes(need))) {
+          const agent = ask.agent === undefined ? `"${agentCapability(ask.instanceId)}"` : inCode(ask.agent);
+          const whom = `the agent "${ask.agent ?? ask.instanceId}"`;
+          return new StepError({ signature: "needs_agent", message: `Step "${name}" asks ${whom} and does not say that it needs it. Name the agent there: .annotate(Needs, [${agent}]), or needs: [${agent}]` });
+        }
         const reply = askAgent(ask, name);
         return reply ? Effect.andThen(paid, reply) : missing(ask.agent === undefined ? "an agent" : `the agent "${ask.agent}"`);
       },
@@ -124,7 +137,11 @@ export type TestState<O> =
   | { readonly status: "failed"; readonly error: EntryError }
   | { readonly status: "waiting"; readonly waitingFor: ReadonlyArray<string> };
 
-export interface TestOptions<I> extends TestHostOptions, Omit<MemoryRunOptions, "workflow" | "input"> {
+interface OtherServices {
+  /** Its code with other services, for a workflow of Effect's: `Layer.provide(FilmLive, Layer.succeed(Library, fake))`. The factory's own `layer` by default. */
+  readonly layer?: Layer.Layer<never, never, RunServices>;
+}
+export interface TestOptions<I> extends TestHostOptions, OtherServices, Omit<MemoryRunOptions, "workflow" | "input"> {
   readonly input: I;
 }
 
@@ -143,16 +160,21 @@ export interface WorkflowTest<O> {
   /** End a child run with what it produced. */
   readonly finishChild: (name: string, value: Schema.Json) => Effect.Effect<TestState<O>>;
   readonly failChild: (name: string, error: EntryError) => Effect.Effect<TestState<O>>;
-  /** Let time pass. Every timer rings when it is due, also one that the run sets meanwhile. */
+  /** Let time pass. Every timer rings when it is due, also one that the run sets meanwhile. A `TestClock` moves with it. */
   readonly passTime: (duration: Duration.Input) => Effect.Effect<TestState<O>>;
   /** Run a failed run again from what finished. */
   readonly rerun: Effect.Effect<TestState<O>>;
 }
 
+/** Moves a `TestClock`, so that the code of the run reads the time that its timers go by. A real clock goes on by itself. */
+const moveClock = (ms: number) => Effect.clockWith((clock) => ("adjust" in clock ? TestClock.adjust(ms) : Effect.void));
+
 /** Test a workflow without its factory: an earlier version of it, or settings that no arm has. `testFactory` gives a run what its factory says. */
-export const testWorkflow = <I, O>(workflow: Workflow<I, O>, options: TestOptions<I>): Effect.Effect<WorkflowTest<O>> =>
+export const testWorkflow = <I, O>(workflow: Workflow<I, O>, { layer, ...options }: TestOptions<I>): Effect.Effect<WorkflowTest<O>> =>
   Effect.gen(function* () {
     const { shown, journal: note } = watch(workflow);
+    if (layer && !workflow.effect) return yield* Effect.die(`The workflow "${workflow.name}" is not made with Workflow.make, so it has no layer to change`);
+    const carriedOut = (layer && workflow.effect?.withLayer(layer)) ?? workflow;
     const memory = memoryRun({ ...options, workflow, input: yield* Effect.orDie(workflow.input.encode(options.input)) });
     const asked: Array<AgentAsk & { readonly step: string }> = [];
     const machine = testHost(options);
@@ -170,7 +192,7 @@ export const testWorkflow = <I, O>(workflow: Workflow<I, O>, options: TestOption
     };
 
     const carryOn = Effect.gen(function* () {
-      while (memory.status() === "queued") yield* Effect.orDie(runWorkflow(workflow, { journal: memory.claim(), host, shown }));
+      while (memory.status() === "queued") yield* Effect.orDie(runWorkflow(carriedOut, { journal: memory.claim(), host, shown }));
       note([...memory.forgotten(), ...memory.entries()]);
       const outcome = memory.outcome();
       if (memory.status() === "waiting" || outcome === undefined) return { status: "waiting", waitingFor: memory.waitingFor() } as const;
@@ -220,9 +242,12 @@ export const testWorkflow = <I, O>(workflow: Workflow<I, O>, options: TestOption
           // From one timer to the next, since what the run does then may set another.
           for (;;) {
             const next = memory.untilNextTimer();
-            if (next === undefined || next > left) return yield* after(() => memory.passTime(left));
-            yield* after(() => memory.passTime(next));
-            left -= next;
+            const rings = next !== undefined && next <= left;
+            const ms = rings ? next : left;
+            yield* moveClock(ms);
+            const now = yield* after(() => memory.passTime(ms));
+            if (!rings) return now;
+            left -= ms;
           }
         }),
       rerun: after(memory.rerun),
@@ -230,7 +255,7 @@ export const testWorkflow = <I, O>(workflow: Workflow<I, O>, options: TestOption
   });
 
 /** What a test of a factory says. The rest comes from the factory. */
-export interface FactoryTestOptions<I, ArmName extends string> extends TestHostOptions, Pick<MemoryRunOptions, "runId" | "title" | "maxAttempts"> {
+export interface FactoryTestOptions<I, ArmName extends string> extends TestHostOptions, OtherServices, Pick<MemoryRunOptions, "runId" | "title" | "maxAttempts"> {
   readonly input: I;
   /** The arm that the run tries. The first one by default. */
   readonly arm?: ArmName;
@@ -318,13 +343,19 @@ export const replayRun = (workflow: AnyWorkflow, { input, entries, passMark = DE
         }),
     };
     // Asks for one thing more, so that what is left out before the end is found too.
-    const andThenSome = makeWorkflow(name, { version, input: Schema.Json }, (given, run) =>
-      Effect.flatMap(callWorkflow(workflow, given, run), (outcome) => {
-        if (!outcome.ok) found = { fits: false, error: outcome.error };
-        return waitForSignal(THE_END, Schema.Json);
+    const andThenSome = (ready: AnyWorkflow) =>
+      makeWorkflow(name, { version, input: Schema.Json }, (given, run) =>
+        Effect.flatMap(callWorkflow(ready, given, run), (outcome) => {
+          if (!outcome.ok) found = { fits: false, error: outcome.error };
+          return waitForSignal(THE_END, Schema.Json);
+        }),
+      );
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const ready = yield* Effect.orDie(built(workflow, yield* buildSite));
+        yield* Effect.ignore(runWorkflow(andThenSome(ready), { journal, host: testHost() }));
       }),
     );
-    yield* Effect.ignore(runWorkflow(andThenSome, { journal, host: testHost() }));
     return found;
   });
 

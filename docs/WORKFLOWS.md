@@ -1,28 +1,40 @@
 # Writing workflows
 
-A *workflow* is a TypeScript function written with [Effect](https://effect.website). Each item you queue is a *run* of it. What a named *step* does is saved, so a run survives crashes, long waits and a move to another machine.
+A *workflow* is one of [Effect](https://effect.website)'s own: `Workflow.make` says what it takes and answers, and `toLayer` gives it its code. Each item you queue is a *run* of it. What a named *activity* does is saved, so a run survives crashes, long waits and a move to another machine.
+
+Factorify carries out what `effect/workflow` has, with [a few differences](#what-differs-from-effects-own-engine). It adds only what that has no idea of: agents, GPUs, judges, reviews by people, and variants that compete.
 
 ## The smallest factory
 
 ```ts
 // verticals/notes/index.ts
-import { agent, defineFactory, definePlugin, workflow } from "@factorify/sdk";
+import { agent, defineFactory, definePlugin, StepFailed } from "@factorify/sdk";
 import { Effect, Schema } from "effect";
+import { Workflow } from "effect/workflow";
 
-export const note = workflow("note", { version: 1, input: Schema.Struct({ topic: Schema.String }) }, ({ topic }) =>
-  Effect.gen(function* () {
+export const Note = Workflow.make("note", {
+  payload: { topic: Schema.String },
+  success: Schema.String,
+  error: StepFailed,
+  idempotencyKey: ({ topic }) => topic,
+});
+
+const NoteLive = Note.toLayer(
+  Effect.fnUntraced(function* ({ topic }) {
     const facts = yield* agent("facts", { prompt: `List five facts about ${topic}.` });
     const text = yield* agent("write", { prompt: `Write a short note from these facts only:\n${facts.value}` });
     return text.value;
   }),
 );
 
-export const notes = defineFactory({ workflow: note });
+export const notes = defineFactory({ workflow: Note, layer: NoteLive });
 
 export default definePlugin({ id: "notes", factories: [notes] });
 ```
 
-`pnpm factorify verticals` loads your verticals and says what is wrong with them. Then restart the control plane and the worker, and queue a run. `payloadJson` is the workflow's `input`:
+`agent` makes an Activity that asks an agent. [Activities](#activities) shows one written out.
+
+`pnpm factorify verticals` loads your verticals and says what is wrong with them. Then restart the control plane and the worker, and queue a run. `payloadJson` is the workflow's `payload`:
 
 ```sh
 pnpm factorify cp queues.push --queueId default \
@@ -35,24 +47,42 @@ An item with the title and the input of an earlier run of the factory is skipped
 
 Runs of one queue go in order of priority and then of age, whichever factory they are of. Give a large batch a queue of its own, or low priority, so that it does not hold up other work.
 
+### Workflows that you already have
+
+A workflow written for `effect/workflow` goes in as it is, its layer with the services it uses:
+
+```ts
+export const welcome = defineFactory({ workflow: WelcomeEmail, layer: WelcomeEmailLive.pipe(Layer.provide(Mailbox.layer)) });
+```
+
+A workflow that it executes gets a factory of its own in the same way: the child is found by its workflow's name. The runs then survive crashes and show in the workbench, and you can add the rest when you want it: `.annotate(Needs, ["gpu"])` on an activity that needs the GPU or an agent, a review, a judge, arms. Look through [what differs from Effect's own engine](#what-differs-from-effects-own-engine) first. The tests that you have of it [go on working](#testing-without-a-server).
+
 ## A whole factory
 
 ```ts
 const [Writer, Critic] = [Agent("writer", { instructions: "Write plainly." }), Agent("critic")];
+const Look = { tone: Schema.Literals(["direct", "dry"]) }; // what an arm may vary
 
-export const article = workflow(
-  "article",
-  {
-    version: 1,
-    input: Schema.Struct({ audience: Schema.optionalKey(Schema.String) }),
-    agents: [Writer, Critic],
-    settings: { tone: Schema.Literals(["direct", "dry"]) }, // what an arm may vary: the code reads `run.settings.tone`
-  },
-  ({ audience }, run) => write(run.title, run.settings.tone, audience),
+export const Article = Workflow.make("article", {
+  payload: { audience: Schema.optionalKey(Schema.String) },
+  success: Schema.String,
+  error: StepFailed,
+  idempotencyKey: ({ audience }) => audience ?? "",
+}).annotate(Version, 2);
+
+const ArticleLive = Article.toLayer(
+  Effect.fnUntraced(function* ({ audience }) {
+    const { title, settings } = yield* RunContext;
+    const { tone } = yield* settings(Look);
+    return yield* write(title, tone, audience);
+  }),
 );
 
 export const editorial = defineFactory({
-  workflow: article,
+  workflow: Article,
+  layer: ArticleLive,
+  agents: [Writer, Critic],
+  settings: Look,
   approval: { from: 90 },
   rubric: {
     passMark: 85,
@@ -68,35 +98,63 @@ export const editorial = defineFactory({
 });
 ```
 
-An agent, a setting or an arm that is not there does not compile. Your editor says of each field what it does, and what happens without it. What you write of a field of the `input` or of a setting, with `.annotate({ description: "…" })`, is in the workbench's forms and in `factories.get`.
+An agent, a setting or an arm that is not there does not compile. Your editor says of each field what it does, and what happens without it. What you write of a field of the `payload` or of a setting, with `.annotate({ description: "…" })`, is in the workbench's forms and in `factories.get`.
 
-- **An arm** is one way of doing the work, and the bandit sends more runs to the arms that do better. Each still gets at least a tenth of the last 100 runs, so a new one is tried at once. With [pacing switched on](SETTINGS.md#making-the-limits-of-your-agents-last), what is left of each agent's limits counts as well. An arm sets each of the workflow's `settings`, and may leave out one with a default: `Schema.String.pipe(Schema.withDecodingDefaultKey(Effect.succeed("direct")))`. `provider`, `model` and `reasoning` are for agents that name none, and `agents` changes single ones.
+- **An arm** is one way of doing the work, and the bandit sends more runs to the arms that do better. Each still gets at least a tenth of the last 100 runs, so a new one is tried at once. With [pacing switched on](SETTINGS.md#making-the-limits-of-your-agents-last), what is left of each agent's limits counts as well. An arm sets each of the factory's `settings`, and may leave out one with a default: `Schema.String.pipe(Schema.withDecodingDefaultKey(Effect.succeed("direct")))`. `provider`, `model` and `reasoning` are for agents that name none, and `agents` changes single ones.
 - **A stored arm** keeps its settings, since results were counted for them: to change them, name another arm. One that you take out of the code still gets runs until you retire it: `pnpm factorify cp bandits.setArmStatus --armId article-dry --status retired`.
 - **The id** of a factory is its workflow's name, and an arm's is `<factory>-<arm>`. Runs, schedules, webhooks and the review page belong to these, so give an `id` when you rename the workflow or use it in a second factory.
-- **What comes out** is Markdown, unless the workflow's `output` says otherwise: `TextOf("text/csv")`, `FileOf("video/mp4")`, or the schema of the data that a parent run gets.
+- **What comes out** is Markdown, unless the workflow's `success` says otherwise: `TextOf("text/csv")`, `FileOf("video/mp4")`, or the schema of the data that a parent run gets.
+- **`layer`** is the code with the services that it uses: `ArticleLive.pipe(Layer.provide(Library.layer))`. A worker builds each layer once, for all its runs, and the control plane never does. While one cannot be built, its workflow is not offered and the worker tries again: `pnpm factorify diagnose` says why.
 
-## Steps
+## Activities
+
+Everything that takes time, costs money or could come out differently the next time is done in an activity. The workbench, and the rest of this page, also call one a *step*:
 
 ```ts
-const lines = yield* step("count", { needs: ["gpu:light"], success: Schema.Number }, countLines);
+import { command, Needs, StepError } from "@factorify/sdk";
+import { Activity } from "effect/workflow";
+
+const lines = yield* Activity.make({
+  name: "count",
+  success: Schema.Number,
+  error: StepError,
+  execute: Effect.map(command(["./count.sh", file]), Number),
+}).annotate(Needs, ["gpu:light"]);
 ```
 
-- **The name** is unique in a run. In a loop, number it: `draft-1`, `draft-2`.
-- **`success`** is the schema of the value. Leave it out for text. Put anything over 262,144 characters in a [file](#files).
-- **`needs`** names the [worker queues](SETTINGS.md#worker-queues) the step takes room in. A run goes to a worker that has them.
-- **The handler** is any Effect. `command(["ffmpeg", "-i", "in.mp4", "out.mp4"])` runs a program and answers with what it printed, and `publishFile("out.mp4")` publishes a file. In your own, `StepContext` gives `tools`, `addCost`, `feedback`, `idempotencyKey` and `startedBefore`.
+- **`name`** is unique in a run. In a loop, number it: `draft-1`, `draft-2`.
+- **`success`** is the schema of the value. Put anything over 262,144 characters in a [file](#files).
+- **`error`** is what `execute` may fail with. `command`, `askAgent` and `publishFile` fail with a `StepError`. Add your own as `Schema.Union([StepError, SoldOut])`, and catch it by its tag. `Effect.catchCause(asStepError)` makes a `StepError` of any failure. What the platform fails it with, such as `worker_lost`, is a `StepError` too, and fails the run when `error` leaves that out.
+- **`Needs`** names the [worker queues](SETTINGS.md#worker-queues) the activity takes room in, and the [agents](#agents) it asks. A run goes to a worker that has them.
+- **`execute`** is any Effect. `command(["ffmpeg", "-i", "in.mp4", "out.mp4"])` runs a program and answers with what it printed, and `publishFile("out.mp4")` publishes a file. In your own, `StepContext` gives `tools`, `addCost`, `feedback`, `idempotencyKey` and `startedBefore`. A function that is used outside a layer as well gets them with `inStep(work)`.
 - **A command that buys something** prints a JSON object with `costMillicents`, in thousandths of a cent. Name the provider it pays, as in `command(["./buy.sh"], { spends: "voice-shop" })`, and it is not started once the run has reached a spend limit, or when `allowed_billed_providers` leaves that provider out. Without `spends`, its cost counts but nothing stops it.
-- **`timeout`** is how long the handler may take, once it has room: 24 hours unless you say. After that it is stopped and [tried again](#when-a-step-fails). Give a step that calls a service a short one, such as `"2 minutes"`, or a service that never answers holds the run all day.
+- **Time:** an activity may take 24 hours, a command or a media job in it 1 hour and an agent 15 minutes, unless you give the call a `timeoutSec`. For less, put `Effect.timeout` into `execute`. Give a call to a service a short one, or a service that never answers holds the run all day.
 
-  **Without a `timeout`, a command and a media job may take 1 hour and an agent 15 minutes**, so give longer work one: `{ timeout: "10 hours" }`. Their own `timeoutSec` can only make it shorter. Three things that run out of time are not tried again: an agent that a key pays for, a command that names whom it pays, and a command that ran out of its own `timeoutSec`, or of the hour it has without a `timeout`.
-
-[`agent`](#agents), [`judge`](#judging) and [`generate`](#images-video-and-sound) are steps that come ready made. Steps never go inside a handler.
+An activity never goes inside another. It can wait with a `DurableClock.sleep` or the `execute` of another workflow, as in Effect: it then stops and gives up its room, and **is done again from its start** when that has ended. So have it wait before it buys or sends anything, or let the workflow wait between two activities.
 
 To do several at once, use Effect's own concurrency:
 
 ```ts
 const drafts = yield* Effect.forEach([1, 2, 3], (n) => agent(`draft-${n}`, { prompt: `Version ${n}` }), { concurrency: 3 });
 ```
+
+### Short forms
+
+These write the most common ones for you. Each is what stands beside it, so both can be mixed in one workflow, and whatever Effect has for an Activity works on them too:
+
+| Short form | Written out |
+| --- | --- |
+| `step(name, { needs, success, timeout }, work)` | `Activity.make({ name, success, error: StepFailed, execute: work }).annotate(Needs, needs)` |
+| [`agent(name, { agent, prompt })`](#agents) | an activity with `askAgent({ agent, prompt })`, annotated with `Needs` |
+| [`judge(name, { agent, prompt })`](#judging) | an activity with `askJudge({ agent, prompt })`, whose `success` is `Verdict` |
+| [`generate(name, { model, prompt })`](#images-video-and-sound) | an activity with `generateMedia({ model, prompt })` |
+| [`humanReview(name, { show })`](#asking-a-person) | awaits a `DurableDeferred` whose `success` is `Reviewed` |
+| [`waitForSignal(name, schema)`](#waiting) | awaits a `DurableDeferred` with that `success` |
+| [`sleep(name, duration)`](#waiting) | `DurableClock.sleep({ name, duration })` |
+| [`runChild(name, factory, { input })`](#child-runs) | `Child.execute(payload)` |
+| `workflow(name, { version, input, output, agents, settings }, code)` | `Workflow.make` and `toLayer` in one. The factory then needs no `layer` |
+
+They fail with `StepFailed`, which has the `step`, a `signature` and a `message`. The `timeout` of a step stops its work and tries it again. The agents, commands and media jobs in it may take what is left of it, or their own `timeoutSec` when that is shorter. Three things that run out of time are not tried again: an agent that a key pays for, a command that names whom it pays, and a command that ran out of its own `timeoutSec`, or of the hour it has without a `timeout`.
 
 ### Long work in parts
 
@@ -114,13 +172,13 @@ for (const [i, scene] of scenes.entries()) {
 
 A run may have 5,000 steps, waits and notes, whose results take 50 MiB together, and fails at the next one. Give a loop an end, and do longer work in child runs.
 
-### Code between steps runs again
+### Code between activities runs again
 
-The worker calls your function from the top after every wait, retry or crash. Finished steps answer with what was saved, but the code between them runs again, so it must do the same each time. **Do these only inside a step:** read the clock, a file, a setting or the network, use randomness, write or send anything, spend money.
+As in Effect, your code runs from the top after every wait, retry or crash. Finished activities answer with what was saved, but the code between them runs again, so it must do the same each time. **Do these only inside an activity:** read the clock, a file, a setting or the network, use randomness, write or send anything, spend money.
 
 ### Not doing things twice
 
-A step that fails or was under way in a crash is done again as a whole. Give each paid or visible call a step of its own, and pass on `idempotencyKey` so that the service can tell a repeat. `generate` does this for you.
+An activity that fails or was under way in a crash is done again as a whole. Give each paid or visible call one of its own, and pass on `idempotencyKey` so that the service can tell a repeat. `generate` does this for you.
 
 The key stays the same when a reviewer sends the run back, so that a payment in a later step is not made twice. Where the step should then do new work, add a hash of what you send, and of the `feedback`, which only the step that was sent back gets:
 
@@ -142,7 +200,18 @@ const fixed = yield* agent("fix", { thread: draft.thread, prompt: "Shorten it." 
 - **`value`** is text, or typed data when you give a schema as `returns`.
 - **`thread`** is the conversation up to that answer. Pass it to a later step to carry on.
 
-Inside a larger step, `askAgent` does the same without a name. List the agent in that step's `needs`.
+Inside an activity with more to do, `askAgent` does the same without a name:
+
+```ts
+Activity.make({
+  name: "draft",
+  success: Schema.Struct({ value: Schema.String, thread: AgentThreadSchema }),
+  error: StepError,
+  execute: askAgent({ agent: Writer, prompt }),
+}).annotate(Needs, [Writer]);
+```
+
+`Needs` must name the agent, so that the run goes to a worker that has it and has room for it. A test fails without that.
 
 ### Whose account answers
 
@@ -197,6 +266,8 @@ for (let n = 2; n <= 3 && !verdict.passed; n++) {
 }
 ```
 
+Written out, it is an activity whose `success` is `Verdict`, with `askJudge` in its `execute`. That schema is what makes the verdict count for the run.
+
 To judge with code, give a handler that answers with `{ score, blockers?, problems? }`: `judge("links", { handler: command(["check-links", "article.md"]) })`. When the last verdict turned the work down and nobody approved it since, the run ends as failed.
 
 ### By criterion
@@ -216,7 +287,10 @@ A judge that gives one score never sees the criteria, so its factory has a pass 
 ## Asking a person
 
 ```ts
-yield* humanReview("approve", { rewindTo: "draft-1", show: draft.value });
+const Approval = DurableDeferred.make("approve", { success: Reviewed });
+
+yield* DurableDeferred.await(Approval).pipe(Effect.provideService(ForReview, { rewindTo: "draft-1", show: draft.value }));
+yield* humanReview("approve", { rewindTo: "draft-1", show: draft.value }); // the same, shorter
 ```
 
 The run waits, without holding a worker, until someone approves it, rejects it or sends it back with a note, on the workbench's Review page. `show` is what they are to judge: a film, a picture, a text, or an object with several of those and a question. Sending it back to a step forgets that step and everything that started after it finished. `rewindTo` is the step it goes back to when the reviewer names none, and the step before the review when it is left out. The run fails when it has no step of that name. `agent` adds what the reviewer said to its prompt by itself, and a handler of your own finds it in `StepContext`'s `feedback`.
@@ -402,8 +476,10 @@ yield* step("publish", Effect.gen(function* () {
 ## Waiting
 
 ```ts
-yield* sleep("cooldown", "3 hours");
-const reply = yield* waitForSignal("reply", Schema.Struct({ ok: Schema.Boolean }));
+const Reply = DurableDeferred.make("reply", { success: Schema.Struct({ ok: Schema.Boolean }) });
+
+yield* DurableClock.sleep({ name: "cooldown", duration: "3 hours" }); // or sleep("cooldown", "3 hours")
+const reply = yield* DurableDeferred.await(Reply); // or waitForSignal("reply", Schema.Struct({ ok: Schema.Boolean }))
 ```
 
 A waiting run holds no worker, and a restart does not lose the time that has passed. To give up after a while, race the two with `Effect.raceFirst`. You can race a step in the same way: when the timer or the signal comes first, the step is stopped, and what it had cost counts. A signal can have any name but `human_approval`, which a review is decided with. One that comes early is kept, and when a run ends, a `signals_unused` event names those it never used. Send a signal with:
@@ -416,7 +492,7 @@ A value that does not fit the schema is refused, and the run waits on. A check o
 
 A name is answered once, so number the names to hear several: `reply-1`, `reply-2`. When a run is sent back past a signal or a timer, the signal must be sent again and the timer starts over.
 
-Wait for anything outside with a signal, or in a step. A workflow that waits between its steps for something else holds its worker, so it fails with `workflow_stuck`: after a minute when nothing but its own code could end the wait, as with a `Deferred`, and after an hour of a promise, a call or an `Effect.sleep`. Nobody is asked for a review meanwhile either, so race one with `sleep`, never with `Effect.sleep`.
+Wait for anything outside with a signal, or in a step. A workflow that waits between its steps for something else holds its worker, so it fails with `workflow_stuck`: after a minute when nothing but its own code could end the wait, as with a `Deferred`, and after an hour of a promise, a call or an `Effect.sleep`. Nobody is asked for a review meanwhile either, so race one with `DurableClock.sleep`, never with `Effect.sleep`.
 
 ## Running on a schedule
 
@@ -450,10 +526,13 @@ A call that comes twice starts one run. A sender that signs the body alone, as G
 ## Child runs
 
 ```ts
-const clip = yield* runChild("clip", clips, { title: "Opening", input: { scene: 1 }, arm: "warm" });
+const clip = yield* Clip.execute({ scene: 1 }).pipe(Effect.provideService(RunAs, { factoryId: "clips", title: "Opening" }));
+const other = yield* runChild("clip-2", clips, { title: "Ending", input: { scene: 2 }, arm: "warm" }); // shorter, by its factory
 ```
 
-This queues a run of the factory `clips` and waits for what its workflow returns. Any worker may take it, so children spread over your machines. Without an `arm`, the bandit chooses one. If the child fails, `runChild` fails. Where only the workflow is at hand, name its factory: `runChild("clip", clip, { factoryId: "clips", title, input })`.
+Either queues a run of the factory `clips` and waits for what its workflow returns. Any worker may take it, so children spread over your machines. The bandit chooses its arm, unless you name one, as `armId` in `RunAs`. Without a `factoryId` it is the factory whose id is the workflow's name, or else the only one that carries out that workflow. `Clip.annotate(RunAs, { ... })` says these of every child.
+
+If the child fails, `execute` fails with the child's own error, typed, and `runChild` with a `StepFailed`. An `execute` with the same `idempotencyKey` is the same child, so have the key say what differs. For `runChild`, where only the workflow is at hand, name its factory: `runChild("clip", clip, { factoryId: "clips", title, input })`.
 
 When this run ends before its child, the child is cancelled. With `parentClosePolicy: "abandon"` it goes on, and with `"terminate"` it is stopped at once. `parent_close_policy` under `[runs]` in `config.toml` says what a child does whose call names none.
 
@@ -492,7 +571,16 @@ ElevenLabs is the only provider. A worker offers it when it has `ELEVENLABS_API_
   - An agent's answer, or a file, that cannot be stored because the control plane or R2 is away for over a minute.
 - **No room:** when an agent or a media provider says that you have reached its limit, such as the usage limit of a subscription, the run waits and asks again, before long every 10 minutes. That uses up no tries for 24 hours, but a try that cost something always counts. A step of your own does the same when its `signature` starts with `provider_rate_limit_`, followed by a name.
 - **A spend limit of the day:** when the cap of the day or of its queue refuses a paid call, the run waits until midnight UTC. That uses up no try, unless the step had already paid for something.
-- **For good:** anything else, or the last retry, is a `StepFailed`. The run fails unless you catch it: `Effect.catchTag("StepFailed", ...)`.
+- **For good:** anything else, or the last retry. The run fails unless you catch it by its tag: your own, `StepError`, or the `StepFailed` of a [short form](#short-forms).
+
+To decide yourself how often and when, use Effect's `Activity.retry`. The platform then adds no try of its own:
+
+```ts
+yield* buy.pipe(Activity.retry({ times: 2, while: (error) => error._tag === "SoldOut" }));
+yield* agent("draft", { prompt }).pipe(Activity.retry({ times: 3, while: ({ retryable }) => retryable === true }));
+```
+
+Each try is a step of its own on the run's page (`buy`, `buy#2`, `buy#3`). All have the same `idempotencyKey`, and to a reviewer who sends the run back they are one step. A provider without room uses up none of them, and neither does a control plane that is away.
 
 A step whose worker is killed is tried again as well, and counts as a try. After the last one it is a `StepFailed` with the signature `worker_lost`. A worker that you stop or update hands its runs back without using up a try, each once its step at hand is done or some seconds have passed.
 
@@ -500,11 +588,15 @@ A step whose worker is killed is tried again as well, and counts as a try. After
 
 ## Changing a workflow
 
-A run stays on the version it was created with. Rewording a prompt or fixing a handler is safe. **Renaming, adding, removing or reordering steps, changing what one returns, or asking more of an arm, needs a new version:** raise `version`, and list the old workflow until its runs have ended:
+A run stays on the version it was created with. Rewording a prompt or fixing a handler is safe. **Renaming, adding, removing or reordering steps, changing what one returns, or asking more of an arm, needs a new version:** annotate the workflow with it, before you call `toLayer`, and list the old one until its runs have ended:
 
 ```ts
-defineFactory({ workflow: noteV2, previousWorkflows: [noteV1] });
+const NoteV2 = Workflow.make("note", { ... }).annotate(Version, 2);
+
+defineFactory({ workflow: NoteV2, layer: NoteV2Live, previousWorkflows: [{ workflow: Note, layer: NoteLive }] });
 ```
+
+Going from a short form to the one written out changes nothing for an activity, a review or a signal. A timer and a child run get another name in the run's journal, so those need a new version.
 
 A run reads its arm by the version it was created with. When the arm does not fit, the run fails before it does anything (`arm_malformed`), and says which setting is wrong and what it may be.
 
@@ -512,36 +604,52 @@ When a run under way meets changed code without a new version, it goes on as wel
 
 A run also keeps the pass mark and the criteria it was created with. To judge an item by a changed rubric, queue it again under another title, since the same title and input would be skipped. Benchmarks and GEPA always go by the rubric as it stands. A change of who approves the work counts at once, for the runs under way too.
 
-To know before you deploy, give `replayRun` of `@factorify/sdk/testing` the changed workflow, a run's `input`, its `entries` (`pnpm factorify cp runs.entries --runId <run>`) and, when the workflow has `settings`, those as `arm`. It carries nothing out, and answers whether they still fit.
+To know before you deploy, give `replayRun` of `@factorify/sdk/testing` the `workflow` of the changed factory, a run's `input`, its `entries` (`pnpm factorify cp runs.entries --runId <run>`) and, when the workflow has `settings`, those as `arm`. It carries nothing out, and answers whether they still fit.
 
 `factorify diagnose` names a version that waiting runs still need and no worker has, and so does `factorify update` before it restarts anything.
 
 ## Testing without a server
 
+A workflow that uses only what Effect has is tested with what Effect has, and knows nothing of Factorify: `it.effect` of `@effect/vitest`, `WorkflowEngine.layerMemory`, and `TestClock` for its timers and retries. A test that you already have stays as it is, and [one of ours](../packages/sdk/src/existing-workflow.test.ts) holds both engines to the same result.
+
 ```ts
+it.layer(WelcomeEmailLive.pipe(Layer.provideMerge(WorkflowEngine.layerMemory)))("a new customer", (it) => {
+  it.effect("is welcomed", () =>
+    Effect.gen(function* () {
+      const running = yield* Effect.forkChild(WelcomeEmail.execute({ id: "7", to: "ann@example.com" }));
+      while (running.pollUnsafe() === undefined) yield* TestClock.adjust("1 hour");
+      expect(yield* Fiber.join(running)).toBe("welcomed");
+    }),
+  );
+});
+```
+
+`testFactory` adds what Effect has no idea of: agents, judges, reviewers, signals and the arms of a factory.
+
+```ts
+import { expect, it } from "@effect/vitest";
 import { neverUsed, testFactory } from "@factorify/sdk/testing";
 
 // Not enough to pass without a person.
 const verdict = { criteria: editorial.rubric.criteria.map(({ id }) => ({ id, score: 88, passed: true, evidence: "" })) };
 
-it("publishes what a person approved", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const test = yield* testFactory(editorial, { arm: "dry", title: "Tides", input: {}, agent: { writer: "A draft", critic: verdict } });
-      expect(test.state()).toEqual({ status: "waiting", waitingFor: ["approve"] });
-      expect(yield* test.approve("approve")).toMatchObject({ status: "finished" });
-    }),
-  ));
+it.effect("publishes what a person approved", () =>
+  Effect.gen(function* () {
+    const test = yield* testFactory(editorial, { arm: "dry", title: "Tides", input: {}, agent: { writer: "A draft", critic: verdict } });
+    expect(test.state()).toEqual({ status: "waiting", waitingFor: ["approve"] });
+    expect(yield* test.approve("approve")).toMatchObject({ status: "finished" });
+  }),
+);
 
 // The last test of the file.
 it("uses all that the factory says", () => expect(neverUsed(editorial)).toEqual([]));
 ```
 
-The run gets from the factory what a real one would: the settings of the arm (the first one, unless you name another), the rubric, the pass mark and who approves. You answer for each agent, by its name or by the step that asks it, and for `command`, `file` and `media`. When the run waits, carry it on with `approve`, `sendBack`, `signal`, `finishChild` or `passTime`. `test.entries()` has what each step gave, such as a verdict. See the [example's tests](../verticals/example/index.test.ts).
+The run gets from the factory what a real one would: the settings of the arm (the first one, unless you name another), the rubric, the pass mark and who approves. You answer for each agent, by its name or by the step that asks it, and for `command`, `file` and `media`. When the run waits, carry it on with `approve`, `sendBack`, `signal`, `finishChild` or `passTime`. `passTime` rings the run's timers, and moves the clock of `it.effect` with them. `test.entries()` has what each step gave, such as a verdict. See the [example's tests](../verticals/example/index.test.ts).
 
 `neverUsed` goes by all the runs of the file, and names each criterion that no judge gave a result for and each setting that no code read.
 
-`testWorkflow(articleV1, { input, arm: { tone: "dry" }, passMark: 85 })` runs a workflow without its factory, such as an earlier version of it.
+The layers are built for each test, so give those that reach outside a stand-in: `testFactory(editorial, { layer: TestLive, ... })`. `testWorkflow(articleV1, { input, arm: { tone: "dry" }, passMark: 85 })` runs a workflow of the short form without its factory, such as an earlier version of it.
 
 ## Starting a worker
 
@@ -553,7 +661,7 @@ import { createWorker } from "@factorify/worker";
 const stop = new AbortController();
 for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => stop.abort());
 // Until it is stopped, and has finished or handed back what is under way.
-await Effect.runPromiseExit(createWorker({ url: "http://127.0.0.1:4310", workflows: [note], queues: { agent: 2 } }).run(), { signal: stop.signal });
+await Effect.runPromiseExit(createWorker({ url: "http://127.0.0.1:4310", workflows: [notes.workflow], queues: { agent: 2 } }).run(), { signal: stop.signal });
 process.exitCode = stop.signal.aborted ? 0 : 1;
 ```
 
@@ -600,8 +708,19 @@ Without `KillMode=mixed` systemd stops the agents and commands together with the
 
 With launchd, use the same command with `KeepAlive` and `RunAtLoad`. `PATH` must have the agents' programs. Restart it always: it ends with 1 when it cannot start, also when the control plane is not up yet. Set `FACTORIFY_WORKER_ID` when the machine's name may change.
 
+## What differs from Effect's own engine
+
+- **A run is queued,** by a person, a schedule, a webhook or a parent, and not started with `execute` from outside. Two queued runs are the same when they have the same title and payload, whatever the `idempotencyKey` says. That names a child within its parent, so each parent gets a child of its own.
+- **In a workflow,** `execute` with `discard`, `poll`, `interrupt` and `resume` are not there. The run fails with `workflow_mistake` and says so.
+- **A deferred** is completed by the run itself, by a signal, or on the Review page. An Effect program elsewhere cannot complete it.
+- **An activity** that fails for now is [tried again by the platform](#when-a-step-fails), unless `Activity.retry` is there. In its `execute`, only a `DurableClock` and another workflow can be waited for: a deferred, a review or a second activity there fails the run with `workflow_mistake`. The child runs and clocks of an activity are its own, whatever another one calls its own.
+- **`SuspendOnFailure`** changes nothing. A run that fails can always be [run again](#when-a-step-fails) from where it failed.
+- **`DurableQueue`** is not there. `Needs` limits how many activities of a kind a worker does at once.
+- **`withCompensation`** undoes things when the workflow fails, and not when somebody cancels the run or it runs out of time or of steps, so rent things with an expiry of their own. What was undone still counts as finished: run a failed run again from that step.
+- **A layer** is built once for each worker, and not for each run.
+- **Names** have up to 120 letters, digits, spaces and `. _ - / # : @ + = ,`.
+
 ## Going further
 
-- [The example](../verticals/example/index.ts): research, draft, judge, review, publish.
+- [The example](../verticals/example/index.ts): research, draft, judge, review, publish. [The same in short forms](../verticals/example/short-forms.ts).
 - [The exact rules](tx/design/typed-workflow-invariants.md) for replay, waiting, rewinding and versions.
-- Workflows are built on `effect/workflow`, whose `Activity`, `DurableDeferred`, `DurableClock` and `withCompensation` work inside yours. A compensation runs when the workflow fails, not when somebody cancels the run or it runs out of time or of steps, so rent things with an expiry of their own. A step that was undone still counts as finished: run a failed run again from that step.

@@ -10,7 +10,7 @@ Each vertical is a folder with an `index.ts` (or `index.mjs`) that exports its p
 ```ts
 import { defineFactory, definePlugin } from "@factorify/sdk";
 
-export default definePlugin({ id: "my-work", factories: [defineFactory({ workflow: report, rubric, arms })] });
+export default definePlugin({ id: "my-work", factories: [defineFactory({ workflow: Report, layer: ReportLive, rubric, arms })] });
 ```
 
 `defineFactory` holds a factory to its workflow by type. The control plane reads the factories, rubrics and arms, and workers carry out the workflows, so both must have your vertical and both must be restarted after you change it. Its `review` folder can hold [the pages its runs are reviewed on](../docs/WORKFLOWS.md#a-review-page-of-your-own), which are built into the workbench.

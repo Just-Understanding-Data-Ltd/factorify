@@ -112,7 +112,9 @@ A function that has to be part of a larger change takes the caller's handle and 
 
 ## Workflows
 
-A factory's work is a function written with `packages/sdk`, on `effect/workflow`. [Writing workflows](WORKFLOWS.md) shows how. The control plane and the workers load the same verticals. The control plane reads each factory's settings and its workflow's name and version, and only a worker calls the workflow.
+A factory's work is a workflow of `effect/workflow`: a definition, and the layer that `toLayer` makes of its code. [Writing workflows](WORKFLOWS.md) shows how. `packages/sdk` is the engine that carries it out, with what Effect has no idea of, as annotations, services and schemas: agents, needs, reviews, verdicts. Its short forms (`step`, `agent`, `judge`, `workflow`) make the same Activities and workflows.
+
+The control plane and the workers load the same verticals. The control plane reads each factory's settings and its workflow's name, version and schemas, and never builds a layer. A worker builds each once, offers the workflows whose layers are ready, and tries the others again.
 
 The engine in `packages/sdk` knows nothing about HTTP, SQLite or machines. It needs two things from whoever runs it (`journal.ts`):
 

@@ -108,6 +108,7 @@ export const ALLOWED_EFFECT_APIS = {
   allowedUnstableApis: [
     "@effect/platform-node/NodeFileSystem",
     "@effect/platform-node/NodeHttpServer",
+    "@effect/vitest#it",
     "effect/ByteSize",
     "effect/FileSystem",
     "effect/ai",

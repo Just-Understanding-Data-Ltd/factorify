@@ -27,6 +27,7 @@
   },
   "devDependencies": {
     "@effect/tsgo": "catalog:",
+    "@effect/vitest": "catalog:",
     "@factorify/media-elevenlabs": "workspace:*",
     "@factorify/sdk": "workspace:*",
     "@factorify/worker": "workspace:*",

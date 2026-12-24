@@ -6,6 +6,7 @@ import { type JobProgress, mediaCapability, type MediaProvider } from "@factorif
 import { makeMedia } from "@factorify/media-core/node";
 import { fakeMedia, fakeTalkingHead, fakeVideo } from "@factorify/media-core/testing";
 import { Deferred, Effect, Fiber, Schema } from "effect";
+import { Activity } from "effect/workflow";
 import { afterAll, describe, expect, it } from "vitest";
 import { runWorkflow } from "./engine";
 import { agent, generate, generateMedia, humanReview, JournalError, type RunJournal, step, StepError, type StepHost, workflow } from "./index";
@@ -222,6 +223,23 @@ describe("a run that pays for a job", () => {
         );
         expect(failed).toMatchObject({ reason: "unavailable" });
         expect(provider.paid).toEqual([]);
+      }),
+    ));
+
+  // @spec INV-WF-153
+  it("uses up no try of Activity.retry when the journal cannot be written", () =>
+    run(
+      Effect.gen(function* () {
+        const provider = fakeMedia();
+        const retried = workflow("w", options, () => clip("clip", "Tide").pipe(Activity.retry({ times: 1 }), Effect.as(null)));
+        const memory = memoryRun({ workflow: retried, input: null });
+        const journal = memory.claim();
+        const down = new JournalError({ reason: "unavailable", message: "No answer" });
+        const lost = { ...journal, startStep: (entry: Parameters<RunJournal["startStep"]>[0]) => (entry.name.startsWith(noteName("clip", "")) ? down : journal.startStep(entry)) };
+        yield* Effect.flip(runWorkflow(retried, { journal: lost, host: studio(provider) }));
+        expect(yield* runWorkflow(retried, { journal: memory.claim(), host: studio(provider) })).toMatchObject({ end: "finished" });
+        expect(memory.entries().filter(({ kind, name }) => kind === "step" && !name.includes("##")).map(({ name }) => name)).toEqual(["clip"]);
+        expect(provider.paid).toHaveLength(1);
       }),
     ));
 

@@ -157,7 +157,7 @@ invariants:
     subsystem: waits
     test_ref: packages/application/src/workflows/run-workflow/waits.test.ts
   - id: INV-WF-019
-    rule: "When a reviewer sends a run back to a finished entry X, the control plane shall forget X and every entry whose started_seq is greater than X's finished_seq, and keep every other finished entry; if X is not a finished entry of the run that still stands, or is a step's note, it shall refuse with bad_request and change nothing."
+    rule: "When a reviewer sends a run back to a finished entry X, the control plane shall forget X and every entry whose started_seq is greater than X's finished_seq, and what X waited for itself while it was under way (INV-WF-162), and keep every other finished entry; if X is not a finished entry of the run that still stands, or is a step's note, it shall refuse with bad_request and change nothing."
     enforcement: integration_test
     subsystem: rewind
     test_ref: packages/application/src/workflows/run-workflow/waits.test.ts
@@ -185,7 +185,7 @@ invariants:
     rule: "If two different workflows a worker is given have the same name and version, then the registry shall refuse them, naming the name and version they share, before the worker claims anything."
     enforcement: integration_test
     subsystem: versions
-    test_ref: packages/sdk/src/engine.test.ts
+    test_ref: packages/sdk/src/registry.test.ts
   - id: INV-WF-026
     rule: "When a run leaves because its next step needs other capabilities, the control plane shall record them on the run and queue it without a backoff, shall lease it only to a worker that registered all of them and has room in each, and shall clear them when it is claimed, or when one of its waits is answered (INV-WF-132)."
     enforcement: integration_test
@@ -741,6 +741,66 @@ invariants:
     enforcement: integration_test
     subsystem: reviews
     test_ref: apps/workbench/src/features/review/review.play.test.ts
+  - id: INV-WF-153
+    rule: "An activity that the workflow's code tries again with `Activity.retry` shall be tried as often as that policy says, and the platform shall add no try of its own for a failure of the activity, whatever that says of itself. When the activity was turned away, because a provider has no room or a cap is spent for today, the run shall wait and do the same try again, which uses up none of the policy's. The same goes for one that could not note what it does because the control plane was away. An activity without such a policy shall be tried again by the platform (INV-WF-008)."
+    enforcement: integration_test
+    subsystem: retries
+    test_ref: packages/sdk/src/activity-retry.test.ts
+  - id: INV-WF-154
+    rule: "Every try of an activity shall have an entry of its own, `<name>` and then `<name>#2`, `<name>#3`, and be given the idempotency key and the notes of the first; each after the first shall be told that an earlier one began."
+    enforcement: integration_test
+    subsystem: retries
+    test_ref: packages/sdk/src/activity-retry.test.ts
+  - id: INV-WF-155
+    rule: "The tries of an activity shall be one place to go back to: a run that is sent back to any of them shall begin with the first, and each try shall be given what was asked for until one has finished well. A failed run that is run again shall keep the tries of an activity that a later one made good, and forget all of one whose tries all failed."
+    enforcement: integration_test
+    subsystem: rewind
+    test_ref: packages/sdk/src/activity-retry.test.ts
+  - id: INV-WF-156
+    rule: "Only a `StepError` shall tell the platform to try a step again (`retryable`) or to do it on another worker (`needs`). A failure of a type that the author of an Activity made shall be given to the workflow's code as it is, whatever its fields are called."
+    enforcement: integration_test
+    subsystem: retries
+    test_ref: packages/sdk/src/activity-retry.test.ts
+  - id: INV-WF-157
+    rule: "Factories that share a workflow, its layer and its settings shall have it carried out as one. A worker shall build a layer once for all the workflows and runs that use it, and keep it open until it stops. Two that share a workflow but not all of that shall be refused, naming what differs."
+    enforcement: integration_test
+    subsystem: layers
+    test_ref: packages/sdk/src/registry.test.ts
+  - id: INV-WF-158
+    rule: "When changed code takes the place of a workflow that a worker has, its layer shall be built anew before anything counts, and only the new code shall answer for it. A run under way shall go on with the code and the layer it began with, which is closed after the last such run. When a layer of the changed code cannot be built, or the change is refused, all shall stay as it was."
+    enforcement: integration_test
+    subsystem: layers
+    test_ref: packages/sdk/src/registry.test.ts
+  - id: INV-WF-159
+    rule: "A worker shall offer each workflow once its layer is built, and no layer that hangs or fails shall hold up another workflow. One that fails shall be tried again until it can be built, unless changed code takes its place."
+    enforcement: integration_test
+    subsystem: layers
+    test_ref: packages/sdk/src/registry.test.ts
+  - id: INV-WF-160
+    rule: "While a worker cannot build the layer of a workflow, it shall tell the control plane why, and a run that waits because no worker can carry it out shall say so in its diagnosis, in those words. Once the layer is built, the worker shall take such runs without being started again."
+    enforcement: integration_test
+    subsystem: layers
+    test_ref: packages/worker/src/effect-workflow.e2e.test.ts
+  - id: INV-WF-161
+    rule: "A vertical whose code gets another version of Effect than Factorify has shall not be loaded, by a control plane or a worker, and both versions shall be named, unless only their last numbers differ. A value made with the one can be read as nothing by the other, without a failure."
+    enforcement: integration_test
+    subsystem: versions
+    test_ref: packages/application/src/workflows/plugins.test.ts
+  - id: INV-WF-162
+    rule: "When an activity waits while it is under way, for a `DurableClock` or for the `execute` of another workflow, the engine shall stop it, keep nothing of it but what it had cost and noted, give up its room, and do it again from its start once a wait of it has ended, in the same attempt when that goes on; the wait shall then answer at once. What it asks for side by side shall all be under way before it stops, and a branch of it that wins without the wait shall end it. The journal shall hold such a wait as a note of the activity's first try, so that a replay in which the activity has ended does not ask for it, and shall forget it when the run is sent back to that activity. A deferred, a review or an activity asked for there is a mistake (INV-WF-004)."
+    enforcement: integration_test
+    subsystem: engine
+    test_ref: packages/sdk/src/waits-inside.test.ts
+  - id: INV-WF-163
+    rule: "A workflow written for `effect/workflow` alone, with its services, retries on a schedule, compensation, clocks, deferreds and children, shall run in a factory without a change to its code, and end with the value or the typed error that it has in Effect's own engine, but for the differences that docs/WORKFLOWS.md lists."
+    enforcement: integration_test
+    subsystem: engine
+    test_ref: packages/sdk/src/existing-workflow.test.ts
+  - id: INV-WF-164
+    rule: "A child run shall be one of the factory whose id its parent gives, or, when no factory has that id, of the only one that carries out the workflow of that name, so that a workflow which executes another one needs to know no factory. When several carry it out, the child shall be refused (child_refused) with their ids."
+    enforcement: integration_test
+    subsystem: waits
+    test_ref: packages/application/src/workflows/run-workflow/waits.test.ts
   - id: INV-WF-072
     rule: "While its steps have tries left and nobody sends it back or cancels it, a run shall end with the status and the value it has undisturbed (which branch wins a race aside), whatever worker dies or loses its lease at whatever moment, whichever call to the control plane is lost or repeated, and however early, late or often its waits are answered; and it shall end after a bounded number of claims."
     enforcement: integration_test

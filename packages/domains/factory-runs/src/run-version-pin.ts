@@ -60,6 +60,21 @@ const liveFactory = (db: ControlPlaneSqlite, factoryId: string) => {
 export const factoryPassMark = (db: ControlPlaneSqlite, factoryId: string): number =>
   liveFactory(db, factoryId)?.rubric.passMark ?? DEFAULT_PASS_MARK;
 
+const decodeIds = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ id: Schema.String })));
+/** The factories whose runs a workflow of this name carries out. */
+const carryingOut = (db: ControlPlaneSqlite, workflow: string): ReadonlyArray<string> =>
+  decodeIds(db.all(sql`SELECT id FROM factories WHERE workflow_name = ${workflow} ORDER BY id`)).map(({ id }) => id);
+
+/**
+ * The factory that a workflow means which executes another one: it knows that one's name, and seldom the id of its factory.
+ * It is the factory with that id, or else the only one that carries out the workflow. A name of neither stays as it is, and is refused.
+ */
+export const factoryCalled = (db: ControlPlaneSqlite, name: string): string => {
+  if (liveFactory(db, name)) return name;
+  const [only, another] = carryingOut(db, name);
+  return only !== undefined && another === undefined ? only : name;
+};
+
 /**
  * Why nobody may start a run of this factory, or undefined when they may: no worker could ever carry it
  * out, or it is one of Factorify's own, such as a proposal outside the limits on those (INV-GEPA-004). Every
@@ -67,7 +82,11 @@ export const factoryPassMark = (db: ControlPlaneSqlite, factoryId: string): numb
  */
 export const factoryRefusal = (db: ControlPlaneSqlite, factoryId: string): string | undefined => {
   const factory = liveFactory(db, factoryId);
-  if (!factory) return `There is no factory "${factoryId}"`;
+  if (!factory) {
+    const several = carryingOut(db, factoryId);
+    const orElse = several.length > 1 ? `, and more than one carries out the workflow of that name: ${several.map((id) => `"${id}"`).join(", ")}. Say which one` : "";
+    return `There is no factory "${factoryId}"${orElse}`;
+  }
   const noWorkflow = `Factory "${factoryId}" has no workflow, so its runs cannot be carried out. Give it one and load it again`;
   return builtInRefusal(factoryId) ?? (factory.workflow ? undefined : noWorkflow);
 };

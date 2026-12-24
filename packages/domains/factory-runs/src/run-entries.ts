@@ -7,7 +7,8 @@
  * These functions write rows only, never a run's status, so the run state machine may use them.
  * Every one joins the caller's transaction.
  */
-import { and, asc, count, desc, eq, inArray, isNotNull, isNull, max, ne, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNotNull, isNull, max, ne, or, sql } from "drizzle-orm";
+import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import { Option, Schema } from "effect";
 import { newHexId, type ControlPlaneSqlite } from "@factorify/runtime";
 import {
@@ -18,9 +19,11 @@ import {
   type EntryKind,
   type EntryOutcome,
   EntryOutcomeSchema,
+  firstTryOf,
   isNote,
   type JournalSize,
   type RunEntry,
+  stepOfEntry,
   type Wait,
   WaitSchema,
   WORKER_LOST,
@@ -32,7 +35,7 @@ type JournalRow = typeof workflowJournal.$inferSelect;
 export type RunEntryRow = JournalRow & { readonly kind: EntryKind; readonly started_seq: number };
 
 /** What of an entry tells where its run may go back to. */
-export type PlacedEntry = Pick<RunEntryRow, "activity_name" | "kind" | "started_seq" | "finished_seq" | "wait_json">;
+export type PlacedEntry = Pick<RunEntryRow, "activity_name" | "kind" | "status" | "started_seq" | "finished_seq" | "wait_json">;
 
 /** The row as an entry, or undefined for the journal's other rows. */
 export const asEntryRow = <Row extends Pick<JournalRow, "kind" | "started_seq">>(row: Row | undefined) => {
@@ -40,6 +43,9 @@ export const asEntryRow = <Row extends Pick<JournalRow, "kind" | "started_seq">>
   const { kind, started_seq } = row;
   return kind !== null && started_seq !== null ? { ...row, kind, started_seq } : undefined;
 };
+
+/** That an entry is of this name, or is called like a later try of it. A name has no character that means something to GLOB. */
+export const isTryOf = (name: string | SQLiteColumn) => or(eq(workflowJournal.activity_name, name), sql`${workflowJournal.activity_name} GLOB ${name} || '#[0-9]*'`);
 
 export const entryKey = (runId: string, name: string): string => `step:${runId}:${name}`;
 
@@ -263,13 +269,27 @@ export const forgetUnfinishedEntries = (db: ControlPlaneSqlite, runId: string, a
   );
 };
 
+/** The step that an entry stands for: the first try of its activity, where that failed and this is a later one. */
+export const placeToGoBack = (entries: ReadonlyArray<Pick<RunEntryRow, "activity_name" | "status">>, name: string): string => {
+  const first = firstTryOf(name);
+  return entries.some(({ activity_name, status }) => activity_name === first && status === "failed") ? first : name;
+};
+
+/** The entries that failed, without the tries that a later one of the same activity made good. */
+export const failedEntries = (entries: ReadonlyArray<RunEntryRow>): ReadonlyArray<RunEntryRow> => {
+  const good = new Set(entries.flatMap(({ activity_name, status }) => (status === "completed" ? [placeToGoBack(entries, activity_name)] : [])));
+  return entries.filter(({ activity_name, status }) => status === "failed" && !good.has(placeToGoBack(entries, activity_name)));
+};
+
 /**
  * What a run does again when it goes back to `row`: that entry, and every one that started after it
- * finished. An entry that started before then cannot have used its value, so it stands.
+ * finished. An entry that started before then cannot have used its value, so it stands. So does what the later tries
+ * of an activity noted for the next, but what the step waited for itself it waits for anew.
  */
 export const entriesFrom = (entries: ReadonlyArray<RunEntryRow>, row: RunEntryRow): ReadonlyArray<RunEntryRow> => {
-  const finished = row.finished_seq;
-  return entries.filter((entry) => entry.id === row.id || (finished !== null && entry.started_seq > finished));
+  const { finished_seq: finished, activity_name: step } = row;
+  const isItsNote = (name: string) => isNote(name) && stepOfEntry(name) === step;
+  return entries.filter((entry) => entry.id === row.id || (isItsNote(entry.activity_name) ? entry.wait_json !== null : finished !== null && entry.started_seq > finished));
 };
 
 /**
@@ -284,12 +304,14 @@ export const entryBefore = (entries: ReadonlyArray<PlacedEntry>, review: PlacedE
 
 /**
  * The names a run may be sent back to: the steps and child runs it has finished, in that order. Going back to a
- * judge would only judge the same work again, and a note belongs to its step.
+ * judge would only judge the same work again, a note belongs to its step, and the tries of an activity are one place.
  */
 export const placesToGoBack = (entries: ReadonlyArray<PlacedEntry>): ReadonlyArray<string> =>
-  inFinishOrder(entries).flatMap(({ activity_name: name, kind }) => ((kind === "step" || kind === "child") && !isNote(name) ? [name] : []));
+  inFinishOrder(entries).flatMap(({ activity_name: name, kind }) =>
+    (kind === "step" || kind === "child") && !isNote(name) && placeToGoBack(entries, name) === name ? [name] : [],
+  );
 
-/** The last value an entry of this name gave before the run was sent back past it. */
+/** The last value that an entry of this name, or a later try of the same activity, gave before the run was sent back past it. */
 export const forgottenValue = (db: ControlPlaneSqlite, runId: string, name: string): Schema.Json | undefined => {
   const rows = db
     .select()
@@ -297,7 +319,7 @@ export const forgottenValue = (db: ControlPlaneSqlite, runId: string, name: stri
     .where(
       and(
         eq(workflowJournal.run_id, runId),
-        eq(workflowJournal.activity_name, name),
+        isTryOf(name),
         eq(workflowJournal.status, "invalidated"),
         isNotNull(workflowJournal.finished_seq),
       ),

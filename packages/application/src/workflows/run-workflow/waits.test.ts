@@ -485,6 +485,16 @@ describe("child runs", () => {
     expect(activities.find(({ child_run_id }) => child_run_id === childId)?.duration_ms).toBe(7000);
   })));
 
+  // @spec INV-WF-164
+  it("is a run of the factory with that id, or else of the only one that carries out the workflow of that name", () => Effect.runPromise(Effect.gen(function* () {
+    const run = yield* t.begin("r1");
+    t.db.raw.exec(`UPDATE factories SET workflow_name = 'Invoice Email' WHERE id = 'fac'`);
+    yield* run.ask(child("by id"));
+    yield* run.ask(child("by workflow", "Invoice Email"));
+    const children = t.db.raw.prepare(`SELECT parent_stage_id, factory_id FROM factory_runs WHERE parent_run_id = 'r1' ORDER BY parent_stage_id`).all();
+    expect(children).toEqual([{ parent_stage_id: "by id", factory_id: "fac" }, { parent_stage_id: "by workflow", factory_id: "fac" }]);
+  })));
+
   // @spec INV-WF-018
   it("is a failure outcome when the child fails, or is cancelled, or may not start", () => Effect.runPromise(Effect.gen(function* () {
     const run = yield* t.begin("r1");

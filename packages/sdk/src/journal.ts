@@ -65,6 +65,8 @@ export class StepError extends Schema.TaggedError<StepError>()("StepError", {
   message: Schema.String,
   retryable: Schema.optional(Schema.Boolean),
   needs: Schema.optional(Schema.Array(Schema.String)),
+  /** What failed, by its name. The engine says it when it hands the failure to the workflow's code. */
+  step: Schema.optional(Schema.String),
 }) {}
 
 /** A conversation that goes on from question to question, and from run to run. */

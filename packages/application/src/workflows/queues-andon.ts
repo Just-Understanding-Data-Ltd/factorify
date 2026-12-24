@@ -145,6 +145,8 @@ export interface AttemptCompletion extends Omit<WorkerCompleteInput, "ok"> {
   readonly signalsGivenUp?: ReadonlyArray<string> | undefined;
   /** What failed the run's workflow, by its name. */
   readonly errorStep?: string | undefined;
+  /** What it failed with, when that has a type of its own: a parent workflow catches it by that. */
+  readonly errorFailure?: Schema.Json | undefined;
 }
 
 export const makeQueueAndonService = (deps: QueueAndonDeps) => {
@@ -415,6 +417,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
               failureJson: JSON.stringify({
                 signature: input.errorSignature ?? "error",
                 message: input.errorMessage ?? "Child workflow failed",
+                failure: input.errorFailure,
               }),
             },
             event: {

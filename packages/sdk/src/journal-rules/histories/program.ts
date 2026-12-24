@@ -1,22 +1,22 @@
 /** Random workflows, made from a seed: as data, so that a failure can be printed and made smaller, and as the code it stands for. */
 import { Effect, Schema } from "effect";
 import { Workflow } from "effect/workflow";
-import type { StepFailed } from "../../failure";
-import type { EntryError } from "../../protocol";
-import { command, judge, step } from "../../step";
-import type { StepHandler } from "../../step";
 import type { StepError } from "../../journal";
-import { humanReview, runChild, sleep, waitForSignal } from "../../wait";
-import { type Workflow as Flow, workflow, type WorkflowServices } from "../../workflow";
-import type { Dice } from "./dice";
-import { digest } from "./dice";
+import type { EntryError } from "../../protocol";
+import { command, type StepHandler } from "../../step";
+import { type Workflow as Flow, workflow } from "../../workflow";
+import { type Dice, digest } from "./dice";
+import { type Code, WORDS, type WrittenWith } from "./words";
+
+/** What a step waits for itself. */
+export type Inner = "clock" | "child" | "both";
 
 /** How often a step fails before it succeeds. `always` fails for now each time, and `broken` for good at once. */
 export type Fails = number | "always" | "broken";
 
 export type Work =
-  /** `paid` starts a job first and keeps a note of it, as `generate` does. */
-  | { readonly kind: "step"; readonly id: string; readonly fails: Fails; readonly paid: boolean }
+  /** `paid` starts a job first and keeps a note of it, as `generate` does. One that `waits` does so under way, and is then done again from its start. */
+  | { readonly kind: "step"; readonly id: string; readonly fails: Fails; readonly paid: boolean; readonly waits?: Inner }
   | { readonly kind: "eval"; readonly id: string; readonly fails: Fails; readonly score: number };
 export type Part =
   | Work
@@ -39,7 +39,7 @@ export const undoName = (name: string) => `${name}-undo`;
 // Making them.
 
 const work = (dice: Dice, id: string, fails: Fails): Part =>
-  dice.chance(0.15) ? { kind: "eval", id: `e${id}`, fails, score: dice.pick([10, 85, 100]) } : { kind: "step", id: `s${id}`, fails, paid: dice.chance(0.2) };
+  dice.chance(0.15) ? { kind: "eval", id: `e${id}`, fails, score: dice.pick([10, 85, 100]) } : { kind: "step", id: `s${id}`, fails, paid: dice.chance(0.2), ...(dice.chance(0.2) ? { waits: dice.pick(["clock", "child", "both"]) } : {}) };
 
 export const makeProgram = (dice: Dice): Part => {
   let ids = 0;
@@ -150,7 +150,7 @@ export const print = (part: Part, indent = ""): string => {
     case "step":
     case "eval": {
       const fails = part.fails === 0 ? "" : typeof part.fails === "number" ? `, fails ${part.fails} times first` : part.fails === "always" ? ", fails for now each time" : ", fails for good";
-      return `${indent}${part.kind} ${part.id}${part.kind === "eval" ? ` scores ${part.score}` : part.paid ? " with a paid job" : ""}${fails}`;
+      return `${indent}${part.kind} ${part.id}${part.kind === "eval" ? ` scores ${part.score}` : `${part.paid ? " with a paid job" : ""}${part.waits ? `, waits for ${part.waits}` : ""}`}${fails}`;
     }
     case "sleep":
       return `${indent}sleep ${part.id} ${part.ms} ms`;
@@ -176,6 +176,8 @@ export type Within = ReadonlyArray<string>;
 export interface Watch {
   /** What a step's handler does: it answers with the step's value, made from what it was given. */
   readonly work: (work: { readonly name: string; readonly fails: Fails; readonly given: string; readonly within: Within }) => StepHandler<string, StepError>;
+  /** What a step pays each time that it comes to its wait. */
+  readonly fee: (name: string) => StepHandler<void, StepError>;
   /** A step answered with a value that was made from `madeFrom`, and the workflow gave it `given`. */
   readonly answered: (name: string, given: string, madeFrom: string) => void;
   /** Something of a race is asked for. */
@@ -185,51 +187,41 @@ export interface Watch {
   readonly undoable: (name: string) => void;
 }
 
-const Made = Schema.Struct({ from: Schema.String, value: Schema.String });
 export const signalValue = (name: string) => `sent-${name}`;
 export const childValue = (name: string) => `child-${name}`;
-const child = workflow("child", { version: 1, input: Schema.String, output: Schema.String }, Effect.succeed);
-/** The factory that a child run is made for. */
-export const CHILD_FACTORY = "fac";
-
-type Code = Effect.Effect<string, StepFailed, WorkflowServices>;
 
 /** Each part is given what the ones before it came to, and makes its own value from that: a wrong one shows at the end. */
-export const flowOf = (ref: { readonly name: string; readonly version: number }, program: Part, watch: Watch): Flow<Schema.Json, string> => {
+export const flowOf = (ref: { readonly name: string; readonly version: number }, program: Part, writtenWith: WrittenWith, watch: Watch): Flow<Schema.Json, string> => {
+  const words = WORDS[writtenWith];
   const doWork = (part: Work, given: string, suffix: string, within: Within): Code => {
     const name = `${part.id}${suffix}`;
     watch.enters(name, within);
     const value = watch.work({ name, fails: part.fails, given, within });
-    const handler = part.kind === "step" && part.paid ? Effect.andThen(command(["pay"]), value) : value;
-    const made =
-      part.kind === "step"
-        ? step(name, { success: Made }, Effect.map(handler, (each) => ({ from: given, value: each })))
-        : judge(name, { handler: Effect.map(handler, (each) => ({ score: part.score, problems: [given, each] })) }).pipe(
-            Effect.map(({ note }) => {
-              const [from = "", each = ""] = note.split("\n");
-              return { from, value: each };
-            }),
-          );
-    return Effect.map(made, (each) => {
+    const handler = Effect.map(part.kind === "step" && part.paid ? Effect.andThen(command(["pay"]), value) : value, (each) => ({ from: given, value: each }));
+    const doIt = () => (part.kind === "eval" ? words.judge(name, part.score, handler) : part.waits ? words.waiting(name, part.waits, watch.fee(name), handler) : words.step(name, handler));
+    return Effect.map(doIt(), (each) => {
       watch.answered(name, given, each.from);
       return each.value;
     });
   };
   const run = (part: Part, given: string, suffix: string, within: Within): Code =>
     Effect.suspend((): Code => {
-      if ("id" in part) watch.enters(`${part.id}${suffix}`, within);
+      if ("id" in part) {
+        const name = `${part.id}${suffix}`;
+        watch.enters(part.kind === "child" ? words.childName(name) : part.kind === "sleep" ? words.timerName(name) : name, within);
+      }
       switch (part.kind) {
         case "step":
         case "eval":
           return doWork(part, given, suffix, within);
         case "sleep":
-          return Effect.as(sleep(`${part.id}${suffix}`, part.ms), given);
+          return Effect.as(words.sleep(`${part.id}${suffix}`, part.ms), given);
         case "review":
-          return Effect.as(humanReview(`${part.id}${suffix}`), digest(part.id, given));
+          return Effect.as(words.review(`${part.id}${suffix}`), digest(part.id, given));
         case "signal":
-          return Effect.map(waitForSignal(`${part.id}${suffix}`, Schema.String), (sent) => digest(sent, given));
+          return Effect.map(words.signal(`${part.id}${suffix}`), (sent) => digest(sent, given));
         case "child":
-          return Effect.map(runChild(`${part.id}${suffix}`, child, { factoryId: CHILD_FACTORY, title: part.id, input: given }), (made) => digest(made, given));
+          return Effect.map(words.child(`${part.id}${suffix}`, given), (made) => digest(made, given));
         case "sequence":
           return Effect.reduce(part.parts, () => given, (before, each) => run(each, before, suffix, within));
         case "parallel":
@@ -248,12 +240,12 @@ export const flowOf = (ref: { readonly name: string; readonly version: number },
             : Effect.succeed(given);
         }
         case "catch":
-          return run(part.part, given, suffix, within).pipe(Effect.catchTag("StepFailed", ({ message }) => run(part.instead, digest(message, given), suffix, within)));
+          return run(part.part, given, suffix, within).pipe(Effect.catch(({ message }) => run(part.instead, digest(message, given), suffix, within)));
         case "undo": {
           const name = `${part.step.id}${suffix}`;
           const undo = (made: string): Code => {
             const work = doWork({ kind: "step", id: undoName(name), fails: 0, paid: false }, made, "", within);
-            return part.waits ? Effect.andThen(waitForSignal(`${undoName(name)}-now`, Schema.String), work) : work;
+            return part.waits ? Effect.andThen(words.signal(`${undoName(name)}-now`), work) : work;
           };
           return run(part.step, given, suffix, within).pipe(
             Workflow.withCompensation((made) => Effect.ignore(undo(made))),

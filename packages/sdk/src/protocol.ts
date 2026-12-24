@@ -47,9 +47,10 @@ export const whyJournalIsFull = ({ entries, bytes }: JournalSize): string | unde
 /** The longest a timer may last: ten years. One past this is a mistake, and its wake time would no longer compare as text. */
 export const MAX_TIMER_MS = 10 * 365 * 86_400_000;
 
-/** Names become journal keys and appear in the workbench: letters, digits, and . _ - / # between them. */
+/** What a name has, in words. Names become journal keys and appear in the workbench, and none of these means anything to a search. */
+export const ENTRY_NAME_HAS = "letters, digits, spaces and . _ - / # : @ + = ,";
 export const EntryNameSchema = Schema.String.pipe(
-  Schema.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._\-/#]{0,119}$/)),
+  Schema.check(Schema.isPattern(/^[A-Za-z0-9](?:[A-Za-z0-9 ._\-/#:@+=,]{0,118}[A-Za-z0-9._\-/#:@+=,])?$/)),
 );
 
 /** What a step failed with whose last attempt was lost with its worker. */
@@ -57,6 +58,12 @@ export const WORKER_LOST = "worker_lost";
 
 /** Room can take hours to come back, and a run that waits for it has done nothing wrong. A day later its tries count after all. */
 const NO_ROOM_LIMIT_MS = 86_400_000;
+/** What a paid call fails with that a cap refused. The name of the cap follows. */
+export const SPEND_REFUSED = "spend_refused:";
+/** Whether a paid call was refused by a cap that counts anew each day, so that the run can go on tomorrow. */
+export const isRefusedForToday = (signature: string): boolean => signature === `${SPEND_REFUSED}daily` || signature === `${SPEND_REFUSED}queue`;
+/** Whether a step was turned away before it did its work: there was no room for it, or no money left today. The run asks again, whoever else would try it again. */
+export const isTurnedAway = (signature: string): boolean => isRateLimitSignature(signature) || isRefusedForToday(signature);
 /** An attempt that failed for now, and whether its step had a cost by then. */
 export interface FailedTry {
   readonly at: number;
@@ -83,6 +90,14 @@ export const noteName = (step: string, key: string): string => `${step}${NOTE_MA
 export const isNote = (name: string): boolean => name.includes(NOTE_MARK);
 /** The step an entry is, or is a note of. */
 export const stepOfEntry = (name: string): string => name.split(NOTE_MARK)[0] ?? name;
+
+/**
+ * The entry of the nth try that `Activity.retry` makes: `post`, `post#2`, `post#3`. Each keeps its own outcome, and to
+ * whoever sends the run back or is paid for the work they are one activity.
+ */
+export const tryName = (activity: string, nth: number): string => (nth === 1 ? activity : `${activity}#${nth}`);
+/** The name of the first try, for an entry that is called like a later one. */
+export const firstTryOf = (name: string): string => name.replace(/(?<=[^#])#\d+$/, "");
 
 const EntryKindSchema = Schema.Literals(["step", "eval", "review", "timer", "signal", "child"]);
 export type EntryKind = typeof EntryKindSchema.Type;
@@ -111,6 +126,10 @@ export const EntryErrorSchema = Schema.Struct({
   message: Schema.String,
   /** What failed the workflow, by its name: a step, or anything it waited for. Absent when it was the workflow's own code. */
   step: Schema.optional(Schema.String),
+  /** For a step: whether it said that the same work may succeed later. */
+  retryable: Schema.optional(Schema.Boolean),
+  /** The failure itself, when it has a type of the author's own: as that schema writes it, for the code that catches it. An older control plane leaves it out. */
+  failure: Schema.optional(Schema.Json),
 });
 export type EntryError = typeof EntryErrorSchema.Type;
 /** The signature of a value that came, but does not fit what the workflow wanted. */
@@ -325,7 +344,7 @@ export type AskedAgent = typeof AskedAgentSchema.Type;
  * A conversation up to one answer, and who holds it. It never changes: carrying it on answers with a new
  * thread, so going back to an earlier one leaves out what was said since.
  */
-const AgentThreadSchema = Schema.Struct({
+export const AgentThreadSchema = Schema.Struct({
   ...AgentChoiceSchema.fields,
   sessionId: Schema.String,
   /** The place of the answer in the session. Messages after it are not part of the thread. */

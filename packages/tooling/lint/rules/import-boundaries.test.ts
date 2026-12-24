@@ -8,6 +8,7 @@ const useCase = resolve(root, "packages/application/src/features/queues/use-case
 const app = resolve(root, "apps/control-plane/src/index.ts");
 const appTest = resolve(root, "apps/control-plane/src/index.test.ts");
 const worker = resolve(root, "packages/worker/src/worker-loop.ts");
+const workerTest = resolve(root, "packages/worker/src/effect-workflow.e2e.test.ts");
 const claude = resolve(root, "packages/providers/claude/src/index.ts");
 const provider = (file: string) => resolve(root, "packages/providers", file);
 const media = resolve(root, "packages/media/elevenlabs/src/provider.ts");
@@ -49,7 +50,8 @@ tester.run("import-boundaries", rule, {
     { filename: sdk, code: "import { AgentUsage } from '@factorify/provider-core'; import { mediaCapability } from '@factorify/media-core';" },
     { filename: resolve(root, "packages/optimizer/src/index.ts"), code: "import { workflow } from '@factorify/sdk';" },
     { filename: resolve(root, "packages/config/src/index.test.ts"), code: "import { run } from '@factorify/testing/testing';" },
-    { filename: vertical, code: "import { step, workflow } from '@factorify/sdk';" },
+    { filename: vertical, code: "import { step, workflow } from '@factorify/sdk'; import { Activity, Workflow } from 'effect/workflow'; import { make } from 'effect/workflow/Activity';" },
+    { filename: workerTest, code: "import { Workflow } from 'effect/workflow';" },
   ],
   invalid: [
     ...reported("domain", app, [
@@ -116,7 +118,7 @@ tester.run("import-boundaries", rule, {
       "import { rowBuilder } from '@factorify/testing';",
       "import { createWorkersFactory } from '@domains/hosts/testing';",
     ]),
-    ...[domain, domainTest, useCase, app, worker, vertical].flatMap((filename) =>
+    ...[domain, domainTest, useCase, app, worker].flatMap((filename) =>
       reported("workflow", filename, [
         "import { Workflow } from 'effect/workflow';",
         "import { make } from 'effect/workflow/Activity';",

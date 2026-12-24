@@ -3,13 +3,13 @@ import { Effect, Schema } from "effect";
 import { Activity, DurableClock, DurableDeferred, Workflow } from "effect/workflow";
 import { describe, expect, it } from "vitest";
 import { runWorkflow } from "./engine";
-import { humanReview, judge, sleep, step, StepError, type StepFailed, waitForSignal, workflow, type WorkflowRun, type WorkflowServices } from "./index";
+import { humanReview, judge, sleep, step, StepError, type StepFailed, waitForSignal, workflow, type WorkflowServices } from "./index";
 import type { EntryOutcome } from "./protocol";
 import { memoryRun, testHost } from "./testing";
 
 const options = { version: 1, input: Schema.Null };
 type Code = Effect.Effect<object | string | void | null, object, WorkflowServices>;
-type Work = (name: string) => Effect.Effect<string, StepFailed, WorkflowRun>;
+type Work = (name: string) => Effect.Effect<string, StepFailed, WorkflowServices>;
 
 /** One attempt of a workflow, with the names of the steps that ran. */
 const attemptAt = (codeOf: (work: Work) => Code) =>
@@ -47,13 +47,13 @@ describe("a mistake that the workflow's code swallows", () => {
   it("starts no step after it and asks nobody for a review", () =>
     Effect.runPromise(
       Effect.gen(function* () {
-        for (const next of [Effect.asVoid(step("next", Effect.succeed("done"))), Effect.asVoid(humanReview("approve"))]) {
-          const { status, outcome, entries } = yield* attemptAt((work) => Effect.andThen(work("draft"), Effect.andThen(Effect.exit(work("draft")), next)));
+        for (const next of [step("next", Effect.succeed("done")), humanReview("approve")]) {
+          const { status, outcome, entries } = yield* attemptAt((work) => work("draft").pipe(Effect.andThen(Effect.exit(work("draft"))), Effect.andThen(Effect.suspend((): Code => next))));
           expect(mistakeIn(outcome)).toContain('named "draft"');
           expect({ status, entries }).toEqual({ status: "failed", entries: ["draft"] });
         }
         // At once, before anything else has begun.
-        const { entries } = yield* attemptAt((work) => Effect.andThen(Effect.exit(work("no name")), work("next")));
+        const { entries } = yield* attemptAt((work) => Effect.andThen(Effect.exit(work("no name?")), work("next")));
         expect(entries).toEqual([]);
       }),
     ));
@@ -76,7 +76,7 @@ describe("a mistake that the workflow's code swallows", () => {
 
   // @spec INV-WF-004
   it.each<[string, string, (work: Work) => Code]>([
-    ["a name that cannot be used", '"my draft" cannot be a name', (work) => work("my draft")],
+    ["a name that cannot be used", '"draft?" cannot be a name', (work) => work("draft?")],
     ["a step inside a step", '"inner" is inside a step', () => Activity.make({ name: "outer", execute: Effect.asVoid(Effect.exit(inner)) })],
   ])("can be another one: %s", (_, message, code) =>
     Effect.runPromise(

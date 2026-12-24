@@ -119,7 +119,7 @@ const rule = {
       provider:
         "A provider builds on @factorify/provider-core, or on provider-acp, and on nothing else of ours: not {{specifier}}. Only the registry knows every provider.",
       runner: "Only a worker runs agents: {{specifier}} starts programs. Import the providers' names from @factorify/provider-registry/catalog.",
-      workflow: "Only packages/sdk builds on {{specifier}}. Write workflows with @factorify/sdk.",
+      workflow: "Workflows are written in verticals and carried out by packages/sdk: nothing else needs {{specifier}}. Use what @factorify/sdk makes of it.",
       private: "{{specifier}} is not a public entry of its package.",
     },
   },
@@ -136,7 +136,8 @@ const rule = {
 
     /** @param {string} specifier */
     const problem = (specifier) => {
-      if (specifier === "effect/workflow" || specifier.startsWith("effect/workflow/")) return path.startsWith("packages/sdk/") ? undefined : "workflow";
+      // Vertical authors write plain Effect workflows. A test of the worker needs some to carry out.
+      if (specifier === "effect/workflow" || specifier.startsWith("effect/workflow/")) return /^(?:packages\/sdk|verticals)\//.test(path) || (worker && testFile) ? undefined : "workflow";
       if (TEST_HELPER.test(specifier)) return testFile ? undefined : "testing";
       if (provider !== undefined && OURS.test(specifier)) return isOpenToProvider(provider, path, specifier) ? undefined : "provider";
       const database = specifier === "drizzle-orm" || specifier.startsWith("drizzle-orm/");

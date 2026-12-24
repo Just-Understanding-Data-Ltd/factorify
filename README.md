@@ -19,28 +19,51 @@ Factorify is a self-hosted control plane, a worker and a web workbench, built on
 
 ## A workflow
 
+A workflow is one of Effect's own, written with [`effect/workflow`](https://effect.website). One that you already have [goes in as it is](docs/WORKFLOWS.md#workflows-that-you-already-have).
+
 ```typescript
-import { Agent, agent, ArtifactSchema, command, humanReview, publishFile, step, workflow } from "@factorify/sdk";
+import { Agent, ArtifactSchema, askAgent, command, defineFactory, ForReview, Needs, publishFile, Reviewed, StepError } from "@factorify/sdk";
 import { Effect, Schema } from "effect";
+import { Activity, DurableDeferred, Workflow } from "effect/workflow";
 
 const Writer = Agent("writer", { instanceId: "claude", reasoning: "high" });
+const Approval = DurableDeferred.make("approve", { success: Reviewed });
 
-export const film = workflow("film", { version: 1, input: Schema.Struct({ topic: Schema.String }) }, ({ topic }) =>
-  Effect.gen(function* () {
-    const script = yield* agent("script", { agent: Writer, prompt: `Write a one-minute script about ${topic}.` });
-    yield* humanReview("approve", { rewindTo: "script", show: script.value });
-    return yield* step(
-      "render",
-      { needs: ["gpu:heavy"], success: ArtifactSchema },
-      command(["./film.sh"], { stdin: script.value }).pipe(Effect.andThen(publishFile("film.mp4"))),
-    );
+const Film = Workflow.make("film", {
+  payload: { topic: Schema.String },
+  success: ArtifactSchema,
+  error: StepError,
+  idempotencyKey: ({ topic }) => topic,
+});
+
+const FilmLive = Film.toLayer(
+  Effect.fnUntraced(function* ({ topic }) {
+    const script = yield* Activity.make({
+      name: "script",
+      success: Schema.String,
+      error: StepError,
+      execute: Effect.map(askAgent({ agent: Writer, prompt: `Write a one-minute script about ${topic}.` }), ({ value }) => value),
+    }).annotate(Needs, [Writer]);
+
+    yield* DurableDeferred.await(Approval).pipe(Effect.provideService(ForReview, { rewindTo: "script", show: script }));
+
+    return yield* Activity.make({
+      name: "render",
+      success: ArtifactSchema,
+      error: StepError,
+      execute: command(["./film.sh"], { stdin: script }).pipe(Effect.andThen(publishFile("film.mp4"))),
+    }).annotate(Needs, ["gpu:heavy"]);
   }),
 );
+
+export const films = defineFactory({ workflow: Film, layer: FilmLive });
 ```
 
 If the worker crashes during `render`, the run carries on from `render`: the script is not written or paid for again. If the reviewer sends it back, the writer gets their note and the run repeats from `script`. Waiting for a person takes up no worker.
 
-[Writing workflows](docs/WORKFLOWS.md) covers the rest: typed results, parallel steps, judges, timers, signals, child runs, images, video and sound, versions, and testing without a server.
+Factorify adds only what Effect has no idea of: agents, GPUs, judges, reviews by people, and variants that compete. The most common activities have [short forms](docs/WORKFLOWS.md#short-forms), so the first one above can be `agent("script", { agent: Writer, prompt })`.
+
+[Writing workflows](docs/WORKFLOWS.md) covers the rest: typed results, parallel steps, judges, timers, signals, child runs, images, video and sound, versions, testing without a server, and [what differs from Effect's own engine](docs/WORKFLOWS.md#what-differs-from-effects-own-engine).
 
 ### Agents and their tools
 
@@ -119,7 +142,7 @@ A worker connects out to the control plane and asks for work, so it can run on a
 import { createWorker } from "@factorify/worker";
 import { Effect } from "effect";
 
-Effect.runFork(createWorker({ url: "http://127.0.0.1:4310", workflows: [film], queues: { agent: 2, "gpu:heavy": 1 } }).run());
+Effect.runFork(createWorker({ url: "http://127.0.0.1:4310", workflows: [films.workflow], queues: { agent: 2, "gpu:heavy": 1 } }).run());
 ```
 
 [Starting a worker](docs/WORKFLOWS.md#starting-a-worker) shows how to stop it cleanly, and [how to run it as a service](docs/WORKFLOWS.md#run-it-as-a-service).
@@ -145,7 +168,7 @@ On another machine, check out the same code and verticals, and set `FACTORIFY_CO
 
 | Area | State |
 | --- | --- |
-| Typed workflows: steps, parallel steps, [`sleep` and `waitForSignal`](docs/WORKFLOWS.md#waiting) for minutes or months, child runs, versions | Working, with [written rules](docs/tx/design/typed-workflow-invariants.md) |
+| Workflows of `effect/workflow`: activities, `Activity.retry`, [timers and signals](docs/WORKFLOWS.md#waiting) for minutes or months, child runs, compensation, versions | Working, with [written rules](docs/tx/design/typed-workflow-invariants.md) |
 | Queues, leases, retries, dead-lettering, cancel, schedules, signed webhooks, CSV import | Working |
 | Agents: Claude Code, Codex, pi and others, with the model, settings and tools chosen per step | Working, through each agent's own login |
 | Agents that T3 Code runs | New, and tried with T3 Code 0.1.16. It reports no tokens or cost, and takes no tools |

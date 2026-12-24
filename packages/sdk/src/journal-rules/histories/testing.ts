@@ -20,9 +20,9 @@ export type { OpenHistoryTrial } from "./carry-out/testing";
 
 const RULES = [{}, {}, { approvalMode: "auto_approve" }, { approvalMode: "auto_approve", autoApproveMinScore: 90 }, { approvalMode: "review_after" }] as const satisfies ReadonlyArray<ApprovalRule>;
 
-const printHistory = ({ seed, rule, program, troubles }: History): string =>
+const printHistory = ({ seed, rule, program, writtenWith, troubles }: History): string =>
   [
-    `seed ${seed}, approval ${JSON.stringify(rule)}`,
+    `seed ${seed}, approval ${JSON.stringify(rule)}, written with the primitives of ${writtenWith}`,
     print(program, "  "),
     ...troubles.map(({ what, at, pick, fatal }) => `  from moment ${at}: ${what} (${pick}${fatal ? ", even at the last try" : ""})`),
   ].join("\n");
@@ -70,7 +70,7 @@ const judge = (open: OpenHistoryTrial, { calm, ...history }: Prepared) =>
 
 const makeHistory = (seed: number): Effect.Effect<Prepared> => {
   const dice = makeDice(seed);
-  const history = prepare({ seed, rule: dice.pick(RULES), program: makeProgram(dice), troubles: [] });
+  const history = prepare({ seed, writtenWith: dice.pick(["the SDK", "Effect", "Effect, with Activity.retry"]), rule: dice.pick(RULES), program: makeProgram(dice), troubles: [] });
   return Effect.map(history, (made) => ({ ...made, troubles: makeTroubles(dice, made.calm.moments) }));
 };
 

@@ -3,25 +3,29 @@ import { Effect, Exit, identity, Predicate, Schema, type Scope } from "effect";
 import { Workflow as EffectWorkflow, type WorkflowEngine } from "effect/workflow";
 import { acceptedBy, type WorkflowSchemas } from "./accepted-value";
 import type { Agent } from "./agent";
+import type { EffectCode } from "./effect-definition";
 import { acceptedSettings, readSettings, type Settings } from "./arm-settings";
 import { describeFailure } from "./failure";
 import { type EntryOutcome, workflowKey, type WorkflowRef } from "./protocol";
-import { type Run, type RunInfo, type Shown, WorkflowRun } from "./runtime";
+import { type Run, type RunContext, type RunInfo, type Shown, WorkflowRun } from "./runtime";
 import { outcomeOf, type SavedAs, savedJson, savedWith } from "./values";
 
 // A string rather than a symbol, so a plugin that loaded its own copy of this package is still recognised.
 const TypeId = "~@factorify/sdk/Workflow";
 
-type EngineServices = WorkflowRun | WorkflowEngine.WorkflowEngine | WorkflowEngine.WorkflowInstance;
+export type EngineServices = WorkflowRun | RunContext | WorkflowEngine.WorkflowEngine | WorkflowEngine.WorkflowInstance;
+type Carry = (input: Schema.Json, run: RunInfo, shown?: Shown) => Effect.Effect<EntryOutcome, never, EngineServices>;
 
 /** What a workflow's code may require: the run, and what `effect/workflow` itself uses. */
 export type WorkflowServices = EngineServices | Scope.Scope;
 
 /** A workflow whose input and output are not known, as a registry holds it. */
 export interface AnyWorkflow extends WorkflowRef {
-  readonly [TypeId]: (input: Schema.Json, run: RunInfo, shown?: Shown) => Effect.Effect<EntryOutcome, never, EngineServices>;
+  readonly [TypeId]: Carry;
   readonly agents?: ReadonlyArray<Agent>;
   readonly schemas?: () => WorkflowSchemas;
+  /** What stands behind one that was made with Effect's own `Workflow.make`. */
+  readonly effect?: EffectCode;
 }
 
 /** A workflow: what a run of it takes, what it answers with, what an arm may set, and the agents an arm may change. */
@@ -34,6 +38,9 @@ export interface Workflow<Input, Output, ArmSettings extends object = object, Ag
 }
 
 export const isWorkflow = <A>(value: A): value is A & AnyWorkflow => Predicate.hasProperty(value, TypeId);
+
+/** What makes a workflow of something that can carry out a run. */
+export const carriedOutBy = (carry: Carry): Pick<AnyWorkflow, typeof TypeId> => ({ [TypeId]: carry });
 
 /** Call the workflow once, from the top. Only the engine does this. */
 export const callWorkflow = (workflow: AnyWorkflow, input: Schema.Json, run: RunInfo, shown?: Shown) => workflow[TypeId](input, run, shown);

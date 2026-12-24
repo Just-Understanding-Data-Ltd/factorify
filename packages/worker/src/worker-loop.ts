@@ -141,6 +141,7 @@ export const startWorker = (opts: WorkerLoopOptions) =>
       return readHostLoad.pipe(
         Effect.flatMap((load) => {
           queues.look(load);
+          const unready = opts.workflows.unready();
           return client.heartbeat({
             inFlight,
             cwnd: queues.limit(),
@@ -153,6 +154,7 @@ export const startWorker = (opts: WorkerLoopOptions) =>
               gpuBusy: load.gpuBusy,
               gpuMemoryFull: load.gpuMemoryFull,
               gpuMemoryTotalGb: load.gpuMemoryTotalGb,
+              ...(Object.keys(unready).length > 0 ? { unready } : {}),
             },
           });
         }),

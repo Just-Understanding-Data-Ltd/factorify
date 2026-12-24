@@ -6,7 +6,7 @@ import { type AnswerOf, controlPlaneContracts, pathSegment } from "@factorify/ap
 import { listed } from "@factorify/application/control-plane/schemas";
 import { runProcess } from "@factorify/provider-core/node";
 import { StepContext, StepError } from "@factorify/sdk";
-import { type WorkflowRegistry, workflowRegistry } from "@factorify/sdk/engine";
+import type { WorkflowRegistry } from "@factorify/sdk/engine";
 import type { SupervisionHost } from "@factorify/supervisor";
 import { Effect, type Schema } from "effect";
 import { type ControlPlaneClient, isTransient, patiently, type RunHeld, type WorkerClientError } from "../client";
@@ -187,12 +187,13 @@ export const supervisionHost = (factory: SupervisedFactory, client: Client, regi
         const unusable = (why: string) => failed("code_unusable", `The code from before stays in use, because this cannot be used: ${why}`);
         yield* Effect.mapError(factory.check, unusable);
         const { workflows, use } = yield* Effect.mapError(factory.load, unusable);
-        // Whatever can be wrong with it is found before it counts, and before any of it is used.
-        yield* Effect.mapError(workflowRegistry(workflows), ({ message }) => unusable(message));
         // One id for however often it has to be said.
         const changeId = randomUUID();
-        const { left, elsewhere } = yield* asLaunch((launch) => client.recordChange({ ...launch, changeId, changed, ...(commit === undefined ? {} : { commit }) }));
-        yield* Effect.mapError(registry.renew(workflows), ({ message }) => unusable(message));
+        const record = asLaunch((launch) => client.recordChange({ ...launch, changeId, changed, ...(commit === undefined ? {} : { commit }) }));
+        // Whatever can be wrong with it is found before it counts, and before any of it is used.
+        const { left, elsewhere } = yield* registry.renew(workflows, record).pipe(
+          Effect.catchTags({ DuplicateWorkflow: ({ message }) => Effect.fail(unusable(message)), LayerFailed: ({ message }) => Effect.fail(unusable(message)) }),
+        );
         use();
         yield* onDisk(unloaded.clear);
         return { left, elsewhere };

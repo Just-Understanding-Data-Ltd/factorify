@@ -93,7 +93,7 @@ describe("a tool", () => {
             }),
         });
         const test = yield* testWorkflow(
-          workflow("w", options, () => Effect.map(agent("ask", { prompt: "?", tools: [nested] }), ({ value }) => value)),
+          workflow("w", options, () => Effect.map(agent("ask", { needs: ["agent:pi"], prompt: "?", tools: [nested] }), ({ value }) => value)),
           {
             input: null,
             agent: (ask) => (ask.instanceId === "pi" ? "It is" : Effect.map(call(ask, "second_opinion", {}), ({ text }) => `${text}, and released ${released.join()}`)),
@@ -180,7 +180,7 @@ describe("the tools of an agent", () => {
         const refusalOf = (...tools: ReadonlyArray<Tool>) =>
           Effect.gen(function* () {
             const test = yield* testWorkflow(
-              workflow("w", options, () => step("mix", Effect.map(askAgent({ agent: Writer, prompt: "?", tools }), ({ value }) => value))),
+              workflow("w", options, () => step("mix", { needs: [Writer] }, Effect.map(askAgent({ agent: Writer, prompt: "?", tools }), ({ value }) => value))),
               { input: null, agent: () => "fine" },
             );
             expect(test.asked()).toEqual([]);

@@ -8,7 +8,7 @@ import type { AnyWorkflow } from "@factorify/sdk";
 import { runWorkflow, type WorkflowRegistry, workflowRegistry } from "@factorify/sdk/engine";
 import { workflowKey } from "@factorify/sdk/protocol";
 import { codeCapability, supervise, supervisorIdOf } from "@factorify/supervisor";
-import { Effect, Schema } from "effect";
+import { Effect, Schema, type Scope } from "effect";
 import { makeOffer } from "./agent-instances";
 import { makeControlPlaneClient, type WorkerClientError } from "./client";
 import { mediaCapabilities } from "./media";
@@ -71,7 +71,7 @@ export interface WorkerOptions {
 
 export interface StartedWorker {
   readonly workerId: string;
-  /** `name@version` of each workflow it was given. */
+  /** `name@version` of each workflow it was given and can carry out now. */
   readonly workflows: ReadonlyArray<string>;
   /** Each worker queue as text, such as `agent=4@provider`. */
   readonly queues: ReadonlyArray<string>;
@@ -101,7 +101,7 @@ const startError =
         ? new WorkerStartError({ reason: "token_refused", message: `The control plane at ${url} refused the worker token` })
         : new WorkerStartError({ reason: "refused", message: `The control plane at ${url} did not register this worker: ${message}` });
 
-const registryOf = (workflows: ReadonlyArray<AnyWorkflow>): Effect.Effect<WorkflowRegistry, WorkerStartError> =>
+const registryOf = (workflows: ReadonlyArray<AnyWorkflow>): Effect.Effect<WorkflowRegistry, WorkerStartError, Scope.Scope> =>
   Effect.mapError(workflowRegistry(workflows), ({ message }) => new WorkerStartError({ reason: "duplicate_workflow", message }));
 
 /** One worker, which carries out what is in this registry. */
@@ -125,7 +125,7 @@ const work = (options: WorkerOptions, registry: WorkflowRegistry, engine: typeof
         capabilities: offered,
         maxConcurrency: queues.reduce((sum, { slots }) => sum + slots, 0),
         version,
-        workflows: registry.keys,
+        workflows: registry.keys(),
         refresh,
       });
     const offer = makeOffer({
@@ -133,6 +133,7 @@ const work = (options: WorkerOptions, registry: WorkflowRegistry, engine: typeof
       host: thisHost(),
       queues,
       others: [...new Set([...capabilities, ...mediaCapabilities(media)])],
+      workflows: registry.keys,
       registerAgain: (offered) => register(offered, true),
     });
     yield* offer.look;
@@ -162,7 +163,7 @@ const work = (options: WorkerOptions, registry: WorkflowRegistry, engine: typeof
         );
         yield* offer.keepUp;
         yield* Effect.forkScoped(Effect.forever(Effect.delay(offer.keepUp, heartbeatIntervalMs)));
-        const own = [...new Set(workflows.map(workflowKey))];
+        const own = [...new Set(workflows.map(workflowKey))].filter((key) => registry.keys().includes(key));
         if (options.onStarted) options.onStarted({ workerId, workflows: own, queues: queues.map(workerQueueText), capabilities: [...offer.capabilities] });
         else yield* Effect.log(`Worker ${workerId} takes ${own.join(", ")} from ${url}`);
         return yield* new WorkerStartError({ reason: "outdated", message: yield* over });
@@ -211,11 +212,12 @@ const workOfSupervisors = (options: WorkerOptions, supervised: ReadonlyArray<Sup
 export const makeWorker = (options: WorkerOptions, engine: typeof runWorkflow): Worker => {
   const running = Effect.gen(function* () {
     const { supervised = [] } = options;
+    // Its layers stay open until everything that this worker holds has ended.
     const registry = yield* registryOf([...options.workflows, ...BUILT_IN_WORKFLOWS]);
     const main = work(options, registry, engine);
     // Either one that cannot start ends both.
     return yield* supervised.length === 0 ? main : Effect.raceFirst(main, workOfSupervisors(options, supervised, registry, engine));
-  });
+  }).pipe(Effect.scoped);
   // A script runs it in a fiber, which would end without a word.
   return { run: () => (options.onStarted ? running : Effect.tapError(running, ({ message }) => Effect.logError(message))) };
 };

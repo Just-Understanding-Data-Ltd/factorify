@@ -23,6 +23,21 @@ export const workflowsOf = ({ workflows_json }: Worker): ReadonlyArray<string> =
 
 export const lastHeardFrom = (worker: Worker, now: number): string => `was last heard from ${ago(worker.last_heartbeat_at, now)}`;
 
+/** That these workers have a workflow and cannot carry it out, with what each says of that. Nothing when none of them says so. */
+export const layerFailed = (workers: ReadonlyArray<Worker>, workflow?: string): Finding | undefined => {
+  const said = workers.flatMap((worker) =>
+    Object.entries(worker.load?.unready ?? {}).flatMap(([key, why]) =>
+      worker.status !== "online" || (workflow !== undefined && key !== workflow) ? [] : [`${nameOf(worker)} has ${key}, but cannot carry it out now. ${sentence(oneLine(why))}`],
+    ),
+  );
+  if (said.length === 0) return undefined;
+  return {
+    code: "layer_failed",
+    text: said.slice(0, NAMED).join(" "),
+    todo: "Mend that on its machine: the worker tries again by itself, at least every 5 minutes. What only some machines have belongs in an Activity that needs it, and not in the layer.",
+  };
+};
+
 export const isDraining = (worker: Worker): Pick<Finding, "text" | "todo"> => ({
   text: `${nameOf(worker)} is draining: it takes nothing new until it is started again.`,
   todo: `Start it again on its machine: ${START_WORKER}`,

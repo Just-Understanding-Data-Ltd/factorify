@@ -203,6 +203,19 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "unready": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "string"
+                              }
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       },
                       "required": [
@@ -483,6 +496,19 @@
                     "anyOf": [
                       {
                         "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "unready": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "string"
+                        }
                       },
                       {
                         "type": "null"
@@ -1313,6 +1339,24 @@
                                   "type": "null"
                                 }
                               ]
+                            },
+                            "retryable": {
+                              "anyOf": [
+                                {
+                                  "type": "boolean"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "failure": {
+                              "anyOf": [
+                                {},
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             }
                           },
                           "required": [
@@ -1636,6 +1680,24 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "retryable": {
+                            "anyOf": [
+                              {
+                                "type": "boolean"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "failure": {
+                            "anyOf": [
+                              {},
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -1740,6 +1802,24 @@
                           {
                             "type": "string"
                           },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "retryable": {
+                        "anyOf": [
+                          {
+                            "type": "boolean"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "failure": {
+                        "anyOf": [
+                          {},
                           {
                             "type": "null"
                           }
@@ -2088,6 +2168,24 @@
                               {
                                 "type": "string"
                               },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "retryable": {
+                            "anyOf": [
+                              {
+                                "type": "boolean"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "failure": {
+                            "anyOf": [
+                              {},
                               {
                                 "type": "null"
                               }
@@ -2568,6 +2666,24 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "retryable": {
+                            "anyOf": [
+                              {
+                                "type": "boolean"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "failure": {
+                            "anyOf": [
+                              {},
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -2728,6 +2844,24 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "retryable": {
+                        "anyOf": [
+                          {
+                            "type": "boolean"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "failure": {
+                        "anyOf": [
+                          {},
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     },
                     "required": [
@@ -2818,6 +2952,24 @@
                           {
                             "type": "string"
                           },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "retryable": {
+                        "anyOf": [
+                          {
+                            "type": "boolean"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "failure": {
+                        "anyOf": [
+                          {},
                           {
                             "type": "null"
                           }
@@ -6738,6 +6890,24 @@
                                   "type": "null"
                                 }
                               ]
+                            },
+                            "retryable": {
+                              "anyOf": [
+                                {
+                                  "type": "boolean"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "failure": {
+                              "anyOf": [
+                                {},
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             }
                           },
                           "required": [
@@ -7045,6 +7215,24 @@
                             {
                               "type": "string"
                             },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "retryable": {
+                          "anyOf": [
+                            {
+                              "type": "boolean"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "failure": {
+                          "anyOf": [
+                            {},
                             {
                               "type": "null"
                             }
@@ -18545,6 +18733,24 @@
                             {
                               "type": "string"
                             },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "retryable": {
+                          "anyOf": [
+                            {
+                              "type": "boolean"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "failure": {
+                          "anyOf": [
+                            {},
                             {
                               "type": "null"
                             }

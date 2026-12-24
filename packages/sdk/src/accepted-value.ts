@@ -77,7 +77,7 @@ const wordsOf = (ast: SchemaAST.AST): string | undefined => {
  * What a schema accepts, or undefined when that cannot be said as JSON Schema. What is written of a number, a date or a
  * value with a default is there too: Effect says it of what the code gets, but not of the JSON that stands for that.
  */
-export const acceptedBy = <A, I>(schema: Schema.Codec<A, I>): AcceptedValue | undefined => {
+export const acceptedBy = (schema: Schema.Constraint): AcceptedValue | undefined => {
   const accepted = Option.getOrUndefined(Option.flatMap(Option.liftThrowable(() => Schema.toJsonSchemaDocument(schema))(), decodeAccepted));
   const { ast } = schema;
   // Where a whole object is made into another one, its fields may have other names there.

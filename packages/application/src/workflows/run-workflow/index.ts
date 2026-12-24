@@ -19,6 +19,7 @@ import {
   type ExternalRef,
   EXTERNAL_REF_CONFLICT,
   type FactoryEventEnvelope,
+  factoryCalled,
   findEntry,
   findWorkflowRun,
   finishDueTimers,
@@ -76,7 +77,9 @@ import {
   type FinishRunReply,
   type FinishStepInput,
   type FinishStepReply,
+  firstTryOf,
   HUMAN_APPROVAL_SIGNAL,
+  isRefusedForToday,
   type LeaveRunInput,
   type LeaveRunReply,
   MAX_ENTRY_VALUE_CHARS,
@@ -108,7 +111,6 @@ import type { QueueAndonService } from "../queues-andon";
 import { ControlPlaneError, type WorkerCompleteInput } from "../../platform/schemas";
 import { adaptQueueLimit } from "../queue-limit";
 import { refuse } from "../../platform/use-case";
-import { isRefusedForToday } from "../worker-runtime";
 
 const tooLarge = (outcome: EntryOutcome, what: string): ControlPlaneError | undefined => {
   const size = JSON.stringify(outcome.ok ? outcome.value : outcome.error).length;
@@ -186,9 +188,12 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
 
   /** What was asked for when the run was last sent back, or sent back to `step`, until that step has finished again. */
   const feedbackFor = (runId: string, step?: string): Feedback | undefined => {
-    const sentBack = lastSentBack(orm, runId, step);
+    const first = step === undefined ? undefined : firstTryOf(step);
+    // A later try is told what the first was, which has failed by then.
+    const isLaterTry = first !== undefined && first !== step && findEntry(orm, runId, first)?.status === "failed";
+    const sentBack = lastSentBack(orm, runId, isLaterTry ? first : step);
     if (!sentBack) return undefined;
-    const again = findEntry(orm, runId, sentBack.step);
+    const again = isLaterTry ? undefined : findEntry(orm, runId, sentBack.step);
     if (again && again.finished_seq !== null) return undefined;
     const previous = forgottenValue(orm, runId, sentBack.step);
     return { ...sentBack, ...(previous === undefined ? {} : { previous }) };
@@ -405,12 +410,13 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
   const startWait = (
     run: LeasedRun,
     workerId: string,
-    wait: Wait,
+    asked: Wait,
     at: string,
   ): { readonly child?: SpawnedChildRun; readonly events?: ReadonlyArray<FactoryEventEnvelope> } | ControlPlaneError => {
     const { runId, attempt } = run;
     const full = journalFull(runId);
     if (full) return full;
+    const wait = asked.kind === "child" ? { ...asked, factoryId: factoryCalled(orm, asked.factoryId) } : asked;
     const entry = { runId, name: wait.name, kind: wait.kind, attempt, workerId, at, wait };
     switch (wait.kind) {
       case "review": {
@@ -503,7 +509,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
     Effect.gen(function* () {
       const { runId, attempt, because } = input;
       const decision = yield* leased(workerId, input, (run, at): LeaveDecision | ControlPlaneError => {
-        const stageId = because.reason === "waiting" ? (because.names[0] ?? run.current_stage) : because.step;
+        const stageId = because.reason === "waiting" ? stepOfEntry(because.names[0] ?? run.current_stage) : because.step;
         // An attempt that ends the run, or that failed, ends as any completed attempt does.
         if (pendingCancelRequest(orm, runId) !== undefined) {
           return { complete: { runId, attempt, stageId, ok: false, durationMs: 0, errorSignature: "cancelled" } };
@@ -658,7 +664,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
         ...(failure ? { errorSignature: failure.signature, errorMessage: failure.message } : {}),
         artifact,
         signalsGivenUp: input.signalsGivenUp,
-        ...(outcome.ok ? { value: outcome.value } : { errorStep: outcome.error.step }),
+        ...(outcome.ok ? { value: outcome.value } : { errorStep: outcome.error.step, errorFailure: outcome.error.failure }),
       });
       return { status };
     });

@@ -239,6 +239,18 @@ describe("a queued run", () => {
     expect(yield* said("r1")).toEqual([{ code: "no_worker", text: "No worker is online.", todo }]);
   }));
 
+  test("says why the workers that have its workflow cannot carry it out", () => Effect.gen(function* () {
+    yield* t.push("r1");
+    yield* t.register("w1", { workflows: ["news@1"] });
+    yield* t.register("w2", { workflows: ["news@1"] });
+    yield* heartbeat("w1", { unready: { "article@1": "The layer of article@1 could not be built: No such file: model.bin", "film@1": "Its layer is still being built" } });
+    expect((yield* said("r1")).map(({ code, text }) => [code, text])).toEqual([
+      ["layer_failed", "w1 (host) has article@1, but cannot carry it out now. The layer of article@1 could not be built: No such file: model.bin."],
+    ]);
+    yield* heartbeat("w1", {});
+    expect((yield* said("r1")).map(({ code }) => code)).toEqual(["no_workflow"]);
+  }));
+
   test("says which workflows the online workers have when none has its own", () => Effect.gen(function* () {
     yield* t.push("r1");
     yield* t.register("w1", { workflows: ["article@2", "news@1"] });
@@ -498,6 +510,8 @@ describe("a run that waits", () => {
       ["waits_for_signal", 'It has waited a moment for the signal "go".'],
       ["no_workflow", "No online worker has article@1, which it needs to go on after that."],
     ]);
+    yield* heartbeat("w1", { unready: { "article@1": "Its layer is still being built" } });
+    expect((yield* findings("r1")).map(({ code }) => code)).toEqual(["waits_for_signal", "layer_failed"]);
   }));
 
   test("for a child run says how that one is, and where to look", () => Effect.gen(function* () {

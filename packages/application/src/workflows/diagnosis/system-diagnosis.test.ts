@@ -141,6 +141,18 @@ test("says which workers are behind, draining, away or missing", () => Effect.ge
   expect(yield* checks(["worker", "no_worker"])).toEqual([{ text: "No worker is registered, so no run is carried out.", todo: "Start one: pnpm factorify worker start" }]);
 }));
 
+test("says which workflows a worker has and cannot carry out, unless it is away", () => Effect.gen(function* () {
+  const unready = { "film@1": "The layer of film@1 could not be built: Refused" };
+  for (const workerId of ["w1", "w2"]) {
+    yield* register(workerId);
+    yield* execute(t.deps, "workers.heartbeat", { workerId, inFlight: 0, load: { queues: [], cpuBusy: 0, unready } });
+  }
+  yield* execute(t.deps, "workers.drain", { workerId: "w2", caller: "operator" });
+  expect(yield* checks(["layer_failed"])).toEqual([
+    { text: "w1 (studio) has film@1, but cannot carry it out now. The layer of film@1 could not be built: Refused.", todo: "Mend that on its machine: the worker tries again by itself, at least every 5 minutes. What only some machines have belongs in an Activity that needs it, and not in the layer." },
+  ]);
+}));
+
 test("groups the queued runs that no online worker can take, by what is missing", () => Effect.gen(function* () {
   const film = yield* t.begin("film");
   yield* film.elsewhere("render", ["gpu", "editor"]);

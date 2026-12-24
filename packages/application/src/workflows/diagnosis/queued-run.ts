@@ -13,7 +13,7 @@ import { queueRules } from "../queue-limit";
 import type { Finding } from "../../platform/schemas-diagnosis";
 import type { ControlPlaneDeps } from "../../platform/use-case";
 import { counted, duration, errorText, listed, loweredBy, sentence, START_WORKER, whySlowed } from "../../platform/words";
-import { BRING_WORKFLOW, factoryStopped, isDraining, lastHeardFrom, nameOf, NAMED, reachedDailyCap, resumeQueue, spentQueue, WHY_THEY_FAIL, workflowsOf } from "./parts";
+import { BRING_WORKFLOW, factoryStopped, isDraining, lastHeardFrom, layerFailed, nameOf, NAMED, reachedDailyCap, resumeQueue, spentQueue, WHY_THEY_FAIL, workflowsOf } from "./parts";
 
 const retry = (deps: Pick<ControlPlaneDeps, "db">, run: FactoryRunRow, retryAt: string, config: FactorifyConfig, now: number) =>
   attempt("read the attempts of a run", (): Finding => {
@@ -116,6 +116,8 @@ const workers = (run: FactoryRunRow, why: ClaimExplanation, workflow: string, re
         },
       ];
     }
+    const unready = layerFailed(each.map(({ worker }) => worker), workflow);
+    if (unready) return [unready];
     const offers = each.map(({ name, worker }) => {
       const has = workflowsOf(worker);
       return `${name} has ${has.length === 0 ? "none" : listed(has, NAMED)}`;

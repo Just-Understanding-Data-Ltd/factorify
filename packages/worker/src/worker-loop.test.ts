@@ -5,14 +5,14 @@ import { workerQueue } from "@factorify/application/control-plane/worker";
 import { memoryNotes } from "@factorify/media-core/testing";
 import { fakeClaude as putClaude } from "@factorify/provider-testing";
 import type { StepError } from "@factorify/sdk";
-import { runWorkflow, workflowRegistry } from "@factorify/sdk/engine";
+import { runWorkflow } from "@factorify/sdk/engine";
 import { interceptFetch, isAlive, tempDir } from "@factorify/testing/testing";
 import { Effect, Logger } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { makeControlPlaneClient } from "./client";
 import { machineFolder } from "./machine-share";
 import { makeOwedSpendStore } from "./owed-spend";
-import { type Answers, claimedRun, type FakeAnswer, fakeControlPlaneWith, fakeProgram, linesOf, tea } from "./testing";
+import { type Answers, claimedRun, type FakeAnswer, fakeControlPlaneWith, fakeProgram, linesOf, registryWith, tea } from "./testing";
 import { startWorker, type WorkerLoopOptions } from "./worker-loop";
 
 const stopping: Array<() => Promise<void>> = [];
@@ -60,7 +60,7 @@ const shift = async ({ jobs, engine, answers, options }: Shift) => {
       hostSlug: "studio",
       queues: [workerQueue("agent", 1)],
       capabilities: ["agent:claude"],
-      workflows: await Effect.runPromise(workflowRegistry([tea])),
+      workflows: await registryWith(tea),
       runWorkflow: engine,
       pollIntervalMs: 50,
       heartbeatIntervalMs: 60_000,

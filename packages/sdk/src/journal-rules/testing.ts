@@ -6,27 +6,17 @@ import { Deferred, Effect, Schema } from "effect";
 import { runWorkflow } from "../engine";
 import { type JournalError, type RunJournal, StepError } from "../journal";
 import type { MemoryRunStatus } from "../memory-run";
-import { acceptedBy, type EntryOutcome, MAX_ENTRY_VALUE_CHARS, MAX_JOURNAL_BYTES, MAX_LIVE_ENTRIES, MAX_TIMER_MS, noteName, type OpenRun, VALUE_UNREADABLE } from "../protocol";
+import { acceptedBy, type EntryOutcome, MAX_ENTRY_VALUE_CHARS, MAX_JOURNAL_BYTES, MAX_LIVE_ENTRIES, MAX_TIMER_MS, noteName, VALUE_UNREADABLE } from "../protocol";
 import { judge, step } from "../step";
 import { testHost } from "../testing";
 import { humanReview } from "../wait";
 import { type AnyWorkflow, workflow } from "../workflow";
-import { type ApprovalRule, done, finish, type JournalTrial, ok, start, TRIAL } from "./trial/testing";
+import { tryRules } from "./tries/testing";
+import { type ApprovalRule, done, failed, finish, type JournalRule, namesIn, ok, putDown, review, start, TRIAL, waitFor } from "./trial/testing";
 
-export { type ApprovalRule, type JournalTrial, openMemoryTrial, TRIAL } from "./trial/testing";
+export { type ApprovalRule, type JournalRule, type JournalTrial, openMemoryTrial, TRIAL } from "./trial/testing";
 
-export interface JournalRule {
-  readonly rule: string;
-  /** `same` compares by value and ends the test when the two differ. */
-  readonly check: (
-    open: (rule?: ApprovalRule) => Effect.Effect<JournalTrial>,
-    same: <A>(actual: A, expected: A, about?: string) => void,
-  ) => Effect.Effect<void, JournalError>;
-}
-
-const failed = (signature: string): EntryOutcome => ({ ok: false, error: { signature, message: `It is ${signature}` } });
 const busy = { signature: "busy", message: "It is busy" };
-const review = (name: string) => ({ kind: "review", name }) as const;
 const signal = (name: string) => ({ kind: "signal", name }) as const;
 const timer = (name: string, durationMs: number) => ({ kind: "timer", name, durationMs }) as const;
 
@@ -35,9 +25,6 @@ const judged = (journal: RunJournal, name: string, score: number, blockers = 0) 
     journal.startStep({ name, kind: "eval" }),
     journal.finishStep({ name, kind: "eval", outcome: ok({ score }), durationMs: 1, score, blockers }),
   );
-const waitFor = (journal: RunJournal, ...names: ReadonlyArray<string>) => journal.leave({ reason: "waiting", names });
-/** Ask for a review and put the run down for it. */
-const putDown = (journal: RunJournal, name: string) => Effect.andThen(journal.askWait(review(name)), waitFor(journal, name));
 /** Fail a step for now, and leave the run when it is to be tried again. Answers with what the journal said. */
 const failForNow = (journal: RunJournal, name: string, error = busy, costMillicents?: number) =>
   Effect.gen(function* () {
@@ -52,7 +39,6 @@ const refusal = <A>(call: Effect.Effect<A, JournalError>): Effect.Effect<string>
 const isAutomatic = Schema.is(
   Schema.Struct({ outcome: Schema.Struct({ value: Schema.Struct({ by: Schema.Literal("system:auto_approve"), note: Schema.String, automatic: Schema.Literal(true) }) }) }),
 );
-const namesIn = ({ finished }: OpenRun): ReadonlyArray<string> => finished.map(({ name }) => name);
 
 /** Makes the nth call of a journal its worker's last, either just before it reaches the journal or just after. */
 const dyingAt = (at: number, reached: boolean, death: Deferred.Deferred<void>) => {
@@ -100,6 +86,7 @@ const intricate = () => {
 };
 
 export const journalRules: ReadonlyArray<JournalRule> = [
+  ...tryRules,
   {
     rule: "a finished step answers with its first outcome, and its cost counts once",
     check: Effect.fnUntraced(function* (open, same) {
@@ -651,6 +638,31 @@ export const journalRules: ReadonlyArray<JournalRule> = [
       yield* putDown(fourth, "ok");
       yield* trial.sendBack("ok", "film", "Slower");
       same(namesIn(yield* (yield* trial.claim).open), [note], "after a send-back");
+    }),
+  },
+  {
+    rule: "what a step waited for itself is there for its later attempts, and it waits anew when the run is sent back to it",
+    check: Effect.fnUntraced(function* (open, same) {
+      const trial = yield* open();
+      const [nap, note] = [noteName("poll", "nap"), noteName("poll", "job")];
+      const first = yield* trial.claim;
+      yield* start(first, "poll");
+      yield* done(first, note);
+      yield* first.askWait(timer(nap, 60_000));
+      yield* waitFor(first, nap);
+      yield* trial.passTime(60_000);
+      const second = yield* trial.claim;
+      same(namesIn(yield* second.open), [note, nap], "once the timer has rung");
+      same(yield* failForNow(second, "poll"), "retry");
+      const third = yield* trial.claim;
+      same(namesIn(yield* third.open), [note, nap], "after a retry");
+      yield* done(third, "poll");
+      yield* putDown(third, "ok");
+      yield* trial.sendBack("ok", "poll", "Look again");
+      const fourth = yield* trial.claim;
+      same(namesIn(yield* fourth.open), [note], "after a send-back");
+      yield* start(fourth, "poll");
+      same(yield* fourth.askWait(timer(nap, 60_000)), { state: "waiting" });
     }),
   },
   {

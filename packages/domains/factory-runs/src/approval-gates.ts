@@ -9,7 +9,7 @@ import { type ControlPlaneError, type ControlPlaneSqlite, newId, refuse } from "
 import { runAiPassed, runStatus } from "./control-plane-runs";
 import { humanApprovalSignalName } from "./human-approval";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
-import { entryBefore, entryWait, findEntry, finishEntry, liveEntries, type PlacedEntry, type RunEntryRow } from "./run-entries";
+import { entryBefore, entryWait, findEntry, finishEntry, liveEntries, placeToGoBack, type PlacedEntry, type RunEntryRow } from "./run-entries";
 import type { ApprovalDecision } from "./run-requests";
 import { forgetPlanned, planRunReset, type RunResetPlan } from "./run-reset";
 import { countRejection } from "./run-reward";
@@ -116,13 +116,15 @@ export const rewindTargetOf = (live: ReadonlyArray<PlacedEntry>, gateId: string)
   const review = live.find(({ activity_name, kind }) => activity_name === gateId && kind === "review");
   if (!review) return undefined;
   const wait = entryWait(review);
-  return (wait?.kind === "review" ? wait.rewindTo : undefined) ?? entryBefore(live, review);
+  const target = (wait?.kind === "review" ? wait.rewindTo : undefined) ?? entryBefore(live, review);
+  return target && placeToGoBack(live, target);
 };
 
 /** A reviewer's decision with the step that a rewind goes back to. */
 export const withRewindTarget = (db: ControlPlaneSqlite, gate: Pick<ApprovalGate, "run_id" | "gate_id">, input: ApprovalDecision): ApprovalDecision => {
-  if (input.decision !== "rewind" || input.rewindToStage !== undefined) return input;
-  const target = rewindTargetOf(liveEntries(db, gate.run_id), gate.gate_id);
+  if (input.decision !== "rewind") return input;
+  const live = liveEntries(db, gate.run_id);
+  const target = input.rewindToStage === undefined ? rewindTargetOf(live, gate.gate_id) : placeToGoBack(live, input.rewindToStage);
   return target === undefined ? input : { ...input, rewindToStage: target };
 };
 

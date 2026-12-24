@@ -47,14 +47,18 @@ export interface SupervisionHost {
   readonly tell: (notice: { readonly title: string; readonly detail: string; readonly needsThem: boolean }) => Done<void>;
 }
 
+const keeperOf = ({ supervisor }: LaunchInput) => {
+  const { name, tools: _names, ...settings } = supervisor.agent;
+  return Agent(name, settings);
+};
+
 /** One look: the agent is told what is new, does what it finds needful, and says what it found. */
 const look = (host: SupervisionHost, launch: LaunchInput, isFirst: boolean) =>
   Effect.gen(function* () {
-    const { name, tools: _names, ...settings } = launch.supervisor.agent;
     const news = yield* host.news;
     const ask = (prompt: string) =>
       askAgent({
-        agent: Agent(name, settings),
+        agent: keeperOf(launch),
         prompt,
         returns: LookAnswer,
         tools: toolsFor(host, launch.supervisor),
@@ -80,16 +84,16 @@ const look = (host: SupervisionHost, launch: LaunchInput, isFirst: boolean) =>
 export const supervise = (hostOf: (factoryId: string) => SupervisionHost | undefined) =>
   workflow(SUPERVISOR_FACTORY_ID, { version: 1, input: LaunchInput, output: Launched }, (launch) =>
     Effect.gen(function* () {
-      const needs = [codeCapability(launch.factoryId)];
+      const code = codeCapability(launch.factoryId);
       // No longer than it would be before it is started again.
       const longestWait = everyMs(launch.supervisor.every) / 60_000;
       for (let looks = 1; ; looks += 1) {
         const { found, againInMinutes } = yield* step(
           `${LOOK}${looks}`,
-          { needs, timeout: LONGEST_LOOK, success: Look },
+          { needs: [code, keeperOf(launch)], timeout: LONGEST_LOOK, success: Look },
           Effect.suspend(() => {
             const host = hostOf(launch.factoryId);
-            return host ? look(host, launch, looks === 1) : new StepError({ signature: "code_missing", message: `This worker does not have the code of "${launch.factoryId}"`, needs });
+            return host ? look(host, launch, looks === 1) : new StepError({ signature: "code_missing", message: `This worker does not have the code of "${launch.factoryId}"`, needs: [code] });
           }),
         );
         if (againInMinutes === undefined || looks === MOST_LOOKS) return { looks, found };

@@ -13,7 +13,7 @@ import { queueRules } from "../queue-limit";
 import type { Finding, SystemDiagnosis } from "../../platform/schemas-diagnosis";
 import type { ControlPlaneDeps } from "../../platform/use-case";
 import { ago, BUILD_PAGE, counted, listed, loweredBy, oneLine, sentence, START_WORKER, whySlowed } from "../../platform/words";
-import { BRING_WORKFLOW, factoryStopped, isDraining, lastHeardFrom, nameOf, NAMED, reachedDailyCap, resumeQueue, spentQueue, WHY_THEY_FAIL, workflowsOf } from "./parts";
+import { BRING_WORKFLOW, factoryStopped, isDraining, lastHeardFrom, layerFailed, nameOf, NAMED, reachedDailyCap, resumeQueue, spentQueue, WHY_THEY_FAIL, workflowsOf } from "./parts";
 
 type Deps = Pick<
   ControlPlaneDeps,
@@ -233,6 +233,7 @@ export const diagnoseSystem = Effect.fnUntraced(function* (deps: Deps) {
       ...settings(yield* configWarnings(deps), deps.configStore.isOutdated()),
       ...verticals(deps.build.verticalProblems),
       ...workers.map((worker) => oneWorker(worker, version, now)),
+      ...[layerFailed(workers)].flatMap((finding) => finding ?? []),
       ...(workers.length > 0 ? [] : [{ code: "no_worker", text: "No worker is registered, so no run is carried out.", todo: `Start one: ${START_WORKER}` }]),
       ...(online.length > 0 ? withoutWorker(yield* deps.dispatch.unservedRuns(online)) : workers.length > 0 && queued > 0 ? [waiting] : []),
       ...withoutWorkflow(needed.filter(([workflow]) => having(workflow).length === 0)),

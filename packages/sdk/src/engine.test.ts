@@ -1,6 +1,6 @@
 import { Deferred, Effect, Exit, Fiber, Logger, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { type AttemptEnd, runWorkflow, workflowRegistry } from "./engine";
+import { type AttemptEnd, runWorkflow } from "./engine";
 import { type AnyWorkflow, ArtifactSchema, humanReview, JournalError, publishFile, type RunJournal, sleep, step, StepContext, StepError, type StepHost, waitForSignal, workflow } from "./index";
 import { MAX_ENTRY_VALUE_CHARS } from "./protocol";
 import { memoryRun, type MemoryRun, testHost } from "./testing";
@@ -173,7 +173,7 @@ describe("branches that cannot go on", () => {
         expect(left.map((line) => parseJson(line))).toEqual([
           { reason: "waiting", names: ["approve", "nap"] },
           { reason: "elsewhere", step: "render", needs: ["gpu"], waits: ["approve", "nap"] },
-          { reason: "retry", step: "flaky", error: { signature: "broke", message: "flaky broke" } },
+          { reason: "retry", step: "flaky", error: { signature: "broke", message: "flaky broke", retryable: true } },
         ]);
       }),
     ));
@@ -567,7 +567,7 @@ describe("failures", () => {
           signature: "workflow_mistake",
           message: 'Two things in this run are named "draft". Number the ones in a loop, like "draft-1"',
         });
-        expect((yield* failureOf(workflow("w", options, () => step("my draft", Effect.succeed("text")))))?.message).toContain('"my draft" cannot be a name');
+        expect((yield* failureOf(workflow("w", options, () => step("draft?", Effect.succeed("text")))))?.message).toContain('"draft?" cannot be a name');
         expect(yield* failureOf(workflow("w", options, () => Effect.succeed(Number.NaN)))).toMatchObject({ signature: "value_not_json" });
         expect(yield* failureOf(workflow("w", options, () => step("s", Effect.succeed("x".repeat(MAX_ENTRY_VALUE_CHARS)))))).toMatchObject({ signature: "value_too_large" });
         expect(yield* failureOf(workflow("w", options, () => Effect.succeed("x".repeat(MAX_ENTRY_VALUE_CHARS))))).toMatchObject({ signature: "value_too_large" });
@@ -862,26 +862,6 @@ describe("the ends of a run", () => {
         const memory = makeRun(old);
         expect(yield* Effect.flip(attemptOf(next, memory))).toMatchObject({ reason: "refused", message: "The run is for w@1, not w@2" });
         expect(memory.status()).toBe("running");
-      }),
-    ));
-
-  // @spec INV-WF-025
-  it("finds workflows by name and version, and refuses two that are the same", () =>
-    run(
-      Effect.gen(function* () {
-        const one = workflow("w", { ...options, version: 1 }, () => Effect.succeed(1));
-        const two = workflow("w", { ...options, version: 2 }, () => Effect.succeed(2));
-        const registry = yield* workflowRegistry([one, two, one]);
-        expect(registry.keys).toEqual(["w@1", "w@2"]);
-        expect(registry.find({ name: "w", version: 2 })).toBe(two);
-        expect(registry.find({ name: "w", version: 3 })).toBeUndefined();
-        const copy = workflow("w", { ...options, version: 2 }, () => Effect.succeed(3));
-        expect(yield* Effect.flip(workflowRegistry([two, copy]))).toMatchObject({ message: "Two workflows are w@2. Rename one, or raise its version" });
-        // Changed code takes the place of what was there, or nothing does.
-        expect(yield* Effect.flip(registry.renew([two, copy]))).toMatchObject({ message: "Two workflows are w@2. Rename one, or raise its version" });
-        expect(registry.find({ name: "w", version: 2 })).toBe(two);
-        yield* registry.renew([copy]);
-        expect([1, 2].map((version) => registry.find({ name: "w", version }))).toEqual([one, copy]);
       }),
     ));
 });

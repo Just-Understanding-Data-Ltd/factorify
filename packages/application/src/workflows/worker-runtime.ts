@@ -10,7 +10,7 @@ import { isSafeRunId } from "@domains/factory-runs";
 import { STOP_TIMEOUT_SEC } from "@factorify/config";
 import { AGENT_KILL_GRACE_MS } from "@factorify/provider-core";
 import { checkPaidCall, type PaidCallLimits } from "@domains/spend";
-import { WORKER_LOST } from "@factorify/sdk/protocol";
+import { isRefusedForToday, SPEND_REFUSED, WORKER_LOST } from "@factorify/sdk/protocol";
 import { Option, Schema } from "effect";
 
 const decodeAttachments = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.Json)));
@@ -70,12 +70,6 @@ export const shutdownBudget = (requestedGraceMs: number | undefined, stopTimeout
   return { drainTimeoutMs, graceMs, abortWaitMs, deregisterTimeoutMs };
 };
 
-const SPEND_REFUSED_PREFIX = "spend_refused:";
-
-/** Whether a paid call was refused by a cap that counts anew each day, so that the run can go on tomorrow. */
-export const isRefusedForToday = (errorSignature: string): boolean =>
-  errorSignature === `${SPEND_REFUSED_PREFIX}daily` || errorSignature === `${SPEND_REFUSED_PREFIX}queue`;
-
 /** Why the worker aborted an attempt. */
 export type AttemptAbortReason = "lease_lost" | "cancel_requested" | "shutdown";
 
@@ -115,7 +109,7 @@ const ABORT_SIGNATURE: Record<AttemptAbortReason, { readonly errorSignature: str
  * "spend-refused": the operator's spend limits refused a paid call.
  */
 export const completionFailureKind = (errorSignature: string | undefined): "stage" | "aborted" | "spend-refused" =>
-  errorSignature?.startsWith(SPEND_REFUSED_PREFIX)
+  errorSignature?.startsWith(SPEND_REFUSED)
     ? "spend-refused"
     : errorSignature === WORKER_LOST || Object.values(ABORT_SIGNATURE).some((abort) => abort.errorSignature === errorSignature)
       ? "aborted"
@@ -180,7 +174,7 @@ export const paidCallRefusal = (
 ): { readonly errorSignature: string; readonly errorMessage: string; readonly retryable?: true } | undefined => {
   const refusal = limits && checkPaidCall(limits, call);
   if (refusal === undefined) return undefined;
-  const errorSignature = `${SPEND_REFUSED_PREFIX}${refusal.trippedCap}`;
+  const errorSignature = `${SPEND_REFUSED}${refusal.trippedCap}`;
   return { errorSignature, errorMessage: refusal.reason, ...(isRefusedForToday(errorSignature) ? { retryable: true } : {}) };
 };
 

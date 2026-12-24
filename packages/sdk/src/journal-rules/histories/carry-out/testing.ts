@@ -1,15 +1,17 @@
 /** Carries out one random history, and checks what has to hold after everything that happens. */
 import { Cause, Deferred, Effect, Exit, Fiber, type Schema, Semaphore } from "effect";
+import { Activity } from "effect/workflow";
 import { type AttemptEnd, runWorkflow } from "../../../engine";
 import { JournalError, type RunJournal, type StepHost, StepError } from "../../../journal";
 import type { MemoryRunStatus } from "../../../memory-run";
-import { type EntryKind, type EntryOutcome, isNote, noteName, type Wait, WORKER_LOST } from "../../../protocol";
+import { type EntryKind, type EntryOutcome, firstTryOf, isNote, noteName, stepOfEntry, tryName, type Wait, WORKER_LOST } from "../../../protocol";
 import { StepContext } from "../../../runtime";
 import { testHost } from "../../../testing";
 import { type ApprovalRule, type JournalTrial, TRIAL } from "../../testing";
 import { digest } from "../dice";
 import { BROKEN, childValue, everyPart, type Fails, flowOf, type Part, signalValue, undoName, type Watch } from "../program";
 import { LOSSES, type Place, type Trouble } from "../troubles";
+import type { WrittenWith } from "../words";
 
 interface SeenEntry {
   readonly name: string;
@@ -39,6 +41,7 @@ export interface History {
   readonly seed: number;
   readonly rule: ApprovalRule;
   readonly program: Part;
+  readonly writtenWith: WrittenWith;
   readonly troubles: ReadonlyArray<Trouble>;
 }
 
@@ -83,7 +86,7 @@ interface Holder {
   readonly gone: Deferred.Deferred<How>;
 }
 
-export const carryOut = (openTrial: OpenHistoryTrial, { seed, rule, program, troubles }: History): Effect.Effect<HistoryEnd> =>
+export const carryOut = (openTrial: OpenHistoryTrial, { seed, rule, program, writtenWith, troubles }: History): Effect.Effect<HistoryEnd> =>
   Effect.scoped(
     Effect.gen(function* () {
       const trial = yield* openTrial(rule);
@@ -195,7 +198,7 @@ export const carryOut = (openTrial: OpenHistoryTrial, { seed, rule, program, tro
       const forget = (names: ReadonlySet<string>, before: Look) => {
         for (const { name, outcome } of before.entries) {
           if (!names.has(name)) continue;
-          if (outcome?.ok) forgottenValues.set(name, outcome.value);
+          if (outcome?.ok) forgottenValues.set(firstTryOf(name), outcome.value);
           // Nothing is known of what the lost worker had done by then.
           const wasLost = outcome?.ok === false && outcome.error.signature === WORKER_LOST;
           if (outcome && !wasLost) leftUnfinished.delete(name);
@@ -229,7 +232,9 @@ export const carryOut = (openTrial: OpenHistoryTrial, { seed, rule, program, tro
       };
       const endChild = (name: string) => {
         say(`child ${name} ends`);
-        return alone(`child ${name} ends`, trial.finishChild(name, childValue(name)), nothing);
+        // Another answer may have come first while this one waited for its turn.
+        const isOpen = () => !last.entries.find((entry) => entry.name === name)?.outcome && !ENDED.includes(last.status);
+        return alone(`child ${name} ends`, Effect.suspend(() => (isOpen() ? trial.finishChild(name, childValue(name)) : Effect.void)), nothing);
       };
       const answerSomething = (pick: number): Effect.Effect<void> => {
         const open = [...asked.values()].filter(({ kind, name }) => (kind === "signal" || kind === "child") && !last.entries.find((entry) => entry.name === name)?.outcome);
@@ -409,7 +414,7 @@ export const carryOut = (openTrial: OpenHistoryTrial, { seed, rule, program, tro
               if (earlier) return;
               if (!given.ok && entry.retryable === true && behaviour.get(name) !== "always") ranOut = true;
               if (!isNote(name)) failures = 0;
-              if (given.ok) sentBack.delete(name);
+              if (given.ok) sentBack.delete(firstTryOf(name));
             });
           }),
         stopStep: (entry) =>
@@ -505,11 +510,12 @@ export const carryOut = (openTrial: OpenHistoryTrial, { seed, rule, program, tro
       const watchOf = (by: Holder): Watch => ({
         work: ({ name, fails, given, within }) =>
           Effect.gen(function* () {
-            const { addCost, feedback, attempt } = yield* StepContext;
-            behaviour.set(name, fails);
+            const { addCost, feedback, attempt, startedBefore } = yield* StepContext;
+            const tried = tryName(name, yield* Activity.CurrentAttempt);
+            behaviour.set(tried, fails);
             if (by.dead) return yield* Effect.never;
-            say(`#${by.number} works on ${name}`);
-            const entry = last.entries.find((each) => each.name === name);
+            say(`#${by.number} works on ${tried}`);
+            const entry = last.entries.find((each) => each.name === tried);
             if (by === holder && !by.mayLose) {
               if (entry?.outcome) complain(`${name} runs again though it had finished`);
               const beaten = within.find((place) => {
@@ -521,8 +527,9 @@ export const carryOut = (openTrial: OpenHistoryTrial, { seed, rule, program, tro
               const expected = note === undefined ? undefined : { step: name, note, ...(forgottenValues.has(name) ? { previous: forgottenValues.get(name) } : {}) };
               if (!same(feedback, expected)) complain(`${name} was given ${JSON.stringify(feedback)}, not ${JSON.stringify(expected)}`);
             }
+            if (tried !== name && !startedBefore) complain(`${tried} is not told of the try before it`);
             if (attempt !== by.number) complain(`${name} is told that this is attempt ${attempt}`);
-            const pay = (millicents: number) => Effect.andThen(Effect.sync(() => costOf(by, name, millicents)), addCost({ millicents }));
+            const pay = (millicents: number) => Effect.andThen(Effect.sync(() => costOf(by, tried, millicents)), addCost({ millicents }));
             yield* pay(1 + delay(20, "first", name));
             yield* during(by);
             yield* turns(delay(6, "takes", name));
@@ -530,12 +537,23 @@ export const carryOut = (openTrial: OpenHistoryTrial, { seed, rule, program, tro
             yield* pay(1 + delay(20, "second", name));
             const before = failed.get(name) ?? 0;
             const again = fails === "always" || (typeof fails === "number" && before < fails);
-            const sum = spent.get(`${by.number} ${name}`);
+            const sum = spent.get(`${by.number} ${tried}`);
             if (sum) sum.ended = true;
             if (fails === "broken") return yield* new StepError(BROKEN);
             if (!again) return digest(name, given, feedback?.note ?? "");
             failed.set(name, before + 1);
             return yield* new StepError({ ...BROKEN, retryable: true });
+          }),
+        fee: (name) =>
+          Effect.gen(function* () {
+            const { addCost } = yield* StepContext;
+            const tried = tryName(name, yield* Activity.CurrentAttempt);
+            if (by.dead) return yield* Effect.never;
+            say(`#${by.number} comes to the wait of ${tried}`);
+            const millicents = 1 + delay(20, "fee", name);
+            costOf(by, tried, millicents);
+            yield* addCost({ millicents });
+            yield* during(by);
           }),
         answered: (name, given, madeFrom) => {
           if (by === holder && !by.dead && given !== madeFrom && !tainted()) complain(`${name} answers with what it made from ${madeFrom}, and was given ${given}`);
@@ -567,12 +585,14 @@ export const carryOut = (openTrial: OpenHistoryTrial, { seed, rule, program, tro
               runCommand: () =>
                 Effect.gen(function* () {
                   const millicents = 100 + delay(50, "job", named.name);
+                  // All the tries of an activity share its notes.
+                  const noted = noteName(firstTryOf(named.name), "job");
                   const job = Effect.gen(function* () {
                     say(`#${by.number} pays for ${named.name}`);
-                    if (last.entries.some(({ name, outcome }) => name === noteName(named.name, "job") && outcome) && !by.mayLose) complain(`${named.name} pays again for its job`);
-                    costOf(by, noteName(named.name, "job"), millicents);
+                    if (last.entries.some(({ name, outcome }) => name === noted && outcome) && !by.mayLose) complain(`${named.name} pays again for its job`);
+                    costOf(by, noted, millicents);
                     yield* turns(delay(4, "pays", named.name));
-                    const sum = spent.get(`${by.number} ${noteName(named.name, "job")}`);
+                    const sum = spent.get(`${by.number} ${noted}`);
                     if (sum) sum.ended = true;
                     return { value: named.name, cost: { millicents } };
                   });
@@ -625,7 +645,7 @@ export const carryOut = (openTrial: OpenHistoryTrial, { seed, rule, program, tro
         holder = by;
         holders.set(by.number, by);
         say(`attempt ${by.number}`);
-        const flow = flowOf(TRIAL.workflow, program, watchOf(by));
+        const flow = flowOf(TRIAL.workflow, program, writtenWith, watchOf(by));
         // In no scope, which would wait for ever for one that does not end.
         const fiber = yield* Effect.forkDetach(runWorkflow(flow, { journal: journalOf(by, journal), host: hostOf(by) }));
         const end = yield* Effect.raceFirst(ends(Fiber.await(fiber)), Deferred.await(by.gone));
@@ -654,17 +674,20 @@ export const carryOut = (openTrial: OpenHistoryTrial, { seed, rule, program, tro
         const { pendingReviews, entries } = last;
         const places = entries.filter(({ name, outcome }) => outcome && !isNote(name));
         const review = pendingReviews[pick % pendingReviews.length];
-        const to = places[Math.floor(pick / 7) % places.length];
+        const found = places[Math.floor(pick / 7) % places.length];
+        // The tries of an activity are one place, which begins with the first.
+        const to = places.find(({ name }) => name === firstTryOf(found?.name ?? ""));
         if (review === undefined || to === undefined) return Effect.void;
         notes += 1;
         const note = `note ${notes}`;
-        say(`${review} sends the run back to ${to.name}`);
-        const again = (entry: SeenEntry) => entry.name === to.name || entry.startedSeq > (to.finishedSeq ?? 0);
+        say(`${review} sends the run back to ${found?.name}`);
+        const isItsWait = ({ name, kind }: SeenEntry) => isNote(name) && stepOfEntry(name) === to.name && kind !== "step";
+        const again = (entry: SeenEntry) => entry.name === to.name || isItsWait(entry) || entry.startedSeq > (to.finishedSeq ?? 0);
         const before = last;
         return Effect.tap(
           alone(
             `sent back to ${to.name}`,
-            trial.sendBack(review, to.name, note),
+            trial.sendBack(review, found?.name ?? to.name, note),
             (_, __, after) => {
               if (after.status !== "queued") complain(`the run was sent back and is ${after.status}`);
             },
@@ -681,7 +704,8 @@ export const carryOut = (openTrial: OpenHistoryTrial, { seed, rule, program, tro
       const resume = Effect.suspend(() => {
         const before = last;
         const failedBefore = before.status !== "completed";
-        const again = (entry: SeenEntry) => failedBefore && entry.outcome?.ok === false;
+        const madeGood = new Set(before.entries.flatMap(({ name, outcome }) => (outcome?.ok ? [firstTryOf(name)] : [])));
+        const again = ({ name, outcome }: SeenEntry) => failedBefore && outcome?.ok === false && !madeGood.has(firstTryOf(name));
         say("resumed");
         return Effect.tap(
           alone(
