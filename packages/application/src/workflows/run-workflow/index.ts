@@ -19,6 +19,7 @@ import {
   type ExternalRef,
   EXTERNAL_REF_CONFLICT,
   type FactoryEventEnvelope,
+  factoryCalled,
   findEntry,
   findWorkflowRun,
   finishDueTimers,
@@ -409,12 +410,13 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
   const startWait = (
     run: LeasedRun,
     workerId: string,
-    wait: Wait,
+    asked: Wait,
     at: string,
   ): { readonly child?: SpawnedChildRun; readonly events?: ReadonlyArray<FactoryEventEnvelope> } | ControlPlaneError => {
     const { runId, attempt } = run;
     const full = journalFull(runId);
     if (full) return full;
+    const wait = asked.kind === "child" ? { ...asked, factoryId: factoryCalled(orm, asked.factoryId) } : asked;
     const entry = { runId, name: wait.name, kind: wait.kind, attempt, workerId, at, wait };
     switch (wait.kind) {
       case "review": {

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Agent, AgentThreadSchema, askAgent, askJudge, ArtifactSchema, command, defineFactory, ForReview, Needs, publishFile, Reviewed, RunContext, StepError, Verdict, Version } from "@factorify/sdk";
 import { tempDir } from "@factorify/testing/testing";
-import { Context, Effect, Fiber, Layer, Schema } from "effect";
+import { Context, Duration, Effect, Fiber, Layer, Schema } from "effect";
 import { Activity, DurableClock, DurableDeferred, Workflow } from "effect/workflow";
 import { describe, expect, it, vi } from "vitest";
 import { loadWorkflows } from "./plugin-workflows";
@@ -99,6 +99,64 @@ describe("a workflow of effect/workflow, end to end", () => {
     expect(built).toEqual(["open", "open"]);
     await Effect.runPromise(Fiber.interrupt(desk));
     expect(built).toEqual(["open", "open", "closed"]);
+  }, 60_000);
+
+  // @spec INV-WF-163
+  it("goes in as somebody already has it, with activities that are tried again, sleep and carry out other workflows", async () => {
+    const did: Array<string> = [];
+    const does = (what: string) => Effect.sync(() => void did.push(what));
+
+    // Theirs: only Effect's.
+    const Invoice = Workflow.make("Invoice", { payload: { nth: Schema.Int }, success: Schema.Int, idempotencyKey: ({ nth }) => `${nth}` });
+    const InvoiceLive = Invoice.toLayer(({ nth }) => Effect.as(does(`invoice ${nth}`), nth * 10));
+    const Answered = DurableDeferred.make("Customer Answered", { success: Schema.String });
+    const Welcome = Workflow.make("Welcome Email", { payload: { to: Schema.String }, success: Schema.String, error: Refused, idempotencyKey: ({ to }) => to });
+    const WelcomeLive = Welcome.toLayer(
+      Effect.fnUntraced(function* ({ to }) {
+        yield* Activity.make({
+          name: "Send Email",
+          error: Refused,
+          execute: Effect.gen(function* () {
+            const attempt = yield* Activity.CurrentAttempt;
+            yield* does(`email ${attempt} to ${to}`);
+            if (attempt < 3) return yield* new Refused({ code: 503 });
+          }),
+        }).pipe(Activity.retry({ times: 3 }));
+        yield* Activity.make({
+          name: "Wait For Delivery",
+          execute: Effect.andThen(DurableClock.sleep({ name: "Some sleep", duration: "200 millis", inMemoryThreshold: Duration.zero }), does("delivered")),
+        });
+        const totals = yield* Activity.make({
+          name: "Invoices",
+          success: Schema.Array(Schema.Int),
+          execute: Effect.forEach([1, 2], (nth) => Invoice.execute({ nth }), { concurrency: "unbounded" }),
+        });
+        const answer = yield* DurableDeferred.await(Answered);
+        return `${answer} for ${totals.join(" and ")}`;
+      }),
+    );
+
+    // Ours. The factory of the invoices has an id of its own, which their parent knows nothing of.
+    const welcome = defineFactory({ id: "welcome", workflow: Welcome, layer: WelcomeLive });
+    const invoice = defineFactory({ id: "invoice", workflow: Invoice, layer: InvoiceLive });
+    const lab = await openLab(pluginOf({ id: "welcome", workflow: welcome.workflow }, { id: "invoice", workflow: invoice.workflow }));
+    await lab.push("welcome", "run_welcome", { to: "ann" });
+    await lab.work("desk", { workflows: [welcome.workflow, invoice.workflow], queues: { agent: 1 } });
+    await vi.waitFor(async () => expect(await lab.journal("run_welcome")).toContain("Invoices: completed"), { timeout: 20_000 });
+    await lab.signal("run_welcome", "Customer Answered", "Thanks");
+    await lab.until("run_welcome", "passed");
+    expect([...did].sort()).toEqual(["delivered", "email 1 to ann", "email 2 to ann", "email 3 to ann", "invoice 1", "invoice 2"]);
+    expect(await lab.journal("run_welcome")).toEqual([
+      "Send Email: failed",
+      "Send Email#2: failed",
+      "Send Email#3: completed",
+      "Wait For Delivery: completed",
+      "Wait For Delivery##DurableClock/Some sleep: completed",
+      "Invoices: completed",
+      "Invoices##Invoice/1: completed",
+      "Invoices##Invoice/2: completed",
+      "Customer Answered: completed",
+    ]);
   }, 60_000);
 
   // @spec INV-WF-160

@@ -55,7 +55,7 @@ A workflow written for `effect/workflow` goes in as it is, its layer with the se
 export const welcome = defineFactory({ workflow: WelcomeEmail, layer: WelcomeEmailLive.pipe(Layer.provide(Mailbox.layer)) });
 ```
 
-Its runs then survive crashes and show in the workbench, and you can add the rest when you want it: `.annotate(Needs, ["gpu"])` on an activity that needs the GPU or an agent, a review, a judge, arms. Look through [what differs from Effect's own engine](#what-differs-from-effects-own-engine) first, and [try it without a server](#testing-without-a-server).
+A workflow that it executes gets a factory of its own in the same way: the child is found by its workflow's name. The runs then survive crashes and show in the workbench, and you can add the rest when you want it: `.annotate(Needs, ["gpu"])` on an activity that needs the GPU or an agent, a review, a judge, arms. Look through [what differs from Effect's own engine](#what-differs-from-effects-own-engine) first, and [try it without a server](#testing-without-a-server).
 
 ## A whole factory
 
@@ -530,7 +530,7 @@ const clip = yield* Clip.execute({ scene: 1 }).pipe(Effect.provideService(RunAs,
 const other = yield* runChild("clip-2", clips, { title: "Ending", input: { scene: 2 }, arm: "warm" }); // shorter, by its factory
 ```
 
-Either queues a run of the factory `clips` and waits for what its workflow returns. Any worker may take it, so children spread over your machines. The bandit chooses its arm, unless you name one, as `armId` in `RunAs`. Without a `factoryId` it is the factory that is called what the workflow is. `Clip.annotate(RunAs, { ... })` says these of every child.
+Either queues a run of the factory `clips` and waits for what its workflow returns. Any worker may take it, so children spread over your machines. The bandit chooses its arm, unless you name one, as `armId` in `RunAs`. Without a `factoryId` it is the factory whose id is the workflow's name, or else the only one that carries out that workflow. `Clip.annotate(RunAs, { ... })` says these of every child.
 
 If the child fails, `execute` fails with the child's own error, typed, and `runChild` with a `StepFailed`. An `execute` with the same `idempotencyKey` is the same child, so have the key say what differs. For `runChild`, where only the workflow is at hand, name its factory: `runChild("clip", clip, { factoryId: "clips", title, input })`.
 

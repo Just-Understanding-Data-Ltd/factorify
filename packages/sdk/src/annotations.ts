@@ -23,7 +23,7 @@ export const Timeout = Context.Reference<Duration.Input | undefined>("@factorify
 export const Asks = Context.Reference<Whom<Agent> | undefined>("@factorify/sdk/Asks", { defaultValue: () => undefined });
 
 interface RunAs {
-  /** The factory whose run a child is: one that is called what the workflow is by default. */
+  /** The factory whose run a child is. By default the one whose id is the workflow's name, or else the only one that carries out that workflow. */
   readonly factoryId?: string;
   /** An arm of that factory. Its bandit chooses one by default. */
   readonly armId?: string;

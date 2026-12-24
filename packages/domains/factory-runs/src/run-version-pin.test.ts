@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { insertQueuedRootRun } from "./control-plane-runs";
-import { factoryRefusal, madeWith, pinnedWorkflow, pinRunManifest } from "./run-version-pin";
+import { factoryCalled, factoryRefusal, madeWith, pinnedWorkflow, pinRunManifest } from "./run-version-pin";
 import { openDurableWorkflowDb } from "./testing";
 
 const openDb = () => {
@@ -65,6 +65,20 @@ describe("run version pin", () => {
     const forged = JSON.stringify({ workflow: { name: "forged", version: 9 } });
     expect(pinnedWorkflow(pinRunManifest(db, "old", forged))).toBeUndefined();
     expect(pinnedWorkflow(pinRunManifest(db, "gone", forged))).toBeUndefined();
+  });
+
+  // @spec INV-WF-164
+  it("finds a factory by its id, or else by the workflow that it alone carries out", () => {
+    const { raw, db } = openDb();
+    expect(factoryCalled(db, "f1")).toBe("f1");
+    expect(factoryCalled(db, "article")).toBe("f1");
+    expect(factoryCalled(db, "gone")).toBe("gone");
+    raw.exec(`INSERT INTO factories (id, version, workflow_name, workflow_version) VALUES ('f2', '1.0.0', 'article', 1)`);
+    expect(factoryCalled(db, "article")).toBe("article");
+    expect(factoryRefusal(db, "article")).toBe('There is no factory "article", and more than one carries out the workflow of that name: "f1", "f2". Say which one');
+    raw.exec(`INSERT INTO factories (id, version, workflow_name, workflow_version) VALUES ('article', '1.0.0', 'other', 1)`);
+    expect(factoryCalled(db, "article")).toBe("article");
+    expect(factoryRefusal(db, "article")).toBeUndefined();
   });
 
   it("reads the arm's settings and the factory's version, and none where a manifest has none or cannot be read", () => {
