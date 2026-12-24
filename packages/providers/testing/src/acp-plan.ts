@@ -38,6 +38,8 @@ const WrittenPlan = Schema.Struct({
   updates: Schema.Array(Schema.JsonObject),
   /** What it asks of its client before it answers. */
   asks: Schema.Array(Schema.Struct({ method: Schema.String, params: Schema.JsonObject })),
+  /** How it words a request for leave to call a tool of a server that its conversation was opened with. */
+  toolAsk: Schema.Struct({ toolCall: Schema.JsonObject, _meta: Schema.optionalKey(Schema.JsonObject) }),
   garbled: Schema.Boolean,
   /** How the prompt ends: a stop reason, an error, a crash or never. */
   ends: Schema.Union([
@@ -60,10 +62,20 @@ interface InProtocol {
   readonly firstUpdates: ReadonlyArray<acp.SessionUpdate>;
   readonly updates: ReadonlyArray<acp.SessionUpdate>;
   readonly asks: ReadonlyArray<{ readonly [M in keyof Asked]: { readonly method: M; readonly params: Omit<Asked[M], "sessionId"> } }[keyof Asked]>;
+  readonly toolAsk: { readonly toolCall: Omit<acp.ToolCallUpdate, "toolCallId">; readonly _meta?: Schema.JsonObject };
   readonly ends: Exclude<WrittenPlan["ends"], { readonly stopReason: string }> | acp.PromptResponse;
 }
 /** A plan for an agent that keeps to the protocol, in the types of its SDK. */
 export type AcpPlan = Omit<WrittenPlan, keyof InProtocol> & InProtocol;
+
+/** A server of tools, as a client names it when it opens a conversation. */
+const SessionServer = Schema.Struct({
+  type: Schema.Literal("http"),
+  name: Schema.String,
+  url: Schema.String,
+  headers: Schema.Array(Schema.Struct({ name: Schema.String, value: Schema.String })),
+});
+export type SessionServer = typeof SessionServer.Type;
 
 export const decodeMessage = Schema.decodeSync(
   Schema.fromJsonString(
@@ -75,8 +87,11 @@ export const decodeMessage = Schema.decodeSync(
           sessionId: Schema.optionalKey(Schema.String),
           configId: Schema.optionalKey(Schema.String),
           value: Schema.optionalKey(Schema.Union([Schema.String, Schema.Boolean])),
+          mcpServers: Schema.optionalKey(Schema.Array(SessionServer)),
         }),
       ),
+      /** Its client's answer to a request for leave. */
+      result: Schema.optionalKey(Schema.Struct({ outcome: Schema.optionalKey(Schema.Struct({ optionId: Schema.optionalKey(Schema.String) })) })),
     }),
   ),
 );

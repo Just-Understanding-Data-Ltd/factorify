@@ -1,6 +1,7 @@
 import { get } from "node:http";
 import { networkInterfaces } from "node:os";
-import { Deferred, Effect, Exit, Schema, Scope } from "effect";
+import { Deferred, Effect, Exit, Fiber, Schema, Scope } from "effect";
+import { TestClock } from "effect/testing";
 import { describe, expect, it, vi } from "vitest";
 import type { TurnTool } from "./contract";
 import { serveTools, TOOLS_TOKEN, TOOLS_URL, type ToolServer } from "./tool-server";
@@ -23,6 +24,17 @@ const post = (server: ToolServer, body: Schema.JsonObject, headers: Readonly<Rec
   });
 const INITIALIZE = { id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } } };
 
+/** All that an answer says, each piece handed on as it comes. */
+const read = async ({ body }: Response, onText: (text: string) => void = () => undefined): Promise<string> => {
+  const pieces = body?.pipeThrough(new TextDecoderStream()).getReader();
+  let said = "";
+  for (let piece = await pieces?.read(); piece?.value !== undefined; piece = await pieces?.read()) {
+    said += piece.value;
+    onText(piece.value);
+  }
+  return said;
+};
+
 /** A client that has shaken hands. */
 const connect = async (server: ToolServer) => {
   const hello = await post(server, INITIALIZE);
@@ -30,7 +42,8 @@ const connect = async (server: ToolServer) => {
   await hello.text();
   const session = { "mcp-session-id": hello.headers.get("mcp-session-id") ?? "", "mcp-protocol-version": "2025-06-18" };
   await post(server, { method: "notifications/initialized" }, session);
-  return async (method: string, params: Schema.JsonObject = {}) => (await post(server, { id: 2, method, params }, session)).text();
+  let id = 1;
+  return async (method: string, params: Schema.JsonObject = {}, onText?: (text: string) => void) => read(await post(server, { id: (id += 1), method, params }, session), onText);
 };
 
 const withServer = (tools: ReadonlyArray<TurnTool>, use: (server: ToolServer) => Promise<void>) =>
@@ -90,6 +103,37 @@ describe("the tools of a turn", () => {
       expect(await answerTo(1024)).toContain('"result"');
       expect(await answerTo(5 * 1024 * 1024)).not.toContain('"result"');
     }));
+
+  // Some agents give up on a call after a few minutes without a word: Kiro after five.
+  it("are heard of while they take their time, by an agent that asks to", () =>
+    Effect.gen(function* () {
+      const begun = yield* Deferred.make<void>();
+      const ended = yield* Deferred.make<void>();
+      const answer = { text: "At last", isError: false };
+      const slow: TurnTool = { ...echo, name: "slow", call: () => Deferred.succeed(begun, undefined).pipe(Effect.andThen(Deferred.await(ended)), Effect.as(answer)) };
+      const server = yield* serveTools([slow]);
+      const ask = yield* Effect.promise(() => connect(server));
+      const heard = { asking: "", silent: "" };
+      const calls = yield* Effect.forkChild(
+        Effect.promise(() =>
+          Promise.all([
+            ask("tools/call", { name: "slow", arguments: {}, _meta: { progressToken: "call-7" } }, (said) => (heard.asking += said)),
+            ask("tools/call", { name: "slow", arguments: {} }, (said) => (heard.silent += said)),
+          ]),
+        ),
+      );
+      yield* Deferred.await(begun);
+      const beats = () => [...heard.asking.matchAll(/"progress":(\d+)/g)].map(([, beat]) => Number(beat));
+      while (beats().length < 3) yield* TestClock.adjust("1 minute").pipe(Effect.andThen(TestClock.withLive(Effect.sleep(5))));
+      expect(heard.asking).toContain('"progressToken":"call-7"');
+      expect(heard.asking).not.toContain(answer.text);
+      yield* Deferred.succeed(ended, undefined);
+      yield* Fiber.join(calls);
+      expect(beats()).toEqual(beats().map((_, place) => place + 1));
+      expect(heard.asking).toContain(answer.text);
+      expect(heard.silent).toContain(answer.text);
+      expect(heard.silent).not.toContain("notifications/progress");
+    }).pipe(Effect.scoped, Effect.provide(TestClock.layer()), Effect.runPromise));
 
   // @spec INV-WF-057
   it("are gone when the turn ends, with the calls under way", async () => {

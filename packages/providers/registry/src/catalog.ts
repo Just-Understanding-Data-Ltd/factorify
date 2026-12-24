@@ -67,7 +67,7 @@ const SETTINGS: Readonly<Record<ProviderId, ProviderSettings>> = {
   agy: { ...EITHER, takesTools: false },
   pi: { ...EITHER, settingsFolder: "~/.pi/agent" },
   cursor: { ...EITHER, takesTools: false, settingsFolder: "~/.cursor" },
-  kiro: { ...EITHER, takesTools: false, settingsFolder: "~/.kiro" },
+  kiro: { ...EITHER, settingsFolder: "~/.kiro" },
   opencode: { ...EITHER, takesApiKey: false },
   t3: { takesApiKey: false, takesSignIn: true, takesTools: false, settingsFolder: "~/.t3" },
   "openai-compat": { ...EITHER, takesSignIn: false },

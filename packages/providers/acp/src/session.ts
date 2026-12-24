@@ -1,7 +1,7 @@
 /** Opening a conversation with an agent and choosing its settings: everything before the prompt. */
 import type { AgentRequestMethod, AgentRequestParamsByMethod, InitializeRequest, NewSessionRequest } from "@agentclientprotocol/sdk";
 import { chosenModel, type TurnFailure, turnFailure, type TurnLog, reasonOf, type TurnSettings } from "@factorify/provider-core";
-import type { AgentRefusal } from "@factorify/provider-core/node";
+import { type AgentRefusal, TOOL_SERVER, type ToolServer } from "@factorify/provider-core/node";
 import { Effect, Option, type Schema } from "effect";
 import type { AcpAgent } from "./index";
 import { type Connection, errorText } from "./connection";
@@ -12,13 +12,16 @@ const SIGN_IN_TIMEOUT = "15 seconds";
 
 const WHO_WE_ARE: InitializeRequest = {
   protocolVersion: PROTOCOL_VERSION,
-  // It works with its own tools, in its own sandbox: ours are not offered.
+  // It reads and runs what it does by itself, in its own sandbox.
   clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
   clientInfo: { name: "factorify", version: "1" },
 };
 
-/** Where a conversation works, and the tool servers it is given. */
-const surroundings = (cwd: string) => ({ cwd, mcpServers: [] }) satisfies NewSessionRequest;
+/** Where a conversation works, and the server of its turn's tools. No agent keeps the servers, so each turn names its own. */
+const surroundings = (cwd: string, lent: ToolServer | undefined): NewSessionRequest => ({
+  cwd,
+  mcpServers: lent === undefined ? [] : [{ type: "http", name: TOOL_SERVER, url: lent.url, headers: [{ name: "Authorization", value: `Bearer ${lent.token}` }] }],
+});
 
 export interface Session {
   readonly id: string;
@@ -35,7 +38,8 @@ const failureFrom =
     return turnFailure(reasonOf(message) ?? "failed", `${info.displayName} refused ${cause.method}: ${message}`, log.facts());
   };
 
-export const sessionsOf = (agent: AcpAgent, link: Connection, log: TurnLog) => {
+/** `lent` is the server that a conversation is told of as it opens. */
+export const sessionsOf = (agent: AcpAgent, link: Connection, log: TurnLog, lent?: ToolServer) => {
   const { displayName } = agent.info;
   const refused = failureFrom(agent, log);
   const ask = <M extends AgentRequestMethod>(method: M, params: AgentRequestParamsByMethod[M]) => link.request(method, params).pipe(Effect.mapError(refused));
@@ -63,18 +67,23 @@ export const sessionsOf = (agent: AcpAgent, link: Connection, log: TurnLog) => {
     if (protocolVersion !== PROTOCOL_VERSION) {
       return yield* turnFailure("failed", `${displayName} speaks version ${protocolVersion} of the Agent Client Protocol, not ${PROTOCOL_VERSION}`);
     }
+    // The protocol has a client name a server only to an agent that says it takes one of that kind.
+    if (lent !== undefined && !agentCapabilities?.mcpCapabilities?.http) {
+      const tools = lent.names.join(", ");
+      return yield* turnFailure("unsupported", `${displayName} cannot be given this step's tools (${tools}): its program does not say that it takes tool servers over HTTP. A newer version of it may`);
+    }
     return agentCapabilities ?? {};
   });
 
   const start = (cwd: string): Effect.Effect<Session, TurnFailure> =>
     Effect.gen(function* () {
-      const created = yield* understood("session/new", decodeCreated(yield* open("session/new", surroundings(cwd))));
+      const created = yield* understood("session/new", decodeCreated(yield* open("session/new", surroundings(cwd, lent))));
       return { id: created.sessionId, options: configOptionsOf(created), modes: created.modes };
     });
 
   const reopen = (method: "session/resume" | "session/load", id: string, cwd: string): Effect.Effect<Session, TurnFailure> =>
     Effect.gen(function* () {
-      const opened = openedSession(yield* open(method, { ...surroundings(cwd), sessionId: id }));
+      const opened = openedSession(yield* open(method, { ...surroundings(cwd, lent), sessionId: id }));
       return { id, options: configOptionsOf(opened), modes: opened.modes };
     });
 
