@@ -9,7 +9,7 @@ import { type ControlPlaneSqlite, decodeJson } from "@factorify/runtime";
 import { type EntryOutcome, whyItDoesNotFit } from "@factorify/sdk/protocol";
 import type { WorkflowSignal } from "./durable-workflow";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
-import { asEntryRow, entryWait, findEntry, finishEntry, type RunEntryRow } from "./run-entries";
+import { asEntryRow, entryWait, findEntry, finishEntry, liveEntries, type RunEntryRow } from "./run-entries";
 import { consumeSignal, insertSignal, oldestSignal, refuseSignal } from "./run-scope";
 import { wakeForAnswer } from "./run-state-machine";
 import { TERMINAL_RUN_STATUSES } from "./run-status";
@@ -74,6 +74,12 @@ export const finishDueTimers = (db: ControlPlaneSqlite, runId: string, at: strin
  */
 export const ringDueTimers = (db: ControlPlaneSqlite, at: string, runId?: string): ReadonlyArray<ReadonlyArray<FactoryEventEnvelope>> =>
   dueTimers(db, at, runId).map((timer) => answerWait(db, timer, { outcome: { ok: true, value: null }, actor: "clock", reason: "timer_due", at }));
+
+/** Let the timers that a run sleeps on ring now, before their time, and wake it. Returns the events recorded. */
+export const wakeEarly = (db: ControlPlaneSqlite, runId: string, by: { readonly actor: string; readonly reason: string; readonly at: string }): ReadonlyArray<FactoryEventEnvelope> =>
+  liveEntries(db, runId)
+    .filter(({ kind, finished_seq }) => kind === "timer" && finished_seq === null)
+    .flatMap((timer) => answerWait(db, timer, { outcome: { ok: true, value: null }, ...by }));
 
 const valueOf = (payloadJson: string) => Option.getOrElse(decodeJson(payloadJson), () => null);
 const signalOutcome = (payloadJson: string): EntryOutcome => ({ ok: true, value: valueOf(payloadJson) });

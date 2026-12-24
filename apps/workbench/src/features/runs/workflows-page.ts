@@ -1,6 +1,6 @@
-import { Clock, Option, Schema, Stream } from "effect";
+import { Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Component, Head, Subscription, UiSchema } from "effect/ui";
+import { Component, Head, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
 import { counted, RUN_STATUSES } from "@factorify/application/control-plane/schemas";
@@ -16,6 +16,7 @@ import { inTheirPlaces } from "@wb/features/runs/held-rows";
 import { RunsListQuery } from "@wb/features/runs/queries";
 import { RowLink, workflowColumns } from "@wb/features/runs/run-rows";
 import { StartRun, startable } from "@wb/features/runs/start-run";
+import { clock } from "@wb/lib/clock";
 import { fmtAgo } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
 import { PlusIcon } from "@wb/lib/icons";
@@ -102,10 +103,7 @@ export const WorkflowsPage = Html.component({
   head: () => [Head.title("Workflows · Factorify")],
   onPropsChange: () => WorkflowsMsg.MovedOn(),
   subscriptions: ({ model }) => [
-    Subscription.make(
-      "workbench/WorkflowsClock",
-      Stream.tick("5 seconds").pipe(Stream.mapEffect(() => Clock.currentTimeMillis), Stream.map((now) => WorkflowsMsg.Ticked({ now }))),
-    ),
+    clock("workbench/WorkflowsClock", "5 seconds", (now) => WorkflowsMsg.Ticked({ now })),
     HtmlSubscription.onWindow("scroll", ({ top }) => {
       const isScrolled = top > SCROLLED_PX;
       return isScrolled === model.isScrolled ? undefined : WorkflowsMsg.Scrolled({ isScrolled });

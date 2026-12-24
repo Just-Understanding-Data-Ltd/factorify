@@ -27,6 +27,7 @@ import {
   type RetryPolicy,
   transitionRun,
 } from "@domains/factory-runs";
+import { type FactoryStopRow, isHeldBy, letThrough, openStop, stoppedFactories } from "@domains/factories";
 import { workflowKey } from "@factorify/sdk/protocol";
 import { capabilitiesWithRoom, hasCapabilities, markWorkerOffline, registeredByAnother, removeWorker, staleWorkerIds, workerClaimProfile } from "@domains/hosts";
 import { attempt, type ControlPlaneError, decodeStrings, inTransaction, refuse, utcDayStart } from "@factorify/runtime";
@@ -48,6 +49,8 @@ export interface RunClaim {
 
 /** Why a queued run is not claimed. With nothing set, no run ahead of it and a worker without a stop or a lack, the next claim takes it. */
 export interface ClaimExplanation {
+  /** The stop of its factory, when that holds it. */
+  readonly stopped: FactoryStopRow | undefined;
   /** It waits until then before its next attempt. */
   readonly retryAt: string | undefined;
   /** `name@version`; a run without one is never claimed. */
@@ -83,9 +86,10 @@ export const makeDispatch = (db: SqliteDb) => {
   /** A run with its pass mark, so a reader can tell whether its score passes. */
   const getRun = (id: string) => attempt("get", () => findRun(db.orm, id));
 
-  /** The runs in line at `at`, in the order they are claimed, with what each asks of a worker. */
+  /** The runs in line at `at`, in the order they are claimed, with what each asks of a worker. Those that the stop of their factory holds are in none (INV-DISPATCH-095). */
   function* inLine(at: string): Generator<QueuedRun> {
-    for (const run of queuedRuns(db.orm, at)) {
+    const stopped = [...stoppedFactories(db.orm).values()].map((stop) => ({ factoryId: stop.factory_id, butFor: letThrough(stop) }));
+    for (const run of queuedRuns(db.orm, at, stopped)) {
       yield {
         id: run.id,
         queueId: run.queue_id,
@@ -235,7 +239,7 @@ export const makeDispatch = (db: SqliteDb) => {
 
     /** Why no claim takes this queued run now, by the rules `claimNextRun` follows for these workers. Changes nothing. */
     explainClaim: (
-      run: Pick<FactoryRunRow, "id" | "queue_id" | "manifest_json" | "required_capabilities" | "not_before">,
+      run: Pick<FactoryRunRow, "id" | "factory_id" | "root_run_id" | "queue_id" | "manifest_json" | "required_capabilities" | "not_before">,
       workerIds: ReadonlyArray<string>,
       limits: ClaimLimits & { readonly now: Date },
     ): Effect.Effect<ClaimExplanation, ControlPlaneError> =>
@@ -244,6 +248,8 @@ export const makeDispatch = (db: SqliteDb) => {
         const pinned = pinnedWorkflow(run.manifest_json);
         const workflow = pinned && workflowKey(pinned);
         const needs = needsOf(run.required_capabilities);
+        const stop = openStop(db.orm, run.factory_id);
+        const stopped = stop && isHeldBy(stop, run) ? stop : undefined;
         const refusalOf = queueRefusals(limits);
         const queue = refusalOf(run.queue_id);
         const retryAt = run.not_before !== null && waitsForRetry(run.not_before, at) ? run.not_before : undefined;
@@ -258,15 +264,15 @@ export const makeDispatch = (db: SqliteDb) => {
           profile?.status === "online" && workers[index]?.lack === undefined ? [profile] : [],
         );
         let ahead = 0;
-        // A run on a queue that is not active, or whose retry is not due, is in no line.
-        if (workflow !== undefined && retryAt === undefined && (queue === undefined || queue.reason === "full" || queue.reason === "spent")) {
+        // A run that the stop of its factory holds, on a queue that is not active, or whose retry is not due, is in no line.
+        if (workflow !== undefined && stopped === undefined && retryAt === undefined && (queue === undefined || queue.reason === "full" || queue.reason === "spent")) {
           for (const other of inLine(at)) {
             if (other.id === run.id) break;
             const leaves = other.queueId === run.queue_id || refusalOf(other.queueId) === undefined;
             if (leaves && takers.some((taker) => workerLack(taker, other) === undefined)) ahead += 1;
           }
         }
-        return { retryAt, workflow, needs, dailyCap: reachedDailyCap(limits), queue, workers, ahead };
+        return { stopped, retryAt, workflow, needs, dailyCap: reachedDailyCap(limits), queue, workers, ahead };
       }),
 
     /** What stops all queues, or each of these, by the rules that `claimNextRun` follows. Changes nothing. */

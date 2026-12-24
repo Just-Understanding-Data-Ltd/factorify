@@ -1,8 +1,8 @@
 import type { Html } from "effect/ui/html";
 import { runColumns } from "@wb/components/shared/run-columns";
 import { RowsTable } from "@wb/components/ui/data-table";
-import { PageLink } from "@wb/features/dashboard/components/page-link";
-import { Section } from "@wb/features/dashboard/components/section";
+import { PageLink } from "@wb/components/shared/page-link";
+import { Section } from "@wb/components/shared/section";
 import { fmtNumber } from "@wb/lib/format";
 import { WorkbenchRoute, type WorkbenchRouteValue } from "@wb/lib/routes";
 import type { DashboardSnapshotData } from "@wb/lib/types";

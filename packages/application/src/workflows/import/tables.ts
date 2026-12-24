@@ -65,6 +65,10 @@ export const TABLES: ReadonlyArray<Decision> = [
     asGiven: ({ config_json, plugin_config_json }) => config_json === plugin_config_json,
   }),
   unlessHere(t.workflowViews, ["factory's page layout", "factories' page layouts"]),
+  // A factory that is stopped there stays stopped here, or its queued runs would start. One that is stopped here too keeps our stop (rows.ts).
+  { table: t.factoryStops, noun: ["stop of a factory", "stops of factories"], take: "once" },
+  // Whether a person keeps it away. What is left aside is how far it had come.
+  unlessHere(t.supervisors, ["supervisor"], { aside: ["first_seen_at", "next_look_at", "launch_id", "not_started"] }),
   // Schedules and webhooks arrive paused: the other control plane may be started again, and then both would start the runs.
   unlessHere(t.workflowSchedules, ["schedule"], {
     aside: ["status", "next_run_at", "last_run_at", "last_run_id", "total_runs", "skipped_runs", "buffered_pending", "last_error"],

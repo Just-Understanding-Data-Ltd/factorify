@@ -1,9 +1,9 @@
 /** Runs as the pages show them: one run, the filtered list, and the counts behind the dashboard. */
-import { and, asc, avg, count, desc, eq, getColumns, gte, inArray, isNotNull, isNull, lt, max, min, ne, not, notLike, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, avg, count, desc, eq, getColumns, gte, inArray, isNotNull, isNull, lt, max, min, ne, not, notInArray, notLike, or, type SQL, sql } from "drizzle-orm";
 import { type Effect, Record, Schema, Struct } from "effect";
-import { PROPOSAL_FACTORY_ID } from "@factorify/optimizer/proposal";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite } from "@factorify/runtime";
 import { NOTE_MARK } from "@factorify/sdk/protocol";
+import { BUILT_IN_FACTORIES } from "./built-in";
 import { RUN_AI_PASSED_SQL, RUN_HAS_PENDING_APPROVAL_SQL, RUN_MANIFEST_IN_LIST_SQL, RUN_PASS_THRESHOLD_SQL } from "./control-plane-runs";
 import { ATTEMPT_ACTIVITY_KIND } from "./run-attempts";
 import type { RunOutcomes } from "./run-outcomes";
@@ -80,8 +80,8 @@ const matches = (search: string): SQL | undefined => {
 
 const countIf = (condition: SQL | undefined): SQL<number> => sql`COUNT(*) FILTER (WHERE ${condition})`.mapWith(Number);
 
-/** Proposals are runs that nobody reviews, and they say nothing of how the others do. */
-const notAProposal = ne(factoryRuns.factory_id, PROPOSAL_FACTORY_ID);
+/** The runs of Factorify's own factories are nobody's to review, and they say nothing of how the others do. */
+const notOurOwn = notInArray(factoryRuns.factory_id, [...BUILT_IN_FACTORIES]);
 
 /** The id of the run that is listed. It is text: in a select list Drizzle prints a column without its table, and would name another's. */
 const LISTED = sql`factory_runs.id`;
@@ -109,8 +109,8 @@ export const makeRunList = (db: ControlPlaneSqlite) => {
   const filtered = (filter: RunListFilter): SQL | undefined => {
     const search = filter.search?.trim();
     return and(
-      // Proposals are listed by themselves, or as the runs of their factory.
-      filter.factoryId ? eq(factoryRuns.factory_id, filter.factoryId) : notAProposal,
+      // Our own are listed by themselves, or as the runs of their factory.
+      filter.factoryId ? eq(factoryRuns.factory_id, filter.factoryId) : notOurOwn,
       filter.status ? eq(factoryRuns.status, filter.status) : undefined,
       filter.bucket && filter.bucket !== "all" ? BUCKETS[filter.bucket] : undefined,
       filter.stage ? eq(factoryRuns.current_stage, filter.stage) : undefined,
@@ -200,7 +200,7 @@ export const makeRunList = (db: ControlPlaneSqlite) => {
               inArray(factoryEvents.event_type, [...PASSED, ...NOT_PASSED, "run_stage_completed"]),
               gte(factoryEvents.occurred_at, from),
               lt(factoryEvents.occurred_at, until),
-              ne(factoryEvents.factory_id, PROPOSAL_FACTORY_ID),
+              notInArray(factoryEvents.factory_id, [...BUILT_IN_FACTORIES]),
             ),
           )
           .groupBy(factoryEvents.factory_id)
@@ -219,10 +219,10 @@ export const makeRunList = (db: ControlPlaneSqlite) => {
 
     /** When the first run was created, or null when there is none. */
     firstRunAt: (): Effect.Effect<string | null, ControlPlaneError> =>
-      attempt("get", () => db.select({ at: factoryRuns.created_at }).from(factoryRuns).where(notAProposal).orderBy(asc(factoryRuns.created_at)).limit(1).get()?.at ?? null),
+      attempt("get", () => db.select({ at: factoryRuns.created_at }).from(factoryRuns).where(notOurOwn).orderBy(asc(factoryRuns.created_at)).limit(1).get()?.at ?? null),
 
     /** How many runs there are in each bucket, and in all. */
-    analytics: () => attempt("all", () => ({ bucketCounts: db.select({ ...Record.map(BUCKETS, countIf), all: count() }).from(factoryRuns).where(notAProposal).get() ?? {} })),
+    analytics: () => attempt("all", () => ({ bucketCounts: db.select({ ...Record.map(BUCKETS, countIf), all: count() }).from(factoryRuns).where(notOurOwn).get() ?? {} })),
   };
 };
 

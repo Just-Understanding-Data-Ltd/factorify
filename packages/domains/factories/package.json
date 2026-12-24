@@ -14,9 +14,9 @@
     "@domains/bandit-arms": "workspace:*",
     "@domains/factory-runs": "workspace:*",
     "@domains/queues": "workspace:*",
-    "@factorify/optimizer": "workspace:*",
     "@factorify/provider-core": "workspace:*",
     "@factorify/runtime": "workspace:*",
+    "@factorify/supervisor": "workspace:*",
     "drizzle-orm": "catalog:",
     "effect": "catalog:"
   },

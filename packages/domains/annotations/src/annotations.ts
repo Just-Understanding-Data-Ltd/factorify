@@ -3,7 +3,7 @@
  * run did beside another one, or a remark. Every row has the same verdict, note and tags. What else a review
  * page asked for is in `data`, so each factory can have fields of its own.
  */
-import { and, count, desc, eq, inArray, isNotNull, or, type SQL, sql } from "drizzle-orm";
+import { and, count, desc, eq, gt, inArray, isNotNull, lte, or, type SQL, sql } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite, decodeStrings, newId, parseJsonObject } from "@factorify/runtime";
 import type { Annotation, AnnotationVerdict, Remarks } from "@factorify/sdk/protocol";
@@ -66,6 +66,8 @@ export interface AnnotationFilter {
   readonly tag?: string | undefined;
   /** Text in the note, a tag, the page's own fields, or the run's title or id. */
   readonly search?: string | undefined;
+  /** Those after `since` until `until`. */
+  readonly within?: { readonly since: string; readonly until: string } | undefined;
 }
 
 export interface AnnotationPage {
@@ -78,7 +80,7 @@ export interface AnnotationPage {
 const RUN_TITLE = sql`COALESCE((SELECT title FROM factory_runs WHERE factory_runs.id = ${annotations.run_id}), ${annotations.run_id})`.mapWith(String);
 
 const matches = (filter: AnnotationFilter): SQL | undefined => {
-  const { factoryId, runId, verdict, reviewer, review, tag } = filter;
+  const { factoryId, runId, verdict, reviewer, review, tag, within } = filter;
   const search = filter.search?.trim().toLowerCase();
   const holds = (text: SQL | typeof annotations.note) => sql`instr(lower(${text}), ${search}) > 0`;
   return and(
@@ -87,6 +89,7 @@ const matches = (filter: AnnotationFilter): SQL | undefined => {
     verdict ? eq(annotations.verdict, verdict) : undefined,
     reviewer ? eq(annotations.reviewer, reviewer) : undefined,
     review ? eq(annotations.review, review) : undefined,
+    within ? and(gt(annotations.created_at, within.since), lte(annotations.created_at, within.until)) : undefined,
     tag ? sql`EXISTS (SELECT 1 FROM json_each(${annotations.tags_json}) WHERE value = ${tag})` : undefined,
     search ? or(holds(annotations.note), holds(sql`${annotations.tags_json}`), holds(sql`${annotations.data_json}`), holds(sql`${annotations.run_id}`), holds(RUN_TITLE)) : undefined,
   );

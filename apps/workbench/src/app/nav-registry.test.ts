@@ -7,6 +7,7 @@ const items = [...WORKBENCH_NAV.flatMap((group) => group.items), ...WORKBENCH_SE
 it("leads to each page by its address", () => {
   expect(items.map((item) => [item.label, "href" in item ? item.href : WorkbenchRoute.print(item.route)])).toEqual([
     ["Dashboard", "/"],
+    ["Notifications", "/notifications"],
     ["Workflows", "/workflows"],
     ["Schedules", "/schedules"],
     ["Queue", "/queue?bucket=human-approval"],
@@ -33,6 +34,7 @@ it("marks one item for each page, and names the page after it", () => {
   const at = (route: WorkbenchRouteValue) => [items.filter((item) => "route" in item && isShown(item, route)).map((item) => item.label), pageTitleForRoute(route)];
   for (const item of items) if ("route" in item) expect(at(item.route)).toEqual([[item.label], item.label]);
   const params = { runId: "run-1" };
+  expect(at(WorkbenchRoute.Factory({ params: { factoryId: "articles" } }))).toEqual([["Dashboard"], "Factory"]);
   expect(at(WorkbenchRoute.WorkflowDetail({ params, search: {} }))).toEqual([["Workflows"], "Workflow Run"]);
   expect(at(WorkbenchRoute.LegacyRunDetail({ params }))).toEqual([["Workflows"], "Workflow Run"]);
   expect(at(WorkbenchRoute.AnnotateRun({ params, search: {} }))).toEqual([["Review"], "Review"]);

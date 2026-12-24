@@ -1,0 +1,113 @@
+/** The code of the factories that an agent looks after: where it is, whether it can be used as it is now, and using it. */
+import { realpathSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { definitionOf, importPluginFile, type PluginFile } from "@factorify/application/control-plane/worker";
+import { buildSanitizedOAuthEnv, quickCommand, runProcess } from "@factorify/provider-core/node";
+import type { AnyWorkflow, Tool } from "@factorify/sdk";
+import { Effect, Option, Schema } from "effect";
+import { programEnvironment } from "../machine-share";
+import { freshAddress } from "./fresh-import";
+
+/** A factory that an agent looks after, and whose code this machine has. */
+export interface SupervisedFactory {
+  readonly id: string;
+  /** Where its code is, and that agent works. */
+  readonly folder: string;
+  /** The agent's own tools, as the code in use has them. */
+  readonly tools: () => ReadonlyArray<Tool>;
+  /** Fails with why the code cannot be used as it is in the folder now. */
+  readonly check: Effect.Effect<void, string>;
+  /** Import the code as it is in the folder now, and answer its workflows. When it fails, with why, the code stays what it was. */
+  readonly load: Effect.Effect<ReadonlyArray<AnyWorkflow>, string>;
+}
+
+/** What check-program.ts prints: the last line, as the code may print something of its own. */
+export const CheckAnswer = Schema.fromJsonString(Schema.Struct({ problem: Schema.optionalKey(Schema.String), definition: Schema.String }));
+const decodeAnswer = Schema.decodeOption(CheckAnswer);
+const CHECK_PROGRAM = fileURLToPath(new URL("./check-program.ts", import.meta.url));
+const CHECK_MINUTES = 5;
+const MAX_PRINTED = 16 * 1024 * 1024;
+
+const FACTORIFY = resolve(fileURLToPath(new URL("../../../../", import.meta.url)));
+/** What the programs that work on the code are given of this process's environment, which leaves its secrets out. */
+export const environment = () => buildSanitizedOAuthEnv(programEnvironment(false));
+
+/**
+ * The checkout that holds a vertical, because what the vertical imports may be anywhere in it. The vertical's own
+ * folder when it is in none, or only stands in a checkout of Factorify's.
+ */
+const folderOf = (vertical: string): Effect.Effect<string> =>
+  Effect.gen(function* () {
+    const git = (...args: ReadonlyArray<string>) => quickCommand("git", ["-C", vertical, ...args], environment());
+    const { code, stdout } = yield* git("rev-parse", "--show-toplevel");
+    const root = stdout.trimEnd();
+    if (code !== 0 || root === FACTORIFY) return vertical;
+    const isIgnored = (yield* git("check-ignore", "--quiet", vertical)).code === 0;
+    return isIgnored ? vertical : root;
+  });
+
+const Item = Schema.StructWithRest(Schema.Struct({ id: Schema.String }), [Schema.Record(Schema.String, Schema.Json)]);
+const Definition = Schema.fromJsonString(Schema.Struct({ factories: Schema.Array(Item), rubrics: Schema.Array(Item), arms: Schema.Array(Item) }));
+const decodeDefinition = Schema.decodeOption(Definition);
+const KINDS = [["factories", "factory"], ["rubrics", "rubric"], ["arms", "arm"]] as const;
+
+/** What differs between two versions of a vertical in what it says as data, such as `rubric films (passThreshold)`. */
+export const whatDiffers = (before: string, after: string): ReadonlyArray<string> => {
+  if (before === after) return [];
+  const [was, is] = [decodeDefinition(before), decodeDefinition(after)].map(Option.getOrUndefined);
+  if (was === undefined || is === undefined) return ["what the vertical exports"];
+  const found = KINDS.flatMap(([kind, name]) => {
+    const fieldsOf = (definition: typeof Definition.Type, id: string): Schema.JsonObject => definition[kind].find((item) => item.id === id) ?? {};
+    return [...new Set([...was[kind], ...is[kind]].map(({ id }) => id))].flatMap((id) => {
+      const [then, now] = [fieldsOf(was, id), fieldsOf(is, id)];
+      const fields = [...new Set([...Object.keys(then), ...Object.keys(now)])].filter((field) => JSON.stringify(then[field]) !== JSON.stringify(now[field]));
+      return fields.length === 0 ? [] : [`${name} ${id} (${fields.join(", ")})`];
+    });
+  });
+  return found.length === 0 ? ["the vertical itself"] : found;
+};
+
+/** The code of one vertical, which all its factories share. */
+export const verticalCode = (
+  file: PluginFile,
+  partsOf: (exported: object | undefined) => { readonly workflows: ReadonlyArray<AnyWorkflow>; readonly toolsOf: (factoryId: string) => ReadonlyArray<Tool> },
+): Effect.Effect<Omit<SupervisedFactory, "id" | "tools"> & { readonly toolsOf: (factoryId: string) => ReadonlyArray<Tool> }> =>
+  Effect.gen(function* () {
+    // Modules go by their real place, also when the vertical is a link.
+    const entryFile = realpathSync(file.entryFile);
+    const folder = yield* folderOf(dirname(entryFile));
+    const definition = definitionOf(file.exported);
+    let { toolsOf } = partsOf(file.exported);
+
+    const check = Effect.gen(function* () {
+      let printed = "";
+      const end = yield* runProcess({
+        process: { bin: process.execPath, args: [...process.execArgv, CHECK_PROGRAM, file.source, entryFile], env: environment() },
+        cwd: process.cwd(),
+        timeoutMs: CHECK_MINUTES * 60_000,
+        onStdout: (text) => {
+          printed = (printed + text).slice(-MAX_PRINTED);
+        },
+      });
+      const answer = Option.getOrUndefined(decodeAnswer(printed.trimEnd().split("\n").at(-1) ?? ""));
+      if (answer === undefined) {
+        return yield* Effect.fail(end?.timedOut ? `It was not loaded after ${CHECK_MINUTES} minutes` : `It ended before it was loaded. ${end?.stderr ?? ""}`.trimEnd());
+      }
+      if (answer.problem !== undefined) return yield* Effect.fail(answer.problem);
+      const changed = whatDiffers(definition, answer.definition);
+      if (changed.length === 0) return;
+      return yield* Effect.fail(
+        `Only a person decides this, and it is not what Factorify was started with: ${changed.join("; ")}. If you changed it, put it back and tell them what you suggest. If they did, tell them that it is used once Factorify is started again`,
+      );
+    });
+
+    const load = Effect.gen(function* () {
+      const { exported, problem } = yield* importPluginFile({ ...file, entryFile }, freshAddress(entryFile, folder));
+      if (problem !== undefined) return yield* Effect.fail(problem);
+      const parts = partsOf(exported);
+      toolsOf = parts.toolsOf;
+      return parts.workflows;
+    });
+    return { folder, check, load, toolsOf: (factoryId) => toolsOf(factoryId) };
+  });

@@ -6,12 +6,12 @@ import { entryDrawing } from "@wb/components/shared/entry-drawing";
 import { GraphCanvas } from "@wb/components/shared/graph-canvas";
 import { StatusBadge } from "@wb/components/shared/status-badge";
 import { FromNow } from "@wb/components/shared/when";
-import { PageLink } from "@wb/features/dashboard/components/page-link";
-import { Section } from "@wb/features/dashboard/components/section";
+import { PageLink } from "@wb/components/shared/page-link";
+import { Section } from "@wb/components/shared/section";
 import { FactoryShapeQuery } from "@wb/features/dashboard/queries";
 import { Icon } from "@wb/lib/icon";
 import { ChevronDownIcon } from "@wb/lib/icons";
-import { navigatePush, WorkbenchRoute } from "@wb/lib/routes";
+import { factoryPage, navigatePush, WorkbenchRoute, type WorkbenchRouteValue } from "@wb/lib/routes";
 import type { FactoryRow } from "@wb/lib/types";
 import { cn } from "@wb/lib/utils";
 
@@ -56,6 +56,7 @@ export const FactoriesSection = <Msg>(
     /** The one whose latest run is shown. */
     readonly opened: string | null;
     readonly onOpen: (factoryId: string | null) => Msg;
+    readonly onGo: (route: WorkbenchRouteValue) => Msg;
   },
 ) =>
   opts.factories.length === 0
@@ -63,30 +64,26 @@ export const FactoriesSection = <Msg>(
     : Section(
         h,
         { title: "Factories" },
-        ...opts.factories.map(({ id, name, workflow_name, workflow_version: version }) => {
+        ...opts.factories.map(({ id, name, stopped, workflow_name, workflow_version: version }) => {
           const workflow = workflow_name && version ? workflowKey({ name: workflow_name, version }) : null;
           const isOpen = opts.opened === id;
-          const called = [
-            h.span.class("min-w-0 text-sm font-medium text-foreground").children(name),
-            workflow === null
-              ? h.span.class("text-xs text-amber-200").children("No workflow, so it can take no runs")
-              : h.span.class("font-mono text-xs break-all text-muted-foreground").children(workflow),
-          ];
-          const row = "flex w-full items-center gap-4 px-3 py-3 sm:px-4";
-          const words = "flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5";
-          if (workflow === null) return h.div.key(id).class(row).children(h.span.class(words).children(called));
           return h.div.key(id).children(
-            h.button
-              .attrs({ type: "button", "aria-expanded": isOpen ? "true" : "false" })
-              .class(cn(row, "group rounded-xl text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"))
-              .on("click", () => opts.onOpen(isOpen ? null : id))
-              .children(
-                h.span.class(words).children(called),
-                h.span.class("flex shrink-0 items-center gap-1 text-xs text-muted-foreground transition-colors group-hover:text-foreground").children(
-                  "Latest run",
-                  Icon(h, ChevronDownIcon, { class: cn("size-3.5 transition-transform", isOpen && "rotate-180") }),
-                ),
+            h.div.class("flex w-full items-center gap-4 px-3 py-3 sm:px-4").children(
+              h.div.class("flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5").children(
+                PageLink(h, factoryPage(id), opts.onGo).class("min-w-0 text-sm font-medium text-foreground").children(name),
+                workflow === null
+                  ? h.span.class("text-xs text-amber-200").children("No workflow, so it can take no runs")
+                  : h.span.class("font-mono text-xs break-all text-muted-foreground").children(workflow),
+                stopped ? StatusBadge(h, "stopped") : null,
               ),
+              workflow === null
+                ? null
+                : h.button
+                    .attrs({ type: "button", "aria-expanded": isOpen ? "true" : "false", "aria-label": `Latest run of ${name}` })
+                    .class("flex shrink-0 items-center gap-1 rounded-sm text-xs text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring")
+                    .on("click", () => opts.onOpen(isOpen ? null : id))
+                    .children("Latest run", Icon(h, ChevronDownIcon, { class: cn("size-3.5 transition-transform", isOpen && "rotate-180") })),
+            ),
             isOpen ? h.div.class("px-3 pb-3 sm:px-4").children(FactoryShape(h, { props: { factoryId: id, now: opts.now } })) : null,
           );
         }),

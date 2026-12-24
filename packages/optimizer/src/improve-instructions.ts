@@ -3,10 +3,10 @@
  * better instructions for one of its agents. Everything it knows is in its input, frozen when the run is
  * created. It changes nothing itself: the control plane makes a candidate arm of an answer that was accepted.
  */
-import { Agent, agent, defineFactory, definePlugin, step, StepError, workflow } from "@factorify/sdk";
+import { Agent, agent, asData, defineFactory, definePlugin, step, StepError, workflow } from "@factorify/sdk";
 import type { AgentChoice } from "@factorify/sdk/protocol";
-import { Effect, type Schema } from "effect";
-import { asSent, Proposal, PROPOSAL_FACTORY_ID, ProposalInput } from "./proposal";
+import { Effect } from "effect";
+import { Proposal, PROPOSAL_FACTORY_ID, ProposalInput } from "./proposal";
 
 /** The step whose value is the answer once it was accepted. */
 export const ACCEPTED_STEP = "accept";
@@ -25,8 +25,6 @@ const proposalProblem = (current: string, proposed: Proposal): string | undefine
   if (proposed.instructions.length > most) return `It proposes ${proposed.instructions.length} characters of instructions; at most ${most} are accepted`;
   return undefined;
 };
-
-const asData = (tag: string, value: Schema.Json): string => `<${tag}>\n${asSent(value)}\n</${tag}>`;
 
 export const reflectionPrompt = ({ agent: name, targetFactoryId, instructions, keep, traces, goodExamples, learnFrom }: ProposalInput): string => {
   const header = [

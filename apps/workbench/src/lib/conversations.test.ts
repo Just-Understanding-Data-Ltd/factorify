@@ -20,6 +20,8 @@ describe("the conversations of a run", () => {
     expect(names(session("a"), session("b", { created_at: at(3) }), copy("c", "b", 5))).toEqual(["draft: Conversation 1", "draft: Conversation 2", "draft: Copy of conversation 2"]);
     // What it was copied from is gone.
     expect(names(copy("b", "a", 5))).toEqual(["draft: Copy 1"]);
+    // It goes on from an earlier run.
+    expect(names(session("b", { parent_session_id: "a" }))).toEqual(["draft"]);
   });
 });
 

@@ -245,6 +245,9 @@ importers:
       '@factorify/sdk':
         specifier: workspace:*
         version: link:../sdk
+      '@factorify/supervisor':
+        specifier: workspace:*
+        version: link:../supervisor
       drizzle-orm:
         specifier: 'catalog:'
         version: 1.0.0-rc.4(@cloudflare/workers-types@5.20261217.1)(@effect/sql-d1@4.2.1(effect@4.2.1))(@effect/sql-pg@4.2.1(effect@4.2.1))(@opentelemetry/api@1.9.0)(@types/mssql@9.1.11)(@types/pg@8.23.1)(effect@4.2.1)(mssql@11.0.2)(pg@8.23.1)(typebox@1.3.27)(zod@4.6.6)
@@ -387,15 +390,15 @@ importers:
       '@domains/queues':
         specifier: workspace:*
         version: link:../queues
-      '@factorify/optimizer':
-        specifier: workspace:*
-        version: link:../../optimizer
       '@factorify/provider-core':
         specifier: workspace:*
         version: link:../../providers/core
       '@factorify/runtime':
         specifier: workspace:*
         version: link:../../runtime
+      '@factorify/supervisor':
+        specifier: workspace:*
+        version: link:../../supervisor
       drizzle-orm:
         specifier: 'catalog:'
         version: 1.0.0-rc.4(@cloudflare/workers-types@5.20261217.1)(@effect/sql-d1@4.2.1(effect@4.2.1))(@effect/sql-pg@4.2.1(effect@4.2.1))(@opentelemetry/api@1.9.0)(@types/mssql@9.1.11)(@types/pg@8.23.1)(effect@4.2.1)(mssql@11.0.2)(pg@8.23.1)(typebox@1.3.27)(zod@4.6.6)
@@ -424,6 +427,9 @@ importers:
       '@factorify/sdk':
         specifier: workspace:*
         version: link:../../sdk
+      '@factorify/supervisor':
+        specifier: workspace:*
+        version: link:../../supervisor
       drizzle-orm:
         specifier: 'catalog:'
         version: 1.0.0-rc.4(@cloudflare/workers-types@5.20261217.1)(@effect/sql-d1@4.2.1(effect@4.2.1))(@effect/sql-pg@4.2.1(effect@4.2.1))(@opentelemetry/api@1.9.0)(@types/mssql@9.1.11)(@types/pg@8.23.1)(effect@4.2.1)(mssql@11.0.2)(pg@8.23.1)(typebox@1.3.27)(zod@4.6.6)
@@ -786,6 +792,15 @@ importers:
         specifier: 'catalog:'
         version: 4.2.1
 
+  packages/supervisor:
+    dependencies:
+      '@factorify/sdk':
+        specifier: workspace:*
+        version: link:../sdk
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+
   packages/testing:
     dependencies:
       drizzle-orm:
@@ -846,6 +861,9 @@ importers:
       '@factorify/sdk':
         specifier: workspace:*
         version: link:../sdk
+      '@factorify/supervisor':
+        specifier: workspace:*
+        version: link:../supervisor
       effect:
         specifier: 'catalog:'
         version: 4.2.1

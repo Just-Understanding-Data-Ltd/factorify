@@ -1,8 +1,10 @@
 /** Whether everything is set up, in plain words, and what to do about what is not. It only reads. */
 import { Effect } from "effect";
-import type { Alert } from "@domains/audit";
+import { type Alert, waitsForYou } from "@domains/audit";
+import { stoppedFactories } from "@domains/factories";
 import type { ConfigWarning } from "@factorify/config";
 import type { Worker } from "@domains/hosts";
+import { attempt } from "@factorify/runtime";
 import { type Backup, newestBackup } from "../backup";
 import { claimLimits } from "../claim-rules";
 import { configWarnings } from "../configured-queues";
@@ -11,11 +13,11 @@ import { queueRules } from "../queue-limit";
 import type { Finding, SystemDiagnosis } from "../../platform/schemas-diagnosis";
 import type { ControlPlaneDeps } from "../../platform/use-case";
 import { ago, BUILD_PAGE, counted, listed, loweredBy, oneLine, sentence, START_WORKER, whySlowed } from "../../platform/words";
-import { isDraining, lastHeardFrom, nameOf, NAMED, reachedDailyCap, resumeQueue, spentQueue, WHY_THEY_FAIL, workflowsOf } from "./parts";
+import { factoryStopped, isDraining, lastHeardFrom, nameOf, NAMED, reachedDailyCap, resumeQueue, spentQueue, WHY_THEY_FAIL, workflowsOf } from "./parts";
 
 type Deps = Pick<
   ControlPlaneDeps,
-  "configStore" | "dispatch" | "workerRegistry" | "instrumentation" | "alerts" | "runtimeMetrics" | "build" | "r2Config"
+  "db" | "configStore" | "dispatch" | "workerRegistry" | "instrumentation" | "alerts" | "runtimeMetrics" | "build" | "r2Config"
 >;
 type Queue = Effect.Success<ReturnType<Dispatch["listQueues"]>>[number];
 
@@ -148,7 +150,7 @@ const allQueues = (queues: ReadonlyArray<Queue>, repeatedFailures: number): Read
 };
 
 const openAlerts = (alerts: ReadonlyArray<Alert>, now: number): Finding => {
-  const open = alerts.filter(({ acknowledged }) => acknowledged === 0);
+  const open = alerts.filter(waitsForYou);
   const [latest] = open;
   if (latest === undefined) return { code: "alerts", text: "No alert is open." };
   return {
@@ -204,6 +206,7 @@ export const diagnoseSystem = Effect.fnUntraced(function* (deps: Deps) {
     queues.map(({ id }) => id),
     { ...claimLimits(config), now: new Date(now) },
   );
+  const stops = yield* attempt("all", () => [...stoppedFactories(deps.db.orm).values()]);
   const backup = yield* newestBackup(deps, new Date(now));
   const waiting: Finding = {
     code: "runs_without_worker",
@@ -220,6 +223,7 @@ export const diagnoseSystem = Effect.fnUntraced(function* (deps: Deps) {
       ...(workers.length > 0 ? [] : [{ code: "no_worker", text: "No worker is registered, so no run is carried out.", todo: `Start one: ${START_WORKER}` }]),
       ...(online.length > 0 ? withoutWorker(yield* deps.dispatch.unservedRuns(online)) : workers.length > 0 && queued > 0 ? [waiting] : []),
       ...withoutWorkflow(needed.filter(([workflow]) => having(workflow).length === 0)),
+      ...stops.map((stop) => factoryStopped(`The factory "${stop.factory_id}"`, stop, now)),
       ...allQueues(queues, rules.repeatedFailures),
       ...(dailyCap ? [reachedDailyCap(dailyCap, now)] : []),
       ...[...refusals].flatMap(([id, refusal]) => (refusal.reason === "spent" ? [spentQueue(`The queue "${id}"`, id, refusal, now)] : [])),

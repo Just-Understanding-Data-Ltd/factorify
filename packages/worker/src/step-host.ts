@@ -3,7 +3,7 @@ import { mkdirSync, utimesSync } from "node:fs";
 import { type ClaimSpendLimits, paidCallRefusal, runFolderPath } from "@factorify/application/control-plane/worker";
 import { isRateLimitSignature } from "@factorify/media-core";
 import { StepError, type StepHost, type HostTools } from "@factorify/sdk";
-import type { StepUsage } from "@factorify/sdk/protocol";
+import { standingSessionId, type StepUsage } from "@factorify/sdk/protocol";
 import { agentCapability, choiceOf } from "@factorify/sdk/settings";
 import { Effect } from "effect";
 import { DEFAULT_AGENT_WORKSPACE_ROOT } from "./agent-bridge";
@@ -74,7 +74,7 @@ export const makeStepHost = (job: {
     return {
       folder,
       addCost: ({ millicents, providerId }) => record({ costMillicents: millicents, providerId }),
-      askAgent: ({ agent, instanceId, model, reasoning, options, prompt, cutOff, thread, timeoutSec, tools }) =>
+      askAgent: ({ agent, instanceId, model, reasoning, options, prompt, cutOff, thread, standing, timeoutSec, tools }) =>
         Effect.suspend(() => {
           const capability = agentCapability(instanceId);
           if (!queues.has(capability)) {
@@ -82,9 +82,9 @@ export const makeStepHost = (job: {
           }
           asked += 1;
           // ":" cannot be in a step's name, so no two questions of a run share a conversation.
-          const sessionId = `${run.id}:${name}:${run.attempts}:${asked}`;
+          const sessionId = standing ? standingSessionId(run.id) : `${run.id}:${name}:${run.attempts}:${asked}`;
           const bill = openBill();
-          return askAgent(site, {
+          return askAgent(standing ? { ...site, folder: standing.folder } : site, {
             prompt,
             cutOff,
             provider: instanceId,
@@ -92,6 +92,7 @@ export const makeStepHost = (job: {
             reasoning,
             options,
             thread,
+            standing,
             timeoutSec,
             tools,
             sessionId,

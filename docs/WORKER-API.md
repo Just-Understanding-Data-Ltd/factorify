@@ -113,6 +113,8 @@ Each call about a run names it and the `attempt`, which is the `attempts` of the
 | `PUT /v1/factories/{factoryId}/approval` | operator | Choose who approves a factory's work, over what its code says |
 | `POST /v1/factories/{factoryId}/approval/reset` | operator | Go back to who approves a factory's work by its code |
 | `POST /v1/factories/{factoryId}/approval/apply` | operator | Let the runs of a factory go on that wait for a person already, where its rule as it stands now would not have asked |
+| `POST /v1/factories/{factoryId}/stop` | operator | Stop a factory: none of its queued runs starts until it is started again |
+| `POST /v1/factories/{factoryId}/start` | operator | Start a factory that was stopped, whoever stopped it |
 | `GET /v1/runs/{runId}/enrichments` | operator | List the enrichments recorded for a run |
 | `POST /v1/runs/{runId}/enrichments` | worker | Record what an enricher found out about a run, such as tags or a transcript |
 | `GET /v1/runs` | operator | Page through runs, newest first, filtered by factory, status, bucket, step, parent or text |
@@ -200,8 +202,20 @@ Each call about a run names it and the `attempt`, which is the `attempts` of the
 | `GET /v1/analytics/outcomes` | operator | Read what came of the runs in a range of days: how many passed and how many did not, their scores and what was billed |
 | `GET /v1/audit` | operator | Page through the audit log, newest first, by keyset cursor |
 | `GET /v1/spend` | operator | Read what was billed today (UTC) and in all, the total of each provider, and the configured spend caps |
-| `GET /v1/alerts` | operator | List the alerts raised by queues, runs and spend caps, the open ones first |
+| `GET /v1/alerts` | operator | List what people were told of: what queues, runs and spend caps ran into, and what supervisors did |
 | `POST /v1/alerts/{alertId}/ack` | operator | Acknowledge an alert so it stops showing as open |
+| `POST /v1/alerts/ack-all` | operator | Acknowledge every open alert |
+| `GET /v1/factories/{factoryId}/supervisor` | operator | Read how the supervisor of a factory stands: its settings, what it is doing or when it looks next, and what it found and did before |
+| `POST /v1/factories/{factoryId}/supervisor/look` | operator | Have the supervisor of a factory look now, also when nothing is new, and tell it something if you like |
+| `POST /v1/factories/{factoryId}/supervisor/stop` | operator | End what the supervisor of a factory is doing, whatever that is. It comes back after its usual time and is told that you ended it |
+| `PUT /v1/factories/{factoryId}/supervisor` | operator | Turn the supervisor of a factory off, which also ends what it is doing, or on again |
+| `POST /v1/workers/{workerId}/supervision/news` | worker | Read what is new of the factory that a launch looks after, since its supervisor's last look that came to its end |
+| `POST /v1/workers/{workerId}/supervision/read-run` | worker | Read a run of the factory that a launch looks after: its input, steps, scores and files, and what people said of it |
+| `POST /v1/workers/{workerId}/supervision/stop-factory` | worker | Stop the factory that a launch looks after, as its supervisor |
+| `POST /v1/workers/{workerId}/supervision/start-factory` | worker | Start the factory again that its supervisor stopped |
+| `POST /v1/workers/{workerId}/supervision/record-change` | worker | Count a change of the factory's code that its supervisor is about to use, and read how many more it may use for this problem |
+| `POST /v1/workers/{workerId}/supervision/make-again` | worker | Send one run of the factory back to a step, which is done again with all that follows, also while its supervisor keeps the factory stopped |
+| `POST /v1/workers/{workerId}/supervision/tell` | worker | Put a message of a supervisor into the list of notifications |
 | `GET /v1/factories/{factoryId}/economics` | operator | Read what the work of a factory cost, split into making, rework, scrap and stopped runs, and what one good unit of it did |
 | `GET /v1/bandits` | operator | List the arms with how well each does, how sure that is, and which to retire, factory by factory |
 | `POST /v1/bandits/arms` | operator | Create a bandit arm from an operator-typed config, stamped with its role and config hash |

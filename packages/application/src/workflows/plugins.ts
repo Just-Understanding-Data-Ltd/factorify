@@ -12,6 +12,8 @@ import {
   type RewardFormula,
   RewardFormulaSchema,
   sharedId,
+  SupervisorSchema,
+  type SupervisorSettings,
   UnitSchema,
   VerticalArmSpecSchema,
   VerticalFactoryCoreSchema,
@@ -19,13 +21,15 @@ import {
   VerticalRubricSpecSchema,
 } from "@factorify/sdk/factory-settings";
 import { ReviewSettingsSchema, WorkflowSchemasSchema } from "@factorify/sdk/protocol";
+import { choose } from "@factorify/sdk/settings";
+import { PROVIDER_CATALOG, settingsForProtocol } from "@factorify/provider-registry/catalog";
 import { checkArmAgents } from "./arm-agents";
 import { inTransaction, isJsonObject, parseJsonObject } from "@factorify/runtime";
 import type { SqliteDb } from "../platform/db/sqlite";
 import { ControlPlaneError } from "../platform/schemas";
 import { refuse } from "../platform/use-case";
 import { oneLine, quoted } from "../platform/words";
-import { importPluginFiles } from "./plugin-files";
+import { definitionOf, importPluginFiles } from "./plugin-files";
 
 const PluginHeaderSchema = Schema.fromJsonString(
   Schema.Struct({
@@ -72,15 +76,6 @@ const decodeItems = <A>(
     }),
   );
 
-/**
- * A workflow is code; only its name and version are data, so only those take part in the check below.
- * Earlier versions are for workers: each run here says which version it carries out.
- */
-const workflowAsRef = (key: string, value: object | string | number | boolean | null | undefined) =>
-  key === "previousWorkflows" ? undefined : key === "workflow" && value instanceof Object && "name" in value && "version" in value
-    ? { name: value.name, version: value.version }
-    : value;
-
 const decodeImprove = Schema.decodeUnknownResult(ImproveSchema);
 
 /** What a factory's `improve` holds, or why it cannot be used. */
@@ -100,6 +95,23 @@ const readImprove = (
   }
   return Result.map(measuredLearning(improve.success, reward), () => improve.success);
 };
+
+const decodeSupervisor = Schema.decodeUnknownResult(SupervisorSchema);
+
+/** The providers that are set up, as far as it matters which agent each of them runs. */
+type SetUp = ReadonlyArray<Pick<PublicProviderView, "providerId" | "protocol">>;
+
+/** What a factory's `supervisor` holds, or why it cannot be used. A provider that is not known here may be set up later. */
+const readSupervisor = (given: Schema.Json, providers: SetUp): Result.Result<SupervisorSettings, string> =>
+  Result.gen(function* () {
+    const supervisor = yield* Result.mapError(decodeSupervisor(given), ({ message }) => `has an invalid supervisor (${oneLine(message)})`);
+    const { choice } = yield* choose({}, { agent: supervisor.agent });
+    const protocolOf = (id: string) => providers.find(({ providerId }) => providerId === id)?.protocol ?? PROVIDER_CATALOG.find((info) => info.id === id)?.protocol;
+    const protocol = protocolOf(choice.instanceId);
+    if (protocol === undefined || settingsForProtocol(protocol).takesTools) return supervisor;
+    const able = PROVIDER_CATALOG.filter((info) => settingsForProtocol(info.protocol).takesTools).map(({ displayName }) => displayName);
+    return yield* Result.fail(`has a supervisor that asks "${choice.instanceId}", whose agents take no tools. These do: ${able.join(", ")}`);
+  });
 
 /** The arms that their workflows can read, as far as these say what an arm can set, and what to say of the rest. */
 const readableArms = (source: string, factories: FactorifyVerticalPlugin["factories"], arms: FactorifyVerticalPlugin["arms"]) => {
@@ -137,10 +149,10 @@ interface CheckedVertical {
  * it, and a setting that makes no sense is left out, so one typo never hides a whole vertical or stores
  * what cannot be used.
  *
- * `taken` says who has each factory id. Verticals that are loaded together share it.
+ * `taken` says who has each factory id. Verticals that are loaded together share it. `providers` are those that are set up.
  */
-export const checkVerticalPlugin = (source: string, candidate: object | undefined, taken = new Map<string, string>()): CheckedVertical => {
-  const header = decodeHeader(JSON.stringify(candidate ?? null, workflowAsRef));
+export const checkVerticalPlugin = (source: string, candidate: object | undefined, taken = new Map<string, string>(), providers: SetUp = []): CheckedVertical => {
+  const header = decodeHeader(definitionOf(candidate));
   if (Option.isNone(header)) {
     return {
       plugin: null,
@@ -168,10 +180,11 @@ export const checkVerticalPlugin = (source: string, candidate: object | undefine
         };
         const reward = optIn("reward", (given) => Result.mapError(decodeReward(given), ({ message }) => `has an invalid reward (${message})`), "its arms earn by score alone");
         const improve = optIn("improve", (given) => readImprove(given, core.agents, reward), "nothing will propose improvements to it");
+        const supervisor = optIn("supervisor", (given) => readSupervisor(given, providers), "nobody looks after it");
         const schemas = optIn("schemas", (given) => Result.mapError(decodeSchemas(given), ({ message }) => `has schemas that cannot be read (${oneLine(message)})`), "what its runs and arms are given is not checked");
         const review = optIn("review", (given) => Result.mapError(decodeReview(given), ({ message }) => `has an invalid review (${message})`), "its review page has the default settings");
         const unit = optIn("unit", (given) => Result.mapError(decodeUnit(given), ({ message }) => `has an invalid unit (${message})`), "its costs are not told for each piece of work");
-        return { ...core, ...(schemas ? { schemas } : {}), ...(improve ? { improve } : {}), ...(reward ? { reward } : {}), ...(review ? { review } : {}), ...(unit ? { unit } : {}) };
+        return { ...core, ...(schemas ? { schemas } : {}), ...(improve ? { improve } : {}), ...(supervisor ? { supervisor } : {}), ...(reward ? { reward } : {}), ...(review ? { review } : {}), ...(unit ? { unit } : {}) };
       }),
     (item, index, why) =>
       jsonField(item, "workflow") === undefined
@@ -226,6 +239,7 @@ export const writeVerticalPlugin = (db: SqliteDb, plugin: FactorifyVerticalPlugi
       payload_schema_json: JSON.stringify(f.schemas ?? {}),
       reward_json: f.reward ? JSON.stringify(f.reward) : null,
       improve_json: f.improve ? JSON.stringify(f.improve) : null,
+      supervisor_json: f.supervisor ? JSON.stringify(f.supervisor) : null,
       unit_name: f.unit?.name ?? null,
       updated_at: at,
     });
@@ -291,7 +305,7 @@ const outdatedArms = (db: SqliteDb, source: string, { factories }: FactorifyVert
     return found;
   });
 
-/** `providers` says which models and settings each provider offers, to check the arms with. */
+/** `providers` says which models and settings each provider offers, to check the arms and the supervisors with. */
 export const loadVerticalPluginsFromDir = (
   db: SqliteDb,
   verticalsDir: string,
@@ -305,7 +319,7 @@ export const loadVerticalPluginsFromDir = (
         yield* Effect.logError(problem);
         continue;
       }
-      const { hints, ...checked } = checkVerticalPlugin(source, exported, taken);
+      const { hints, ...checked } = checkVerticalPlugin(source, exported, taken, providers);
       const usable = checked.plugin ? yield* withoutUnusableArms(source, checked.plugin, providers) : undefined;
       const warnings = [...checked.warnings, ...(usable?.warnings ?? [])];
       for (const warning of [...warnings, ...hints]) yield* Effect.logWarning(warning);

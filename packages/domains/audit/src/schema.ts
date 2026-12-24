@@ -8,7 +8,8 @@ import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
  */
 
 /**
- * An operator alert (an andon cord pull, for example), deduplicated by key within a cooldown.
+ * Something that a person is told of: a queue that keeps failing, or what a supervisor did. Deduplicated by key within
+ * a cooldown.
  */
 export const alerts = sqliteTable(
   "alerts",
@@ -23,6 +24,11 @@ export const alerts = sqliteTable(
     /** 0 or 1; served as a number. */
     acknowledged: integer("acknowledged").notNull().default(0),
     created_at: text("created_at").notNull(),
+    /** The factory and the run that it is about, where it is about one. */
+    factory_id: text("factory_id"),
+    run_id: text("run_id"),
+    /** 1 when it waits for a person to do something, and 0 when they are only told. */
+    needs_you: integer("needs_you").notNull().default(1),
   },
   // The DDL orders created_at DESC; the phase B baseline migration must keep that order.
   (t) => [index("idx_alerts_dedupe").on(t.dedupe_key, t.created_at)],

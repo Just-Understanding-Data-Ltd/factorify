@@ -12,6 +12,9 @@ export interface NamedConversation {
   readonly name: string;
 }
 
+/** Whether a conversation is no copy. One that goes on from an earlier run is none either, though it names that one. */
+export const isOriginal = ({ forked_from_turn }: Pick<SessionRow, "forked_from_turn">): boolean => forked_from_turn === null;
+
 /** The conversations in the order in which they began, each by the step that asked and, if that has several, which one it is. */
 export const conversationsOf = (sessions: ReadonlyArray<SessionRow>): ReadonlyArray<NamedConversation> => {
   const inOrder = [...sessions].sort((one, other) => one.created_at.localeCompare(other.created_at));
@@ -30,9 +33,9 @@ export const conversationsOf = (sessions: ReadonlyArray<SessionRow>): ReadonlyAr
   const steps = new Set(inOrder.map(({ stage_id }) => stage_id ?? ""));
   return [...steps].flatMap((step) => {
     const all = inOrder.filter(({ stage_id }) => (stage_id ?? "") === step);
-    const [originals, copies] = [all.filter(({ parent_session_id }) => parent_session_id === null), all.filter(({ parent_session_id }) => parent_session_id !== null)];
+    const [originals, copies] = [all.filter(isOriginal), all.filter((session) => !isOriginal(session))];
     return all.map((session): NamedConversation => {
-      if (session.parent_session_id === null) {
+      if (isOriginal(session)) {
         return { session, step, name: originals.length > 1 ? `Conversation ${originals.indexOf(session) + 1}` : copies.length > 0 ? "Original" : "" };
       }
       const origin = originOf(session);

@@ -65,6 +65,21 @@ export const saidUpTo = (
   ];
 };
 
+/** The conversations of an earlier run and those of this one, with only as many of the newest messages as fit. The question that waits for its answer always stays. */
+export const joined = (earlier: Conversations, own: Conversations, maxChars: number): Conversations => {
+  const messages = [...earlier.messages, ...own.messages];
+  let first = messages.length - 1;
+  for (let room = maxChars; first > 0; first -= 1) {
+    room -= messages[first - 1]?.content_text.length ?? 0;
+    if (room < 0) break;
+  }
+  return { sessions: [...earlier.sessions, ...own.sessions], messages: messages.slice(Math.max(0, first)) };
+};
+
+/** The agent's own id for a session, once it has said it. Until then the session has ours in its place. */
+export const nativeIdOf = ({ sessions }: Conversations, sessionId: string, providerId: string): string | undefined =>
+  sessions.find(({ session_id, provider_id, native_session_id }) => session_id === sessionId && provider_id === providerId && native_session_id !== session_id)?.native_session_id;
+
 /** The message a thread ends with; undefined when the run has no such conversation. */
 export const answerOf = ({ messages }: Conversations, { sessionId, turn }: AgentThread): AgentMessage | undefined =>
   messages.find((message) => message.session_id === sessionId && message.turn_index === turn && message.role === "assistant");

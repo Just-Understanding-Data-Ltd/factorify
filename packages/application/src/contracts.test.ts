@@ -65,6 +65,7 @@ describe("control-plane catalog", () => {
       "factories.resetWorkflowView",
       "factories.resetReviewSettings",
       "factories.resetApproval",
+      "supervisors.stop",
       "proposals.cancel",
       "approvals.resolve",
     ]);
@@ -75,6 +76,9 @@ describe("control-plane catalog", () => {
       "runs.spawnChild",
       "runs.resume",
       "signals.send",
+      "supervisors.lookNow",
+      "supervisors.turn",
+      "supervisors.makeAgain",
       "proposals.create",
       "workers.askWait",
       "queues.push",

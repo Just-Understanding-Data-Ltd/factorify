@@ -877,6 +877,11 @@ describe("the ends of a run", () => {
         expect(registry.find({ name: "w", version: 3 })).toBeUndefined();
         const copy = workflow("w", { ...options, version: 2 }, () => Effect.succeed(3));
         expect(yield* Effect.flip(workflowRegistry([two, copy]))).toMatchObject({ message: "Two workflows are w@2. Rename one, or raise its version" });
+        // Changed code takes the place of what was there, or nothing does.
+        expect(yield* Effect.flip(registry.renew([two, copy]))).toMatchObject({ message: "Two workflows are w@2. Rename one, or raise its version" });
+        expect(registry.find({ name: "w", version: 2 })).toBe(two);
+        yield* registry.renew([copy]);
+        expect([1, 2].map((version) => registry.find({ name: "w", version }))).toEqual([one, copy]);
       }),
     ));
 });

@@ -92,6 +92,13 @@ export const workOf = (db: ControlPlaneSqlite, runId: string, agent: string, sen
   return { answer, verdict, returned: returned !== undefined, lastScore: lastFinished(kept.filter(isVerdict))?.score ?? null };
 };
 
+/** What the last judge of a run found, in few words: the criteria that the work failed, or else the judge's note. */
+export const lastFindings = (db: ControlPlaneSqlite, runId: string): string | undefined => {
+  const verdict = lastFinished(listRunEntries(db, runId).filter((entry) => entry.status !== "forgotten" && isVerdict(entry)));
+  const said = verdict ? clip(findingsOf(verdict).join("\n")) : "";
+  return said === "" ? undefined : said;
+};
+
 interface NamedRun {
   readonly id: string;
   readonly title: string;

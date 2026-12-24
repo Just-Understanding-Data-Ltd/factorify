@@ -1,5 +1,5 @@
-import { Clock, Schema, Stream } from "effect";
-import { Head, Subscription, UiSchema } from "effect/ui";
+import { Schema } from "effect";
+import { Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
 import { counted } from "@factorify/application/control-plane/schemas";
@@ -16,6 +16,7 @@ import { ScheduleRow } from "@wb/features/schedules/components/schedule-row";
 import { DeleteScheduleCommand, SchedulesQuery, TriggerScheduleCommand, UpdateScheduleCommand } from "@wb/features/schedules/queries";
 import { NEW_TIMING, type TimingChoice, TimingChoiceSchema } from "@wb/features/schedules/timing-choice";
 import { WebhooksSection } from "@wb/features/schedules/webhooks-section";
+import { clock } from "@wb/lib/clock";
 import { Icon } from "@wb/lib/icon";
 import { CalendarDaysIcon, PlusIcon } from "@wb/lib/icons";
 import { FactoriesQuery, refresh } from "@wb/lib/queries";
@@ -103,13 +104,7 @@ export const SchedulesPage = Html.component({
   init: () => ({ now: null, form: null, menu: null, deleting: null, busy: [] }),
   head: () => [Head.title("Schedules · Factorify")],
   subscriptions: () => [
-    Subscription.make(
-      "schedules/clock",
-      Stream.tick("30 seconds").pipe(
-        Stream.mapEffect(() => Clock.currentTimeMillis),
-        Stream.map((now) => Message.Ticked({ now })),
-      ),
-    ),
+    clock("schedules/clock", "30 seconds", (now) => Message.Ticked({ now })),
   ],
   update: ($, message) => {
     const doing = (scheduleId: string) => $.evolve({ menu: null, busy: [...$.model.busy, scheduleId] });

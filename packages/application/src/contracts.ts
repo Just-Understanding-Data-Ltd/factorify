@@ -24,6 +24,7 @@ import * as runs from "./features/runs/contract";
 import * as schedules from "./features/schedules/contract";
 import * as sessions from "./features/sessions/contract";
 import * as studio from "./features/studio/contract";
+import * as supervisors from "./features/supervisors/contract";
 import * as webhooks from "./features/webhooks/contract";
 import * as workers from "./features/workers/contract";
 import * as workflowSignals from "./features/workflow-signals/contract";
@@ -37,6 +38,7 @@ export const controlPlaneContracts = {
   workflowSignals,
   studio,
   factories,
+  supervisors,
   economics,
   annotations,
   comparisons,

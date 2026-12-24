@@ -66,6 +66,8 @@ interface QueuedRootRun {
   readonly createdAt: string;
   /** Opt-in execution timeout in seconds (INV-DUR-010); absent for none. */
   readonly executionTimeoutSec?: number | undefined;
+  /** What a worker must offer to be given it. Absent when any that has its workflow may take it up. */
+  readonly requiredCapabilities?: ReadonlyArray<string> | undefined;
 }
 
 /** current_stage of a run no worker has started: it is at no step yet. */
@@ -91,6 +93,7 @@ export const insertQueuedRootRun = (db: ControlPlaneSqlite, run: QueuedRootRun):
       manifest_json: manifestJson,
       root_run_id: run.id,
       execution_timeout_sec: run.executionTimeoutSec,
+      required_capabilities: run.requiredCapabilities && JSON.stringify(run.requiredCapabilities),
       created_at: run.createdAt,
       updated_at: run.createdAt,
     })

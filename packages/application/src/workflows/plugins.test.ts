@@ -2,6 +2,7 @@ import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
+import type { PublicProviderView } from "@domains/agents";
 import { makeReviewSettings } from "@domains/annotations";
 import { acceptedBy } from "@factorify/sdk/protocol";
 import { DEFAULT_REVIEW_SETTINGS } from "@factorify/sdk/protocol";
@@ -46,6 +47,25 @@ const VERTICAL = `export const plugin = {
 };
 `;
 
+const OUR_CURSOR: PublicProviderView = {
+  providerId: "our-cursor",
+  displayName: "Our Cursor",
+  protocol: "cursor-acp",
+  enabled: true,
+  authMode: "oauth",
+  hasApiKey: false,
+  keyHint: null,
+  binaryPath: null,
+  homePath: null,
+  baseUrl: null,
+  defaultModel: null,
+  isBuiltin: false,
+  oauthStatus: "unknown",
+  oauthAccount: null,
+  updatedAt: "",
+  activeOAuthFlow: null,
+};
+
 const writeVertical = (root: string, folder: string, source: string): void => {
   mkdirSync(join(root, folder));
   writeFileSync(join(root, folder, "index.mjs"), source);
@@ -79,6 +99,24 @@ describe("vertical plugin loading", () => {
       expect.stringMatching(/factory typo .*improve.*"writter".*Its agents: writer/),
       expect.stringMatching(/factory broken .*improve/),
     ]);
+  });
+
+  it("stores the supervisor of a factory, and keeps a factory without one that cannot be used, and says why", async () => {
+    const factory = (id: string, supervisor: object) => ({ id, name: id, version: "1", outputType: "text/markdown", workflow: { name: "w", version: 1 }, defaultRubricId: "rb", approvalMode: "auto_approve", supervisor });
+    const usual = { agent: { name: "supervisor" }, every: "30 minutes", prompt: "Look." };
+    const ofT3 = { ...usual, agent: { name: "supervisor", instanceId: "t3", model: "codex/large" } };
+    const factories = [factory("good", usual), factory("unclear", { ...usual, every: 5 }), factory("without-tools", ofT3), factory("ours", { ...usual, agent: { name: "supervisor", instanceId: "our-cursor" } })];
+    const root = tempDir();
+    writeVertical(root, "v", `export default ${JSON.stringify({ id: "v", name: "V", version: "1", rubrics: [], arms: [], factories })}`);
+    const db = await Effect.runPromise(openTestDb());
+    const [loaded] = await Effect.runPromise(loadVerticalPluginsFromDir(db, root, [OUR_CURSOR]));
+    expect(loaded?.warnings).toEqual([
+      expect.stringMatching(/factory unclear has an invalid supervisor .*; nobody looks after it/s),
+      expect.stringMatching(/factory without-tools has a supervisor that asks "t3", whose agents take no tools\. .*Claude Code.*; nobody looks after it/),
+      expect.stringMatching(/factory ours has a supervisor that asks "our-cursor", whose agents take no tools/),
+    ]);
+    const stored = db.raw.prepare(`SELECT id, supervisor_json FROM factories ORDER BY id`).all();
+    expect(stored).toMatchObject([{ id: "good", supervisor_json: JSON.stringify(usual) }, ...["ours", "unclear", "without-tools"].map((id) => ({ id, supervisor_json: null }))]);
   });
 
   it("validates improve.learnFrom and refuses it when reward has no metrics", () => {

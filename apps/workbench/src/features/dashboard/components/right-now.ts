@@ -1,17 +1,12 @@
 /** What is true at this moment, whatever days the page shows: what runs and waits, and what needs a person. */
+import { waitsForYou } from "@factorify/application/control-plane/schemas";
 import type { Html } from "effect/ui/html";
-import { SettingsRow } from "@wb/components/shared/settings-section";
-import { FromNow } from "@wb/components/shared/when";
-import { Button } from "@wb/components/ui/button";
-import { Folded } from "@wb/features/dashboard/components/folded";
-import { PageLink } from "@wb/features/dashboard/components/page-link";
-import { Section } from "@wb/features/dashboard/components/section";
+import { NotificationRows } from "@wb/components/shared/notification-rows";
+import { PageLink } from "@wb/components/shared/page-link";
+import { Section } from "@wb/components/shared/section";
 import { fmtNumber, fmtUsd } from "@wb/lib/format";
-import { Icon } from "@wb/lib/icon";
-import { AlertCircleIcon } from "@wb/lib/icons";
 import { WorkbenchRoute, type WorkbenchRouteValue } from "@wb/lib/routes";
 import type { DashboardSnapshotData } from "@wb/lib/types";
-import { cn } from "@wb/lib/utils";
 
 export const RightNow = <Msg>(
   h: Html.H<Msg>,
@@ -36,32 +31,13 @@ export const RightNow = <Msg>(
   );
 };
 
-/** How many alerts are in view. A queue that fails all night would push everything else off the page. */
+/** How many are in view, on a page that is about more. */
 const IN_VIEW = 3;
 
-/** The alerts that nobody has dismissed, the newest first. It takes no room while there is none. */
-export const Attention = <Msg>(
-  h: Html.H<Msg>,
-  { alerts, busy, now, onDismiss }: Pick<DashboardSnapshotData, "alerts"> & { readonly busy: boolean; readonly now: number | null; readonly onDismiss: (alertId: string) => Msg },
-) => {
-  const open = alerts.filter(({ acknowledged }) => acknowledged === 0);
-  if (open.length === 0) return null;
-  const rows = open.map(({ created_at: since, detail, id, severity, title }) =>
-    SettingsRow(h, {
-      title: [
-        Icon(h, AlertCircleIcon, { class: cn("size-4 shrink-0", severity === "critical" ? "text-rose-400" : "text-amber-300") }),
-        title,
-        h.span.class("text-xs font-normal text-muted-foreground").children(FromNow(h, since, now)),
-      ],
-      text: h.span.class("break-words").children(detail),
-      control: Button(h, { variant: "outline", size: "xs", props: { disabled: busy } }).on("click", () => onDismiss(id)).children("Dismiss"),
-    }).key(id),
-  );
-  const more = rows.slice(IN_VIEW);
-  return Section(
-    h,
-    { title: "Needs your attention" },
-    ...rows.slice(0, IN_VIEW),
-    more.length === 0 ? null : Folded(h, { words: `${more.length} more`, class: "*:first:mx-3 *:first:my-2.5 sm:*:first:mx-4" }, h.div.class("divide-y divide-border/50 border-t border-border/50").children(more)),
-  );
+/** What waits for a person to do something, the newest first. It takes no room while there is nothing. */
+export const Attention = <Msg>(h: Html.H<Msg>, { notifications, ...opts }: Omit<Parameters<typeof NotificationRows<Msg>>[1], "inView">) => {
+  const open = notifications.filter(waitsForYou);
+  return open.length === 0
+    ? null
+    : Section(h, { title: "Needs your attention", action: PageLink(h, WorkbenchRoute.Notifications(), opts.onGo).class("text-xs text-muted-foreground").children("All notifications") }, ...NotificationRows(h, { ...opts, notifications: open, inView: IN_VIEW }));
 };

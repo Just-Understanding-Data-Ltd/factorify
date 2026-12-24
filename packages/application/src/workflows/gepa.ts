@@ -27,19 +27,18 @@ import {
   proposalsToCollect,
   withInstructions,
 } from "@domains/bandit-arms";
-import { type FactoryRow, hashRunConfig, improveOf, rewardOf } from "@domains/factories";
-import { appendFactoryEvent, declaredSchemas, entryOutcome, factoryPassMark, findEntry, insertQueuedRootRun, makeFactoryEventEnvelope, sha256Hex } from "@domains/factory-runs";
-import { someWorkerOffers } from "@domains/hosts";
+import { type FactoryRow, improveOf, rewardOf } from "@domains/factories";
+import { appendFactoryEvent, declaredSchemas, entryOutcome, factoryPassMark, findEntry, makeFactoryEventEnvelope, sha256Hex } from "@domains/factory-runs";
+import { workersOffering } from "@domains/hosts";
 import { ACCEPTED_STEP, improveInstructions, optimizerPlugin, Proposal, PROPOSAL_FACTORY_ID, PROPOSAL_QUEUE_ID, type ProposalInput } from "@factorify/optimizer";
-import { ensureIntakeQueue } from "@domains/queues";
 import { criteriaOf } from "@domains/rubrics";
 import { type MeasuredLearning, measuredLearning } from "@factorify/sdk/factory-settings";
 import { workflowKey } from "@factorify/sdk/protocol";
 import { agentCapability, choose, type NamedAgent } from "@factorify/sdk/settings";
 import { Effect, Option, Result, Schema } from "effect";
-import { inTransaction, newHexId, parseJsonObject, utcDayStart } from "@factorify/runtime";
+import { inTransaction, parseJsonObject, utcDayStart } from "@factorify/runtime";
 import { checkArmAgents } from "./arm-agents";
-import { writeVerticalPlugin } from "./plugins";
+import { announceBuiltInRun, type BuiltIn, insertBuiltInRun } from "./built-in-run";
 import type { ControlPlaneError } from "../platform/schemas";
 import { type ControlPlaneDeps, refuse } from "../platform/use-case";
 
@@ -73,7 +72,7 @@ interface ProposalRequest extends ProposalTarget {
 
 /** Why a proposal waits in the queue, when no worker can carry it out now. */
 export const noticeOf = (db: Db, { status, instanceId }: { readonly status: ProposalStatus; readonly instanceId: string }): string | null =>
-  status !== "queued" || someWorkerOffers(db.orm, { workflow: workflowKey(improveInstructions), capability: agentCapability(instanceId) })
+  status !== "queued" || workersOffering(db.orm, { workflow: workflowKey(improveInstructions), capability: agentCapability(instanceId) }).length > 0
     ? null
     : `No online worker can ask "${instanceId}", so it waits until one can`;
 
@@ -303,37 +302,16 @@ const madeBefore = (db: Db, { key, requestSha256 }: Idempotency) => {
     : no("conflict", `The idempotency key "${key}" was already used for a different proposal request`);
 };
 
-/** Queue the run that carries the proposal out, with its factory and queue. Joins the caller's transaction. */
-const insertProposalRun = ({ db }: ProposalDeps, input: ProposalInput, now: Date, idempotency: Idempotency | undefined) => {
-  const runId = newHexId("run_gepa");
-  const runConfig = { ...input, factoryId: PROPOSAL_FACTORY_ID, armId: "default", priority: "normal", schemaVersion: "1.0.0" };
-  const runConfigSha256 = hashRunConfig(runConfig);
-  const inputSha256 = sha256Hex(JSON.stringify(input));
-  ensureIntakeQueue(db.orm, { id: PROPOSAL_QUEUE_ID, maxConcurrency: 1, updatedAt: now.toISOString() });
-  writeVerticalPlugin(db, optimizerPlugin);
-  insertQueuedRootRun(db.orm, {
-    id: runId,
-    factoryId: PROPOSAL_FACTORY_ID,
-    queueId: PROPOSAL_QUEUE_ID,
-    armId: "default",
+const PROPOSALS: BuiltIn = { plugin: optimizerPlugin, factoryId: PROPOSAL_FACTORY_ID, queueId: PROPOSAL_QUEUE_ID, maxConcurrency: 1, prefix: "run_gepa" };
+
+/** Queue the run that carries the proposal out. Joins the caller's transaction. */
+const insertProposalRun = ({ db }: ProposalDeps, input: ProposalInput, now: Date, idempotency: Idempotency | undefined) =>
+  insertBuiltInRun(db, PROPOSALS, {
     title: `Better instructions for ${input.agent} in ${input.targetFactoryId}`,
-    inputSha256,
-    priority: "normal",
-    manifestJson: JSON.stringify({
-      runId,
-      factoryId: PROPOSAL_FACTORY_ID,
-      armId: "default",
-      inputSha256,
-      runConfig,
-      runConfigSha256,
-      config: {},
-      payload: input,
-      proposalIdempotency: idempotency,
-    }),
-    createdAt: now.toISOString(),
+    input,
+    ...(idempotency ? { also: { proposalIdempotency: { ...idempotency } } } : {}),
+    now,
   });
-  return { runId, runConfigSha256 };
-};
 
 /** Make a proposal, or say why there is none. The key and the limits are checked in the transaction that creates the run. */
 const propose = (deps: ProposalDeps, request: ProposalRequest) =>
@@ -366,15 +344,7 @@ const propose = (deps: ProposalDeps, request: ProposalRequest) =>
       resourceId: runId,
       detail: { factoryId, parentArmId: input.parentArmId, agent: input.agent, learntFromRuns },
     });
-    yield* deps.instrumentation.emit({
-      eventType: "run_created",
-      actor,
-      runId,
-      factoryId: PROPOSAL_FACTORY_ID,
-      queueId: PROPOSAL_QUEUE_ID,
-      payload: { armId: "default", priority: "normal", runConfigSha256, targetFactoryId: factoryId },
-    });
-    deps.bus.emit("queue.pushed", { queueId: PROPOSAL_QUEUE_ID, count: 1 });
+    yield* announceBuiltInRun(deps, PROPOSALS, { runId, runConfigSha256, actor, targetFactoryId: factoryId });
     return answer;
   });
 

@@ -17,6 +17,7 @@
     "@factorify/media-core": "workspace:*",
     "@factorify/media-elevenlabs": "workspace:*",
     "@factorify/sdk": "workspace:*",
+    "@factorify/supervisor": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {

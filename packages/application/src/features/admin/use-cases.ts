@@ -27,7 +27,7 @@ export const checkHealth = useCase({
 
 export const diagnoseSystem = useCase({
   ...contract.diagnoseSystem,
-  deps: ["configStore", "dispatch", "workerRegistry", "instrumentation", "alerts", "runtimeMetrics", "build", "r2Config"],
+  deps: ["db", "configStore", "dispatch", "workerRegistry", "instrumentation", "alerts", "runtimeMetrics", "build", "r2Config"],
   run: (deps) => diagnose(deps),
 });
 

@@ -42,7 +42,6 @@ export const DashboardSnapshotDataSchema = Schema.Struct({
   queues: cp.queues.listQueues.output.fields.queues,
   workers: cp.workers.listWorkers.output.fields.workers,
   factories: cp.factories.listFactories.output.fields.factories,
-  alerts: cp.studio.listAlerts.output.fields.alerts,
   recentRuns: cp.runTelemetry.listRuns.output.fields.runs,
   analytics: cp.studio.getAnalytics.output,
   config: cp.studio.getConfig.output.fields.config.mapFields(Struct.pick(["alerts", "spend"])),
@@ -82,6 +81,11 @@ export const AgentConversationSchema = Schema.Struct({
   items: cp.runTranscripts.listRunStreamItems.output.fields.items,
 });
 export type AgentConversation = typeof AgentConversationSchema.Type;
+
+export type NotificationRow = AnswerOf<typeof cp.studio.listAlerts>["alerts"][number];
+
+/** How the supervisor of a factory stands. */
+export type Supervision = AnswerOf<typeof cp.supervisors.getSupervisor>;
 
 export type AuditRow = AnswerOf<typeof cp.studio.listAudit>["items"][number];
 

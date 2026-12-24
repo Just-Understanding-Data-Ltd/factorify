@@ -28,6 +28,10 @@ describe("the built-in providers", () => {
   });
 
   // The workbench offers what the catalog says, and only a provider itself knows what it does with that.
+  it("say whether they take the tools that a workflow lends", () => {
+    for (const { info, capabilities } of AGENT_PROVIDERS) expect([info.id, settingsForProtocol(info.protocol).takesTools]).toEqual([info.id, capabilities.tools]);
+  });
+
   it("are offered a sign-in, an API key and a settings folder where they take one, and nowhere else", () => {
     const isolatedHome = mkdtempSync(join(tmpdir(), "factorify-registry-"));
     onTestFinished(() => rmSync(isolatedHome, { recursive: true }));
@@ -44,7 +48,7 @@ describe("the built-in providers", () => {
     }
     expect(settingsForProtocol("t3-mcp").settingsFolder).toBe("~/.t3");
     // One that this version does not know may take either.
-    expect(settingsForProtocol("carrier-pigeon")).toEqual({ takesApiKey: true, takesSignIn: true });
+    expect(settingsForProtocol("carrier-pigeon")).toEqual({ takesApiKey: true, takesSignIn: true, takesTools: true });
   });
 
   // Databases hold these. Changing one would leave its sessions and keys without a provider.

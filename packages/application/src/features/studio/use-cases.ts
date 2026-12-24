@@ -91,19 +91,31 @@ export const getSpend = useCase({
 export const listAlerts = useCase({
   ...contract.listAlerts,
   deps: ["alerts"],
-  run: (deps) => deps.alerts.list().pipe(Effect.map((alerts) => ({ alerts }))),
+  run: (deps, { factoryId }) => deps.alerts.list({ factoryId }).pipe(Effect.map((alerts) => ({ alerts }))),
 });
 
 export const acknowledgeAlert = useCase({
   ...contract.acknowledgeAlert,
-  deps: ["alerts"],
+  deps: ["alerts", "bus"],
   run: (deps, { alertId }) =>
     Effect.gen(function* () {
       const acked = yield* deps.alerts.acknowledge(alertId);
       if (!acked) {
         return yield* refuse("not_found", `Alert "${alertId}" not found`);
       }
+      deps.bus.emit("notification.read", { alertId });
       return { ok: true as const, id: alertId };
+    }),
+});
+
+export const acknowledgeAllAlerts = useCase({
+  ...contract.acknowledgeAllAlerts,
+  deps: ["alerts", "bus"],
+  run: (deps) =>
+    Effect.gen(function* () {
+      const acknowledged = yield* deps.alerts.acknowledgeAll();
+      if (acknowledged > 0) deps.bus.emit("notification.read", {});
+      return { ok: true as const, acknowledged };
     }),
 });
 
@@ -116,4 +128,5 @@ export const studioUseCases = [
   getSpend,
   listAlerts,
   acknowledgeAlert,
+  acknowledgeAllAlerts,
 ] as const;

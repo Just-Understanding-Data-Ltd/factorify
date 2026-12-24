@@ -61,7 +61,7 @@ describe("annotations", () => {
     expect(lastVerdictOn(db, "r1")).toEqual({ verdict: "bad", review: null, at });
   });
 
-  it("finds them by factory, run, verdict, reviewer, review, tag and text", async () => {
+  it("finds them by factory, run, verdict, reviewer, review, tag, time and text", async () => {
     const { say, found } = setup();
     const film = say({ review: "cut", verdict: "rewind", note: "Fix the HANDS", tags: ["hands", "pacing"], data: { faults: ["Lip sync"] } });
     const other = say({ runId: "r2", verdict: "bad", tags: ["hands-off"] });
@@ -83,6 +83,10 @@ describe("annotations", () => {
     expect(await found({ search: "row and" })).toEqual([other]);
     expect(await found({ search: "a1" })).toEqual([article]);
     expect(await found({ search: "'quoted'" })).toEqual([article]);
+    // The times of two spans that follow each other have none twice.
+    const minute = (n: number) => `2026-12-21T00:0${n}:00.000Z`;
+    expect(await found({ within: { since: minute(0), until: minute(2) } })).toEqual([other, film]);
+    expect(await found({ factoryId: "films", within: { since: minute(2), until: minute(4) } })).toEqual([proof]);
     // Not a pattern.
     expect(await found({ search: "0%" })).toEqual([proof]);
     expect(await found({ search: "_" })).toEqual([]);

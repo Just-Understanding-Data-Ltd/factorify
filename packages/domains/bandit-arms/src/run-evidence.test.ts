@@ -1,7 +1,10 @@
 import type { Schema } from "effect";
 import { promptChars } from "@factorify/optimizer/proposal";
 import { describe, expect, it } from "vitest";
-import { exampleOf, traceOf } from "./run-evidence";
+import { workflowJournal } from "@domains/factory-runs/schema";
+import { createWorkflowJournalFactory } from "@domains/factory-runs/testing";
+import { openTestDb } from "@factorify/testing/testing";
+import { exampleOf, lastFindings, traceOf } from "./run-evidence";
 
 const run = { id: "r1", title: "A film" };
 const ended = (value: Schema.Json) => ({ outcome: { ok: true as const, value } });
@@ -22,6 +25,20 @@ describe("what one run shows", () => {
   it("is nothing when there is nothing to read of it", () => {
     expect(traceOf(run, { ...lesson, score: 40, answer: ended(" "), remarks: said("") })).toBeUndefined();
     expect(exampleOf(run, { answer: undefined }, "high measured reward")).toBeUndefined();
+  });
+
+  it("is, of its last judge alone, what the work failed or else what the judge noted", () => {
+    const { db } = openTestDb(workflowJournal);
+    const judge = (activity_name: string, seq: number, { outcome }: ReturnType<typeof ended>, status = "completed") =>
+      db.insert(workflowJournal).values(createWorkflowJournalFactory({ run_id: "r1", activity_name, kind: "eval", status, score: 60, started_seq: seq, finished_seq: seq + 1, result_json: JSON.stringify(outcome) })).run();
+    expect(lastFindings(db, "r1")).toBeUndefined();
+    judge("first", 1, judged("Slow"));
+    judge("second", 3, judged("No captions", "x".repeat(900)));
+    judge("third", 5, judged("It was sent back"), "invalidated");
+    expect(lastFindings(db, "r1")).toMatch(/^c0 \(10\): No captions\nc1 \(10\): x+ \[\.\.\.\]$/);
+    expect(lastFindings(db, "r1")?.length).toBeLessThan(420);
+    judge("fourth", 7, ended({ note: "Clear and steady" }));
+    expect(lastFindings(db, "r1")).toBe("Clear and steady");
   });
 
   // @spec INV-GEPA-008

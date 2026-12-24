@@ -1,4 +1,5 @@
 import { Effect, Schema } from "effect";
+import { FACTORY_STOPS_DDL, SUPERVISORS_DDL } from "@domains/factories";
 import { PLACE_SQL, retireStageRuns, RUN_CLOSINGS_DDL, TERMINAL_RUN_STATUSES } from "@domains/factory-runs";
 import { STEP_USAGE_DDL } from "@domains/spend";
 import { attempt, type ControlPlaneError, inTransaction } from "@factorify/runtime";
@@ -686,10 +687,18 @@ const FACTORIES_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [
   // Null for a factory that did not opt in: its reward is its score, and nothing proposes changes to it.
   ["reward_json", "TEXT"],
   ["improve_json", "TEXT"],
+  ["supervisor_json", "TEXT"],
   ["unit_name", "TEXT"],
   // Null while a person chose nothing, so that the vertical's rule counts.
   ["chosen_approval_mode", "TEXT"],
   ["chosen_auto_approve_min_score", "REAL"],
+];
+
+/** An alert from before some only told a person something waits for them. */
+const ALERTS_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [
+  ["factory_id", "TEXT"],
+  ["run_id", "TEXT"],
+  ["needs_you", "INTEGER NOT NULL DEFAULT 1"],
 ];
 
 /** Where a proposed arm came from, as ArmProposalSchema JSON; null for every other arm. */
@@ -873,12 +882,12 @@ const SPEND_GUARDS = immutable("spend_entries", "spend") + immutable("step_usage
  * Which tables this program knows, kept in the file as user_version. Raise it with every migration: a
  * program that knows a lower number refuses to open the file (INV-DUR-035).
  */
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 export const runMigrations = (db: SqliteDb): Effect.Effect<void, ControlPlaneError> =>
   Effect.gen(function* () {
     // One commit for them all: each commit waits for the disk, and a new database has some 150 statements.
-    yield* inTransaction(db.orm, () => db.raw.exec(DDL + SERVICE_ACCOUNTS_DDL + STEP_USAGE_DDL + RUN_CLOSINGS_DDL));
+    yield* inTransaction(db.orm, () => db.raw.exec(DDL + SERVICE_ACCOUNTS_DDL + STEP_USAGE_DDL + RUN_CLOSINGS_DDL + FACTORY_STOPS_DDL + SUPERVISORS_DDL));
     yield* ensureColumns(db, "factory_runs", FACTORY_RUNS_EXTRA_COLUMNS);
     yield* notePrunedRuns(db);
     yield* ensureColumns(db, "queues", QUEUES_EXTRA_COLUMNS);
@@ -886,6 +895,7 @@ export const runMigrations = (db: SqliteDb): Effect.Effect<void, ControlPlaneErr
     yield* ensureColumns(db, "workflow_journal", WORKFLOW_JOURNAL_EXTRA_COLUMNS);
     yield* ensureColumns(db, "factories", FACTORIES_EXTRA_COLUMNS);
     yield* ensureColumns(db, "bandit_arms", BANDIT_ARMS_EXTRA_COLUMNS);
+    yield* ensureColumns(db, "alerts", ALERTS_EXTRA_COLUMNS);
     yield* ensureColumns(db, "annotations", ANNOTATIONS_EXTRA_COLUMNS);
     yield* ensureColumns(db, "approval_gates", APPROVAL_GATES_EXTRA_COLUMNS);
     yield* ensureColumns(db, "annotation_views", ANNOTATION_VIEWS_EXTRA_COLUMNS);

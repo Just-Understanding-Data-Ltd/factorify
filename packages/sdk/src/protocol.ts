@@ -330,6 +330,9 @@ const AgentThreadSchema = Schema.Struct({
 });
 export type AgentThread = typeof AgentThreadSchema.Type;
 
+/** The session in which a run goes on with a conversation that outlasts it. */
+export const standingSessionId = (runId: string): string => `${runId}:standing`;
+
 /** What an agent's step saves: the answer, and the conversation that a later step can carry on. */
 export const SavedAnswerSchema = Schema.Struct({ value: Schema.Json, thread: AgentThreadSchema });
 const savedAnswer = Schema.decodeUnknownOption(SavedAnswerSchema);

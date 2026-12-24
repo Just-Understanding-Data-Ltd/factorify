@@ -16,6 +16,7 @@
     "@factorify/optimizer": "workspace:*",
     "@factorify/runtime": "workspace:*",
     "@factorify/sdk": "workspace:*",
+    "@factorify/supervisor": "workspace:*",
     "drizzle-orm": "catalog:",
     "effect": "catalog:"
   },

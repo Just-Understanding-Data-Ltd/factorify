@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { boot, readJson } from "@factorify/control-plane/testing";
 import { type Agent, ArtifactSchema, type Improve, type RewardFormula, type RubricCriterion, workflow, type WorkflowRef } from "@factorify/sdk";
+import type { SupervisorSettings } from "@factorify/sdk/factory-settings";
 import { fakeClaude as putClaude } from "@factorify/provider-testing";
 import { type fakeR2Config, interceptFetch, must, parseJson, serve, tempDir } from "@factorify/testing/testing";
 import { Effect, Fiber, Schedule, Schema } from "effect";
@@ -166,6 +167,7 @@ interface LabFactory {
   readonly agents?: ReadonlyArray<Agent>;
   readonly improve?: Improve;
   readonly reward?: RewardFormula;
+  readonly supervisor?: SupervisorSettings;
   readonly unit?: { readonly name: string };
   /** Of the rubric that all the factories of a plugin share. */
   readonly criteria?: ReadonlyArray<RubricCriterion>;

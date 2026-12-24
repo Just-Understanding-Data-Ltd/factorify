@@ -1,4 +1,5 @@
 /** The parts of this domain that are safe in a browser. */
+export * from "./built-in";
 export { isHumanApprovalSignal } from "./human-approval";
 export * from "./instrumentation-schema";
 export { artifactUrl } from "./published-file";

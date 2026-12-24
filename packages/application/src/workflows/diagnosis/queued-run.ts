@@ -11,7 +11,7 @@ import { queueRules } from "../queue-limit";
 import type { Finding } from "../../platform/schemas-diagnosis";
 import type { ControlPlaneDeps } from "../../platform/use-case";
 import { counted, duration, errorText, listed, loweredBy, sentence, START_WORKER, whySlowed } from "../../platform/words";
-import { isDraining, lastHeardFrom, nameOf, NAMED, reachedDailyCap, resumeQueue, spentQueue, WHY_THEY_FAIL, workflowsOf } from "./parts";
+import { factoryStopped, isDraining, lastHeardFrom, nameOf, NAMED, reachedDailyCap, resumeQueue, spentQueue, WHY_THEY_FAIL, workflowsOf } from "./parts";
 
 const retry = (deps: Pick<ControlPlaneDeps, "db">, run: FactoryRunRow, retryAt: string, config: FactorifyConfig, now: number) =>
   attempt("read the attempts of a run", (): Finding => {
@@ -132,6 +132,7 @@ export const queuedRun = Effect.fnUntraced(function* (
     return [{ code: "made_of_stages", text: "It was made of stages, from before workflows. Nothing can carry it out any more.", todo }] satisfies ReadonlyArray<Finding>;
   }
   const findings: ReadonlyArray<Finding> = [
+    ...(why.stopped ? [factoryStopped("Its factory", why.stopped, now)] : []),
     ...(why.dailyCap ? [reachedDailyCap(why.dailyCap, now)] : []),
     ...(why.queue ? [yield* queue(deps, run.queue_id, why.queue, config, now)] : []),
     ...workers(run, why, why.workflow, registered, now),

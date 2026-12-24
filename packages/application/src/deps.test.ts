@@ -45,6 +45,7 @@ const everyDep = {
   workflowViews: true,
   workerRegistry: true,
   alerts: true,
+  notifier: true,
   runArtifacts: true,
   runSpans: true,
   serviceAccounts: true,

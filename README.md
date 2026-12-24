@@ -11,11 +11,11 @@ It's one loop with four parts:
 | **Make** | Runs [the workflow](#a-workflow) and saves every finished step, so none of them is paid for twice | Temporal |
 | **Judge** | Automatic checks and [your own review](docs/WORKFLOWS.md#asking-a-person), in one place | Braintrust, Label Studio |
 | **Learn** | [Variants](#make-your-own-factory) compete, and the better ones get more of the work | A/B testing tools |
-| **Repair** (being built) | A supervisor fixes the code when something goes wrong | A coding agent you babysit |
+| **Repair** | [A supervisor](docs/WORKFLOWS.md#a-supervisor) fixes the code when something goes wrong | A coding agent you babysit |
 
 Factorify is a self-hosted control plane, a worker and a web workbench, built on [Effect](https://effect.website). It suits work that takes several steps, costs money or time, and needs checking, such as articles, reports, coding tasks, data processing and video.
 
-> **Status: early.** Except for Repair, everything on this page runs today. See [what works today](#what-works-today) for the gaps.
+> **Status: early.** Everything on this page runs today. See [what works today](#what-works-today) for the gaps.
 
 ## A workflow
 
@@ -157,6 +157,7 @@ On another machine, check out the same code and verticals, and set `FACTORIFY_CO
 | Judges, rework and human review | Working. [When a run waits for you](docs/WORKFLOWS.md#asking-a-person) is your choice for each factory: always, below a score, or never. A score is optional, and [can be recorded after the run](docs/WORKFLOWS.md#rewarding-what-happened-afterwards) |
 | [Review pages of your own](docs/WORKFLOWS.md#a-review-page-of-your-own), one per factory or per review, written with Effect UI | Working. What people say on any of them is kept in one list |
 | [Blind comparison](docs/WORKFLOWS.md#two-results-side-by-side) of two results, with a count of which settings were preferred | New |
+| [A supervisor](docs/WORKFLOWS.md#a-supervisor) for a factory: an agent that stops it, mends its code, proves the fix and starts it again | New, and tried with Claude Code. A fix is used by the worker that made it, without a restart |
 | Spend limits | A daily cap per queue. An overall daily cap, a cap per run and a list of allowed providers apply once `[spend] enforced = true`. Each paid call is checked first. A run that meets a daily cap waits until midnight UTC and goes on with its finished steps, and one that reaches its own cap fails. What an agent's turn will cost is not known before it runs, so a turn can pass a cap. On a key, only Claude Code, Pi and services that send a `cost`, such as OpenRouter, name a price. Codex, Antigravity, Cursor, Kiro and OpenAI do not. While a cap is on, a run's next question to one of them is refused, and the run fails |
 | Worker queues that follow the machine's load, with one GPU limit for all its workers | macOS and Linux. An Intel GPU on Linux cannot be read, so its tasks run one after the other |
 | Benchmarks | Estimates from past results. No arm is run again |

@@ -9,6 +9,7 @@ import {
   makeAgentSessions,
   openRunSession,
   reactivateSession,
+  runsWithConversation,
 } from "./agent-sessions";
 import { agentSessions, agentStreamItems } from "./schema";
 import { createAgentSessionsFactory, createAgentStreamItemsFactory } from "./testing";
@@ -148,6 +149,15 @@ describe("agent sessions", () => {
     expect(findRunSession(db, "run_1", "ses_old")).toMatchObject({ status: "active", updated_at: "2026-01-03T00:00:00.000Z" });
     expect(findRunSession(db, "run_1", "ses_new")?.status).toBe("paused");
     expect(latestRunSession(db, "run_1")?.session_id).toBe("ses_old");
+  });
+
+  it("knows which runs have a conversation to go on with: one that its provider has named", async () => {
+    const { db, sessions } = setup();
+    await run(sessions.upsert({ ...upsert, runId: "talked" }));
+    // It was asked, and nothing came of it before the worker was gone.
+    await run(sessions.upsert({ ...upsert, sessionId: "ses_2", nativeSessionId: "ses_2", runId: "silent" }));
+    expect([...runsWithConversation(db, ["talked", "silent", "none"])]).toEqual(["talked"]);
+    expect([...runsWithConversation(db, [])]).toEqual([]);
   });
 
   it("reports a database failure as a db_error", async () => {

@@ -1,5 +1,5 @@
 /** What a vertical says about its factories, rubrics and arms, and what a factory may opt in to: a reward made of metrics, and agents whose instructions may be improved. */
-import { Result, Schema } from "effect";
+import { Duration, Option, Result, Schema } from "effect";
 import type { WorkflowSchemas } from "./accepted-value";
 import { MEDIA_TYPE } from "./file-types";
 import { type ReviewSettings, WorkflowRefSchema } from "./protocol";
@@ -112,6 +112,43 @@ export const measuredLearning = ({ learnFrom }: Improve, reward: RewardFormula |
   return Result.succeed({ formula: reward, minRuns, worst, best });
 };
 
+const MINUTE_MS = 60_000;
+const LONGEST_EVERY_MS = 30 * 1440 * MINUTE_MS;
+/** How often something happens, with its unit: "30 minutes", "2 hours". A number alone would leave open what it counts. */
+const EverySchema = Schema.TemplateLiteral([Schema.Number, " ", Schema.Literals(["minute", "minutes", "hour", "hours", "day", "days"])]).pipe(
+  Schema.check(
+    Schema.makeFilter((every) => {
+      const ms = Option.match(Duration.fromInput(every), { onNone: () => Number.NaN, onSome: Duration.toMillis });
+      return ms >= MINUTE_MS && ms <= LONGEST_EVERY_MS ? undefined : `"${every}" must be from "1 minute" to "30 days"`;
+    }),
+  ),
+);
+type Every = typeof EverySchema.Type;
+export const everyMs = (every: Every): number => Duration.toMillis(every);
+
+/**
+ * An agent that looks after a factory: it looks at the new runs, and when something is wrong it stops the factory, mends
+ * the code and starts it again.
+ */
+export const SupervisorSchema = Schema.Struct({
+  /** Who looks. Its provider must take tools: Claude Code, Codex, pi, OpenCode, or one that speaks OpenAI's API. */
+  agent: AgentSchema,
+  /** How often it is started, unless it is at work still: "30 minutes", "2 hours". Without anything new it is not. */
+  every: EverySchema,
+  /** What it looks at, and what is not to be. It may also say when to look again sooner. */
+  prompt: Schema.NonEmptyString,
+  /**
+   * How far it may go. "fix", the default: it stops the factory, changes its code and starts it again, for which it has a
+   * shell on the worker's machine. "stop": it stops the factory, and a person starts it again. "tell": it only tells you.
+   */
+  may: Schema.optionalKey(Schema.Literals(["fix", "stop", "tell"])),
+  /** A command that must succeed before changed code is used, such as "pnpm test". It is run in the folder of the code. */
+  test: Schema.optionalKey(Schema.NonEmptyString),
+  /** How many changes to the code it may put to use for one problem before it leaves the factory stopped and asks for you. 3 by default. */
+  tries: Schema.optionalKey(Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 1, maximum: 20 })))),
+});
+export type SupervisorSettings = typeof SupervisorSchema.Type;
+
 /** What one good run of a factory makes. Its costs are told for each. */
 export const UnitSchema = Schema.Struct({ name: Schema.NonEmptyString });
 export type Unit = typeof UnitSchema.Type;
@@ -123,7 +160,7 @@ export type ApprovalMode = typeof ApprovalModeSchema.Type;
 export const ArmStatusSchema = Schema.Literals(["active", "candidate", "retired"]);
 export type ArmStatus = typeof ArmStatusSchema.Type;
 
-/** A vertical factory without its schemas, review settings, reward, improve and unit, which are checked on their own. */
+/** A vertical factory without its schemas, review settings, reward, improve, supervisor and unit, which are checked on their own. */
 export const VerticalFactoryCoreSchema = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
@@ -146,6 +183,8 @@ export type VerticalFactorySpec = typeof VerticalFactoryCoreSchema.Type & {
   /** Opt-in: what a run earns its arm, from its score and from metrics. */
   readonly reward?: RewardFormula;
   readonly improve?: Improve;
+  /** Opt-in: the agent that looks after it. */
+  readonly supervisor?: SupervisorSettings;
   readonly unit?: Unit;
 };
 

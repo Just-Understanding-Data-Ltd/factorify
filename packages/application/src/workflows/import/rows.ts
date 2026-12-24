@@ -1,12 +1,13 @@
 /** Which rows of another control plane's database are taken into this one, and their way into it. */
 import { addArmEvidence, type ArmEvidence, shareOfEvidence } from "@domains/bandit-arms";
+import { openStop } from "@domains/factories";
 import { findExternalRef, findStoredRows, keyOf, nameOfRef, readStoredRows, type StoredRow, storedRowWriter } from "@domains/factory-runs";
 import type { ControlPlaneSqlite } from "@factorify/runtime";
 import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { controlPlaneSchema } from "../../platform/db/schema";
 import { type Decision, TABLES } from "./tables";
 
-const { factoryRuns, banditArms, runExternalRefs } = controlPlaneSchema;
+const { factoryRuns, banditArms, runExternalRefs, factoryStops } = controlPlaneSchema;
 
 export interface Databases {
   readonly from: ControlPlaneSqlite;
@@ -123,6 +124,7 @@ export const carryRows = (
   /** The row of ours that this one is, or cannot stand beside, although it has another key. */
   const twinOf = (table: SQLiteTable, row: StoredRow): StoredRow | undefined => {
     if (table === banditArms) return armsBySlug.get(armRef(row, row["slug"]));
+    if (table === factoryStops && row["started_at"] === null) return openStop(to, String(row["factory_id"]));
     return table === runExternalRefs ? findExternalRef(to, refIn(row)) : undefined;
   };
 

@@ -10,7 +10,7 @@ import { type AgentChoice, AgentChoiceSchema, type AgentThread } from "./protoco
 export const agentCapability = (instanceId: string): string => `agent:${instanceId}`;
 
 /** The instance that answers when nothing names another. */
-const DEFAULT_INSTANCE = "claude";
+export const DEFAULT_INSTANCE = "claude";
 
 const Settings = Schema.Struct({
   /** A provider set up under Providers, by its id: its own login, address and default model. */

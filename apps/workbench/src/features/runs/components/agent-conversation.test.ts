@@ -62,7 +62,7 @@ describe("the head of a conversation", () => {
 describe("the other conversations of the run", () => {
   const copied = [
     session("s1"),
-    session("s2", { parent_session_id: "s1", created_at: at(20), protocol: "codex-app-server", provider_id: "codex" }),
+    session("s2", { parent_session_id: "s1", forked_from_turn: 1, created_at: at(20), protocol: "codex-app-server", provider_id: "codex" }),
     session("s3", { stage_id: "judge", created_at: at(40), status: "failed" }),
   ];
 
@@ -113,7 +113,7 @@ describe("a conversation that nobody can go on with", () => {
   it("does not take what the one that it is a copy of has used for its own", () => {
     const used = (session_id: string, used_tokens: number) => did("token_usage", 9, 9, { session_id, used_tokens, max_tokens: 200_000 });
     const copy = (...items: ReadonlyArray<AgentStreamItemRow>) =>
-      open(olderRunData({}, { sessions: [session("s1"), session("s2", { parent_session_id: "s1", created_at: at(20) })] }), { sessionId: "s2" }).loaded("conversation", { messages: [], items });
+      open(olderRunData({}, { sessions: [session("s1"), session("s2", { parent_session_id: "s1", forked_from_turn: 1, created_at: at(20) })] }), { sessionId: "s2" }).loaded("conversation", { messages: [], items });
     copy(used("s1", 92_000)).expect(meter).toBeAbsent();
     copy(used("s1", 92_000), used("s2", 10_000)).expect(meter).toHaveAttribute("aria-valuetext", "10k of 200k tokens");
   });

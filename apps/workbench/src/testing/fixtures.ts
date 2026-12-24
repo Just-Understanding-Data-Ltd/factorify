@@ -4,7 +4,7 @@ import type { AnswerOf, controlPlaneContracts as cp } from "@factorify/applicati
 import { defaultWorkflowDetailViewConfig, type Finding } from "@factorify/application/control-plane/schemas";
 import { type RunEntry, RunEntrySchema } from "@factorify/sdk/protocol";
 import { WorkbenchApiError } from "../lib/errors";
-import type { ApprovalRow, BanditArmRow, BanditsPageData, FactoryRow, GepaState, OutcomesData, ProviderCredentialView, RunRow, WorkerRow, WorkflowHierarchyData } from "../lib/types";
+import type { ApprovalRow, BanditArmRow, BanditsPageData, FactoryRow, GepaState, NotificationRow, OutcomesData, ProviderCredentialView, RunRow, Supervision, WorkerRow, WorkflowHierarchyData } from "../lib/types";
 
 type EntryJson = typeof RunEntrySchema.Encoded;
 const decodeEntry = Schema.decodeSync(RunEntrySchema);
@@ -110,8 +110,23 @@ export const factoryRow = (id: string, over: Partial<FactoryRow> = {}): FactoryR
   workflow_version: null,
   reward_json: null,
   improve_json: null,
+  supervisor_json: null,
   agents: [],
   payloadFields: [],
+  ...over,
+});
+
+/** Something that waits for a person. */
+export const notification = (over: Partial<NotificationRow> = {}): NotificationRow => ({
+  id: "alert-1", dedupe_key: "budget", kind: "budget", severity: "warning", title: "Over budget", detail: "Nothing more is started today.",
+  from_address: "", acknowledged: 0, factory_id: null, run_id: null, needs_you: 1, created_at: "2026-12-23T01:20:00Z", ...over,
+});
+
+/** A supervisor that is away until the next time, and was never started. */
+export const supervision = (over: Partial<Supervision> = {}): Supervision => ({
+  factoryId: "articles",
+  settings: { agent: { name: "supervisor", instanceId: "claude", model: "opus" }, every: "30 minutes", prompt: "Look at the articles made since your last look." },
+  isOn: true, nextLookAt: "2026-12-23T03:40:00Z", notStarted: null, doing: null, isEnding: false, stopped: null, launches: [],
   ...over,
 });
 

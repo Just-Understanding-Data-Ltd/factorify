@@ -1,10 +1,11 @@
-import { Clock, Schema, Stream } from "effect";
-import { Head, Subscription, UiSchema } from "effect/ui";
+import { Schema } from "effect";
+import { Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { QueryView } from "@wb/components/shared/query-view";
 import { PageHeader } from "@wb/components/shared/page-title";
 import { DayAndTime } from "@wb/components/shared/when";
 import { DataTable, type DataTableColumn } from "@wb/components/ui/data-table";
+import { clock } from "@wb/lib/clock";
 import { mergeUrlSearch, readTableUrlState, TableChange, turnPage } from "@wb/lib/table-url-state";
 import type { AuditRow, FactoryEventRow, ListedSessionRow } from "@wb/lib/types";
 import { AuditLogQuery, EventsLogQuery, SessionsListQuery } from "@wb/features/ops/queries";
@@ -114,10 +115,7 @@ export const SessionsPage = Html.component({
   init: () => ({ now: null }),
   head: () => [Head.title("Agent sessions · Factorify")],
   subscriptions: () => [
-    Subscription.make(
-      "workbench/SessionsClock",
-      Stream.tick("5 seconds").pipe(Stream.mapEffect(() => Clock.currentTimeMillis), Stream.map((now) => SessionsMsg.Ticked({ now }))),
-    ),
+    clock("workbench/SessionsClock", "5 seconds", (now) => SessionsMsg.Ticked({ now })),
   ],
   update: ($, msg) =>
     SessionsMsg.match(msg, {

@@ -380,6 +380,26 @@ invariants:
     enforcement: integration_test
     subsystem: leases
     test_ref: packages/worker/src/typed-workflow-failures.e2e.test.ts
+  - id: INV-DISPATCH-095
+    rule: "While a factory is stopped, the control plane shall give none of its queued runs to a worker, whichever queue they wait in, and shall give out the runs of other factories as before. Runs can still be queued for it, and what a worker has of it goes on to its end or its next wait."
+    enforcement: integration_test
+    subsystem: stopping
+    test_ref: packages/application/src/features/factories/stop.test.ts
+  - id: INV-DISPATCH-096
+    rule: "Only a person shall start a factory that a person stopped, and a stop is a person's from the moment they stop what a supervisor had stopped. A supervisor shall start only what a supervisor stopped."
+    enforcement: integration_test
+    subsystem: stopping
+    test_ref: packages/domains/factories/src/factory-stops.test.ts
+  - id: INV-DISPATCH-097
+    rule: "When the code of a factory was changed while it is stopped, its supervisor shall start it only after a run that was made again since the last change has passed or waits for a person. A person may start it at any time."
+    enforcement: integration_test
+    subsystem: stopping
+    test_ref: packages/domains/factories/src/factory-stops.test.ts
+  - id: INV-DISPATCH-098
+    rule: "While a factory is stopped by its supervisor, the run that is made again to show that a change holds shall be given to a worker, with the runs that it starts, and no other run of that factory."
+    enforcement: integration_test
+    subsystem: stopping
+    test_ref: packages/domains/factories/src/factory-stops.test.ts
   - id: INV-DISPATCH-068
     rule: "When a worker claims, the control plane shall look at the claimable runs of all active queues in order of priority (high, normal, low) and then of age, and shall lease the first that this worker and its queue can take."
     enforcement: integration_test

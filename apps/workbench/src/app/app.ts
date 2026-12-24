@@ -1,3 +1,4 @@
+import { waitsForYou } from "@factorify/application/control-plane/schemas";
 import { Schema, Stream } from "effect";
 import { Head, Router, Subscription, UiSchema } from "effect/ui";
 import { Html, HtmlHead } from "effect/ui/html";
@@ -13,6 +14,9 @@ import { BanditsPage } from "@wb/features/bandits/bandits-page";
 import { BenchmarksPage } from "@wb/features/benchmarks/benchmarks-page";
 import { ComparisonPage } from "@wb/features/review/comparison-page";
 import { DashboardPage } from "@wb/features/dashboard/dashboard-page";
+import { FactoryPage } from "@wb/features/factories/factory-page";
+import { NotificationsPage } from "@wb/features/notifications/notifications-page";
+import { NotificationsQuery } from "@wb/features/notifications/queries";
 import { AuditPage, EventsPage, SessionsPage } from "@wb/features/ops/ops-pages";
 import { ProvidersPage } from "@wb/features/providers/providers-page";
 import { QueuePage } from "@wb/features/queues/queue-page";
@@ -22,7 +26,7 @@ import { WorkflowDetailPage } from "@wb/features/runs/workflow-detail-page";
 import { WorkflowsPage } from "@wb/features/runs/workflows-page";
 import { ApprovalsQuery } from "@wb/features/review/queries";
 import { refresh } from "@wb/lib/queries";
-import { loadedOr } from "@wb/lib/results";
+import { lastLoaded } from "@wb/lib/results";
 import { RefreshScope } from "@wb/lib/tags";
 import { navigatePush, WorkbenchRoute } from "@wb/lib/routes";
 
@@ -47,6 +51,10 @@ export const RouteContent = Html.component({
         return WorkflowDetailPage(h, { key: route.params.runId, props: { ...filled(route.search), runId: route.params.runId } });
       case "LegacyRunDetail":
         return WorkflowDetailPage(h, { key: route.params.runId, props: { runId: route.params.runId } });
+      case "Factory":
+        return FactoryPage(h, { key: route.params.factoryId, props: route.params });
+      case "Notifications":
+        return NotificationsPage(h, { props: {} });
       case "Schedules":
         return SchedulesPage(h, { props: {} });
       case "Queue":
@@ -99,6 +107,7 @@ export const App = Html.component({
   message: AppMsg,
   queries: {
     approvals: { query: ApprovalsQuery, args: () => ({}) },
+    notifications: { query: NotificationsQuery, args: () => ({}) },
   },
 }).make({
   init: ($) => ({
@@ -141,7 +150,7 @@ export const App = Html.component({
         h.div.class("min-h-screen bg-[#09090b] text-foreground").children(
           WorkbenchShell(h, {
             route: model.route,
-            pendingApprovals: loadedOr(h.queries.approvals, []).length,
+            waiting: { Queue: (lastLoaded(h.queries.approvals) ?? []).length, Notifications: (lastLoaded(h.queries.notifications) ?? []).filter(waitsForYou).length },
             mobileDrawerOpen: model.mobileDrawerOpen,
             settingsMenuOpen: model.settingsMenuOpen,
             onToggleMobileDrawer: AppMsg.ToggleMobileDrawer(),

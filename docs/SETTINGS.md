@@ -37,6 +37,8 @@ A queue under `[[queues]]` that does not exist yet is made at the start. One tha
 - Give each person, script or worker its own token instead of sharing those two: `pnpm factorify cp serviceAccounts.create --name ci --role operator` (or `--role worker`). It is shown once, and `serviceAccounts.revoke` stops it at once.
 - Save provider keys on the workbench's Providers page, where they are encrypted at rest. An agent is never given a key that Factorify finds in the machine's environment. The exception is `ELEVENLABS_API_KEY`, which a worker reads from its environment to make sound. Do not put secrets in `config.toml`.
 
+What a [supervisor](WORKFLOWS.md#a-supervisor) does to its factory goes through its worker, with the worker's token. The control plane takes it only from the worker that holds that supervisor's run, and only for the factory it looks after. The agent is never given the token.
+
 ### Behind a proxy
 
 A browser adds your sign-in to every request to the control plane, also when a page of another site makes it. So the control plane refuses a change that did not come from its own workbench. Reading, the CLI, workers, MCP clients and webhook deliveries are not affected.

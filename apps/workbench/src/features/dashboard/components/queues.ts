@@ -7,7 +7,7 @@ import { Input } from "@wb/components/ui/input";
 import { LabelledField } from "@wb/components/ui/labelled-field";
 import { queueText, slowedText } from "@wb/features/dashboard/queue-room";
 import { caution } from "@wb/features/dashboard/components/caution";
-import { Section } from "@wb/features/dashboard/components/section";
+import { Section } from "@wb/components/shared/section";
 import type { QueueRow } from "@wb/lib/types";
 
 /** What is typed for a new queue. */

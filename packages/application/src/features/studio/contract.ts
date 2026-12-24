@@ -118,11 +118,11 @@ export const getSpend = contract({
 
 export const listAlerts = contract({
   id: "alerts.list",
-  summary: "List the alerts raised by queues, runs and spend caps, the open ones first.",
-  details: "At most 100, the newest first among the open ones and among the acknowledged ones.",
+  summary: "List what people were told of: what queues, runs and spend caps ran into, and what supervisors did.",
+  details: "At most 100. Those that still wait for a person to do something (`needs_you`) come first, and otherwise the newest.",
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/alerts" },
-  input: Schema.Struct({}),
+  input: Schema.Struct({ factoryId: Schema.optional(Schema.String).annotate({ description: "Only what is about this factory." }) }),
   output: Schema.Struct({ alerts: Schema.Array(AlertSchema) }),
 });
 
@@ -136,4 +136,14 @@ export const acknowledgeAlert = contract({
   effects: WRITE_IDEMPOTENT,
 });
 
-export const contracts = [getConfig, getRuntimeMetrics, getAnalytics, getOutcomes, listAudit, getSpend, listAlerts, acknowledgeAlert] as const;
+export const acknowledgeAllAlerts = contract({
+  id: "alerts.acknowledgeAll",
+  summary: "Acknowledge every open alert.",
+  auth: "tailscale-operator",
+  http: { method: "POST", path: "/v1/alerts/ack-all" },
+  input: Schema.Struct({}),
+  output: Schema.Struct({ ok: Schema.Literal(true), acknowledged: Schema.Finite.annotate({ description: "How many were open." }) }),
+  effects: WRITE_IDEMPOTENT,
+});
+
+export const contracts = [getConfig, getRuntimeMetrics, getAnalytics, getOutcomes, listAudit, getSpend, listAlerts, acknowledgeAlert, acknowledgeAllAlerts] as const;

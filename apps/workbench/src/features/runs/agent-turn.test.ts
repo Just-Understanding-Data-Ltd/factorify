@@ -1,4 +1,4 @@
-import { PROPOSAL_FACTORY_ID } from "@factorify/application/control-plane/schemas";
+import { PROPOSAL_FACTORY_ID, SUPERVISOR_FACTORY_ID } from "@factorify/application/control-plane/schemas";
 import { describe, expect, it } from "vitest";
 import { type Draft, emptyDraft, messageOf, whyClosed } from "./agent-turn";
 
@@ -37,5 +37,6 @@ describe("why nobody answers any more", () => {
     expect(whyClosed({ ...run, history_pruned_at: "2026-12-21T07:00:00.000Z" }, false)).toMatch(/history of this run was deleted/);
     expect(whyClosed(run, true)).toMatch(/older kind/);
     expect(whyClosed({ ...run, factory_id: PROPOSAL_FACTORY_ID }, false)).toMatch(/new one/);
+    expect(whyClosed({ ...run, factory_id: SUPERVISOR_FACTORY_ID }, false)).toMatch(/on the page of its factory/);
   });
 });

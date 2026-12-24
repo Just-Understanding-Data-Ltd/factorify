@@ -7,8 +7,7 @@ import {
   reactivateSession,
 } from "@domains/agents";
 import { takeBackArmTrial } from "@domains/bandit-arms";
-import { applyRunReset, planRunReset, resolveRunAttachments } from "@domains/factory-runs";
-import { PROPOSAL_FACTORY_ID } from "@factorify/optimizer";
+import { applyRunReset, planRunReset, PROPOSAL_FACTORY_ID, resolveRunAttachments, SUPERVISOR_FACTORY_ID } from "@domains/factory-runs";
 import { type ControlPlaneSqlite, inTransaction, newHexId, refuse } from "@factorify/runtime";
 import type { RunResumeInput } from "../platform/schemas-execution";
 
@@ -27,6 +26,10 @@ export const resumeRunFromStage = (
     // It would pay again outside the limits on proposals, and its answer is looked at only once.
     if (planned.plan.factoryId === PROPOSAL_FACTORY_ID) {
       return refuse("conflict", `Run "${params.runId}" is a GEPA proposal, which is never resumed: that would pay for it again outside the daily limit. Ask for a new one`);
+    }
+    // Its news would be old by now, and what it did since was done already.
+    if (planned.plan.factoryId === SUPERVISOR_FACTORY_ID) {
+      return refuse("conflict", `Run "${params.runId}" is a supervisor at work, which is never resumed. Ask it to look again, which goes on with the same conversation`);
     }
 
     const resolved = resolveRunAttachments(tx, params.runId, params.attachmentIds ?? [], "resume");

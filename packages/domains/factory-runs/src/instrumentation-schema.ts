@@ -25,6 +25,11 @@ export const FactoryEventTypeSchema = Schema.Literals([
   "annotation_recorded",
   "review_settings_updated",
   "approval_rule_updated",
+  "factory_stopped",
+  "factory_started",
+  "supervisor_updated",
+  "supervisor_asked",
+  "supervisor_change_loaded",
   // Written before review settings had this name.
   "annotation_view_updated",
   "metric_recorded",
