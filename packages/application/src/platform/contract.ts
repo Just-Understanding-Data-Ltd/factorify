@@ -20,7 +20,7 @@ import { Option, Schema, SchemaGetter } from "effect";
  */
 export type ControlPlaneAuth = "worker-bearer" | "tailscale-operator" | "signed-webhook";
 
-export type ControlPlaneHttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+type ControlPlaneHttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 export interface UseCaseHttp<S = never> {
   readonly method: ControlPlaneHttpMethod;

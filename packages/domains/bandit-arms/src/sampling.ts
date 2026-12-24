@@ -45,24 +45,3 @@ export const sampleBeta = (
   const y = sampleGamma(Math.max(0.1, beta), rng);
   return x + y > 0 ? x / (x + y) : 0.5;
 };
-
-/** The highest-scoring item, scoring each item once in order; the earliest wins ties. */
-export const argMax = <T>(
-  first: T,
-  rest: ReadonlyArray<T>,
-  score: (item: T) => number,
-): { readonly best: T; readonly bestScore: number } => {
-  let best = first;
-  let bestScore = -Infinity;
-  for (const item of [first, ...rest]) {
-    const itemScore = score(item);
-    if (itemScore > bestScore) {
-      bestScore = itemScore;
-      best = item;
-    }
-  }
-  return { best, bestScore };
-};
-
-/** To three decimals, as rates and draws are shown. */
-export const round3 = (value: number): number => Math.round(value * 1000) / 1000;

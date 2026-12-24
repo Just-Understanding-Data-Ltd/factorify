@@ -12,7 +12,7 @@ import { closeAttempt } from "./run-attempts";
 import { finishEntry, stepsUnderWay } from "./run-entries";
 import { attemptsUsed } from "./run-progress";
 import { closeRunScope, pendingCancelRequest } from "./run-scope";
-import { CLEAR_RUN_LEASE, transitionRun } from "./run-state-machine";
+import { CLEAR_RUN_LEASE, transitionEvents, transitionRun } from "./run-state-machine";
 import { factoryRuns } from "./schema";
 
 interface Lease {
@@ -146,8 +146,7 @@ export const releaseRuns = (
     if (!result.ok) continue;
     counts[outcome] += 1;
     events.push(
-      ...result.relatedEvents,
-      result.event,
+      ...transitionEvents(result),
       // Closed before the cancelled run's scope, which would otherwise cancel the record without its outcome.
       closeAttempt(db, { ...run, runId, workerId, outcome, actor, at }),
     );

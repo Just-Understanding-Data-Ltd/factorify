@@ -1,5 +1,5 @@
 // @ts-check
-import { exceptions, fileContext, importVisitors, isTestFile, memberName } from "../context.mjs";
+import { exceptions, fileContext, importVisitors, isForTests, memberName } from "../context.mjs";
 
 const SQLITE_DRIVERS = new Set(["node:sqlite", "better-sqlite3", "bun:sqlite"]);
 
@@ -45,8 +45,7 @@ const rule = {
     if (
       owner !== undefined ||
       exceptions(context, "legacy").has(path) ||
-      isTestFile(path) ||
-      path.endsWith("/testing.ts") ||
+      isForTests(path) ||
       path.startsWith("packages/tooling/")
     )
       return {};

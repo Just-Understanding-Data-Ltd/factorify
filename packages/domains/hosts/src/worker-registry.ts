@@ -11,14 +11,14 @@ import type { WorkerHeartbeatInput, WorkerRegisterInput } from "./worker-inputs"
 import { WorkerLoadSchema } from "./worker-load";
 import type { Worker } from "./worker-schema";
 
-export type WorkerStatus = Worker["status"];
+type WorkerStatus = Worker["status"];
 
-export interface WorkerRegistration extends Omit<WorkerRegisterInput, "instanceId"> {
+interface WorkerRegistration extends Omit<WorkerRegisterInput, "instanceId"> {
   /** The process that registers. Another one keeps the name while it was heard since `heardSince`. */
   readonly instance?: { readonly id: string; readonly heardSince: string } | undefined;
 }
 
-export type WorkerBeat = Omit<WorkerHeartbeatInput, "instanceId">;
+type WorkerBeat = Omit<WorkerHeartbeatInput, "instanceId">;
 
 const decodeLoad = Schema.decodeUnknownOption(Schema.fromJsonString(WorkerLoadSchema));
 

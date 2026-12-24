@@ -1,17 +1,12 @@
-import { RuleTester } from "oxlint/plugins-dev";
-import { describe, it } from "vitest";
 import { resolve } from "node:path";
 import rule from "./no-raw-db-outside-domains.mjs";
+import { root, tester } from "./testing";
 
-RuleTester.describe = describe;
-RuleTester.it = it;
-
-const root = process.cwd();
 const useCase = resolve(root, "packages/application/src/features/notes/use-cases.ts");
 const app = resolve(root, "apps/control-plane/src/index.ts");
 const domain = resolve(root, "packages/domains/notes/src/service.ts");
 
-new RuleTester({ cwd: root }).run("no-raw-db-outside-domains", rule, {
+tester.run("no-raw-db-outside-domains", rule, {
   valid: [
     { filename: domain, code: "import { eq } from 'drizzle-orm'; db.select().from(notes); db.insert(notes).values({});" },
     {

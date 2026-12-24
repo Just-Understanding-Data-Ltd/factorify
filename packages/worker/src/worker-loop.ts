@@ -52,9 +52,9 @@ export interface WorkerLoopOptions {
   readonly heartbeatIntervalMs: number;
   readonly runtime: WorkerRuntimeConfig;
   /** How long stop() lets in-flight jobs finish before aborting them (at most what shutdownBudget allows). */
-  readonly shutdownGraceMs?: number;
+  readonly shutdownGraceMs?: number | undefined;
   /** How often a held lease is renewed (default 30 s); never less often than a third of the granted TTL. */
-  readonly leaseRenewIntervalMs?: number;
+  readonly leaseRenewIntervalMs?: number | undefined;
   /** First completion retry delay; it doubles for 6 retries, about 63 s at the 1 s default. */
   readonly completeRetryBaseMs?: number;
 }

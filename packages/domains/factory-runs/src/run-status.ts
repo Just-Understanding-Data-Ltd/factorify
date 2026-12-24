@@ -34,6 +34,9 @@ export const isTerminalRunStatus = Schema.is(Schema.Literals(TERMINAL_RUN_STATUS
 /** Every status that is not terminal: a run in one of these is still open. */
 export const OPEN_RUN_STATUSES: ReadonlyArray<RunStatus> = RUN_STATUSES.filter((status) => !isTerminalRunStatus(status));
 
+/** Whether the work of a run is there to be judged or compared: it waits for a person, or is over. */
+export const isMade = ({ status }: { readonly status: string }): boolean => isTerminalRunStatus(status) || status === "waiting-human-review";
+
 /** A run in one of these ended with nothing to show, so its input may be run again. */
 export const UNSUCCESSFUL_RUN_STATUSES = ["failed", "cancelled", "terminated", "timed_out"] as const satisfies ReadonlyArray<TerminalRunStatus>;
 

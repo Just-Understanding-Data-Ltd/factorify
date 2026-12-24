@@ -6,7 +6,7 @@
  */
 import { sql } from "drizzle-orm";
 import { Option, Schema } from "effect";
-import type { ControlPlaneSqlite } from "@factorify/runtime";
+import { type ControlPlaneSqlite, decodeJson } from "@factorify/runtime";
 import { alternativesOf, fieldsOf, whyItDoesNotFit, type WorkflowSchemas, WorkflowSchemasSchema } from "@factorify/sdk/protocol";
 
 const decodeSchemas = Schema.decodeUnknownOption(Schema.fromJsonString(WorkflowSchemasSchema));
@@ -22,7 +22,6 @@ export const schemasOf = (db: ControlPlaneSqlite, factoryId: string): WorkflowSc
 };
 
 const takesNoText = Schema.is(Schema.Struct({ type: Schema.Literals(["number", "integer", "boolean", "array", "object", "null"]) }));
-const decodeWritten = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json));
 
 /**
  * Makes the input of a run from texts by their headings, such as a line of a CSV. A heading names a field of the
@@ -44,7 +43,7 @@ export const inputFromTexts = (db: ControlPlaneSqlite, factoryId: string) => {
         if (!noText.has(name)) return [[name, text]];
         // A spreadsheet writes TRUE.
         const written = /^(true|false)$/i.test(text) ? text.toLowerCase() : text;
-        return text === "" ? [] : [[name, Option.getOrElse(decodeWritten(written), () => text)]];
+        return text === "" ? [] : [[name, Option.getOrElse(decodeJson(written), () => text)]];
       }),
     );
 };

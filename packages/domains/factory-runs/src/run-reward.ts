@@ -4,6 +4,7 @@ import { Option, Schema } from "effect";
 import { type RewardFormula, RewardFormulaSchema, SCORE_METRIC } from "@factorify/sdk/factory-settings";
 import type { ControlPlaneSqlite } from "@factorify/runtime";
 import { type KnownOfRun, rewardOf, type StrictReward, strictRewardOf } from "./metrics";
+import { addToArm } from "./run-spend";
 import { factoryEvents, factoryRuns, runMetrics } from "./schema";
 
 const FormulaRows = Schema.Array(Schema.Struct({ reward_json: Schema.NullOr(Schema.String) }));
@@ -56,11 +57,11 @@ const rewardBy = (db: ControlPlaneSqlite, formula: RewardFormula | undefined, ru
 export const rewardForPassing = (db: ControlPlaneSqlite, run: PassedRun & { readonly factoryId: string }): number =>
   rewardBy(db, formulaOf(db, run.factoryId), run);
 
-/** Count a run that a person rejects at its review as a trial of its arm (by id or slug) that earned nothing, whatever its factory's formula. */
+/** Count a run that a person rejects at its review as a trial of its arm that earned nothing, whatever its factory's formula. */
 export const countRejection = (db: ControlPlaneSqlite, { runId, at }: { readonly runId: string; readonly at: string }): void => {
   const { factory_id, arm_id } = factoryRuns;
   const run = db.update(factoryRuns).set({ arm_reward: 0 }).where(eq(factoryRuns.id, runId)).returning({ factory_id, arm_id }).get();
-  db.run(sql`UPDATE bandit_arms SET trials = trials + 1, updated_at = ${at} WHERE factory_id = ${run.factory_id} AND (id = ${run.arm_id} OR slug = ${run.arm_id})`);
+  addToArm(db, run, "trials", 1, at);
 };
 
 /**

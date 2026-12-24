@@ -124,36 +124,29 @@ interface StartedEntry {
 export const startEntry = (db: ControlPlaneSqlite, started: StartedEntry): RunEntryRow => {
   const { runId, name, kind, attempt, workerId, at, wait, wakeAt, childRunId } = started;
   const seq = nextSeq(db, runId);
-  const row = {
-    id: newHexId("wfj"),
-    run_id: runId,
-    activity_name: name,
-    idempotency_key: entryKey(runId, name),
-    // A timer sleeps, as every durable clock does, so the sweep that wakes clocks finds it.
-    status: wait === undefined ? "running" : kind === "timer" ? "sleeping" : "waiting",
-    result_json: null,
-    wake_at: wakeAt ?? null,
-    created_at: at,
-    updated_at: at,
-    kind,
-    started_seq: seq,
-    finished_seq: null,
-    started_at: at,
-    finished_at: null,
-    attempt,
-    worker_id: workerId,
-    duration_ms: null,
-    cost_millicents: null,
-    score: null,
-    blockers: null,
-    artifact_json: null,
-    agents_json: null,
-    child_run_id: childRunId ?? null,
-    wait_json: wait === undefined ? null : JSON.stringify(wait),
-    awaited: null,
-  } satisfies RunEntryRow;
-  db.insert(workflowJournal).values(row).run();
-  return row;
+  const row = db
+    .insert(workflowJournal)
+    .values({
+      id: newHexId("wfj"),
+      run_id: runId,
+      activity_name: name,
+      idempotency_key: entryKey(runId, name),
+      // A timer sleeps, as every durable clock does, so the sweep that wakes clocks finds it.
+      status: wait === undefined ? "running" : kind === "timer" ? "sleeping" : "waiting",
+      wake_at: wakeAt,
+      created_at: at,
+      updated_at: at,
+      kind,
+      started_seq: seq,
+      started_at: at,
+      attempt,
+      worker_id: workerId,
+      child_run_id: childRunId,
+      wait_json: wait && JSON.stringify(wait),
+    })
+    .returning()
+    .get();
+  return { ...row, kind, started_seq: seq };
 };
 
 /**

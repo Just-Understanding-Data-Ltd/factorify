@@ -23,12 +23,11 @@ export type ApprovalGate = typeof approvalGates.$inferSelect;
  * What an approval decision does to its run. An approved review is one more thing finished: the run
  * goes back to its queue for its workflow to carry on. A rejected one has ended, and earned its arm nothing.
  */
-const approvalOutcome = (decision: ApprovalDecision["decision"]) =>
-  decision === "approved"
-    ? ({ nextStatus: "queued", humanVerdict: "good" } as const)
-    : decision === "rejected"
-      ? ({ nextStatus: "rejected", humanVerdict: "bad" } as const)
-      : ({ nextStatus: "queued", humanVerdict: "rewind" } as const);
+const OUTCOMES = {
+  approved: { nextStatus: "queued", humanVerdict: "good" },
+  rejected: { nextStatus: "rejected", humanVerdict: "bad" },
+  rewind: { nextStatus: "queued", humanVerdict: "rewind" },
+} as const satisfies { readonly [Decision in ApprovalDecision["decision"]]: object };
 
 /** The review a run's workflow waits on at this gate. */
 const reviewEntry = (db: ControlPlaneSqlite, gate: Pick<ApprovalGate, "run_id" | "gate_id">): RunEntryRow | undefined => {
@@ -57,7 +56,7 @@ export const applyApprovalDecision = (
   rewind: RunResetPlan | undefined,
   at: string,
 ): { readonly events: ReadonlyArray<FactoryEventEnvelope>; readonly nextStatus: string } => {
-  const { humanVerdict, nextStatus } = approvalOutcome(input.decision);
+  const { humanVerdict, nextStatus } = OUTCOMES[input.decision];
   const { reviewer, note, tags, data } = input;
   const annotationId = insertAnnotation(db, {
     runId: gate.run_id,

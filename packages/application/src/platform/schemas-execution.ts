@@ -41,13 +41,11 @@ export const RunControlInputSchema = Schema.Struct({
   reason: Schema.optional(Schema.String),
 });
 
-export const NewArmStatusSchema = Schema.Literals(["active", "candidate"]);
-
 export const BanditArmCreateInputSchema = Schema.Struct({
   factoryId: Schema.String,
   slug: Schema.String,
   role: Schema.optional(ArmRoleSchema),
-  status: Schema.optional(NewArmStatusSchema),
+  status: Schema.optional(Schema.Literals(["active", "candidate"])),
   /** The arm it was made from. */
   parentArmId: Schema.optional(Schema.String),
   optimizer: Schema.optional(Schema.String),

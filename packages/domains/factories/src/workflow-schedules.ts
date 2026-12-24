@@ -29,7 +29,7 @@ import { type CreateScheduleInput, MAX_BATCH_SIZE, type UpdateScheduleInput } fr
 import { scheduleMisfit } from "./trigger-fit";
 import { targetAfter } from "./trigger-target";
 
-export type ScheduleTriggerOutcome = typeof ScheduleFiringSchema.Type & {
+type ScheduleTriggerOutcome = typeof ScheduleFiringSchema.Type & {
   /** What a tick recorded (the runs it cancelled under cancel_other, then its own outcome), for the caller to announce after commit. */
   readonly events: ReadonlyArray<FactoryEventEnvelope>;
 };

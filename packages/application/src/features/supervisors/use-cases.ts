@@ -27,14 +27,19 @@ const findSupervised = (deps: Pick<ControlPlaneDeps, "factoryDefinitions">, fact
     return supervisorOf(factory) ?? (yield* refuse("bad_request", `Nobody looks after "${factoryId}". Add \`supervisor: { agent, every, prompt }\` to its definition and load it again`));
   });
 
+/** A launch, as long as it is under way. */
+const openLaunch = ({ orm }: ControlPlaneDeps["db"], launchId: string | null | undefined) => {
+  const launch = launchId ? findRun(orm, launchId) : undefined;
+  return launch && !isTerminalRunStatus(launch.status) ? launch : undefined;
+};
+
 const standingOf = (deps: ReadDeps, factoryId: string) =>
   Effect.gen(function* () {
     const { orm } = deps.db;
     const settings = supervisorOf(yield* findFactory(deps, factoryId)) ?? null;
     const { supervisor, stop, launches, looks, open, isEnding, goesOnAt } = yield* attempt("read how a supervisor stands", () => {
       const row = findSupervisor(orm, factoryId);
-      const launch = row?.launch_id ? findRun(orm, row.launch_id) : undefined;
-      const open = launch && !isTerminalRunStatus(launch.status) ? launch : undefined;
+      const open = openLaunch(deps.db, row?.launch_id);
       return {
         supervisor: row,
         stop: openStop(orm, factoryId),
@@ -42,7 +47,7 @@ const standingOf = (deps: ReadDeps, factoryId: string) =>
         looks: Arr.groupBy(Arr.reverse(lastLooks(orm, factoryId, LOOKS)), ({ launchId }) => launchId),
         open,
         goesOnAt: open?.status === "sleeping" ? liveEntries(orm, open.id).find(({ awaited }) => awaited === 1)?.wake_at : undefined,
-        isEnding: launch !== undefined && pendingCancelRequest(orm, launch.id) !== undefined,
+        isEnding: open !== undefined && pendingCancelRequest(orm, open.id) !== undefined,
       };
     });
     const doing = open ? (yield* diagnoseRun(deps, open)).findings.map(({ text }) => text).join(" ") : null;
@@ -73,13 +78,9 @@ const attended = (deps: OperatorDeps, factoryId: string) => Effect.andThen(atten
 /** End the launch that is under way, if there is one. */
 const endOpen = (deps: OperatorDeps, factoryId: string, reason: string | undefined) =>
   Effect.gen(function* () {
-    const open = yield* attempt("get", () => {
-      const launchId = findSupervisor(deps.db.orm, factoryId)?.launch_id;
-      const run = launchId ? findRun(deps.db.orm, launchId) : undefined;
-      return run && !isTerminalRunStatus(run.status) ? run.id : undefined;
-    });
+    const open = yield* attempt("get", () => openLaunch(deps.db, findSupervisor(deps.db.orm, factoryId)?.launch_id));
     if (open === undefined) return false;
-    yield* cancelRunFor(deps, { runId: open, actor: "operator", reason, resourceType: "run" });
+    yield* cancelRunFor(deps, { runId: open.id, actor: "operator", reason, resourceType: "run" });
     return true;
   });
 

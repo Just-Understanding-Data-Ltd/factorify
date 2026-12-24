@@ -93,6 +93,9 @@ export const median = (values: ReadonlyArray<number>): number => {
   return sorted.length % 2 === 1 ? at(half) : (at(half - 1) + at(half)) / 2;
 };
 
+/** To three decimals, as rates and draws are shown. */
+export const round3 = (value: number): number => Math.round(value * 1000) / 1000;
+
 /** A new row id, such as `sig_1b9d6bcd-bbf`. */
 export const newId = (prefix: string, length = 12): string => `${prefix}_${crypto.randomUUID().slice(0, length)}`;
 

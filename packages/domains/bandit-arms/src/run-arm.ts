@@ -5,14 +5,13 @@
  */
 import { and, count, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { Schema } from "effect";
-import { inFlightRunsByArm } from "@domains/factory-runs";
+import { OPEN_RUN_STATUSES } from "@domains/factory-runs";
 import { factoryRuns } from "@domains/factory-runs/schema";
-import { type ControlPlaneSqlite, parseJsonObject } from "@factorify/runtime";
+import { type ControlPlaneSqlite, parseJsonObject, round3 } from "@factorify/runtime";
 import { ArmRoleSchema, type TwoLevelArmState } from "./arm-schema";
 import { type ArmSelection, type SelectedArm, selectOuterLoopArm } from "./evaluation-design";
 import type { Pacing } from "./pacing";
 import type { ArmPacing } from "./pacing-schema";
-import { round3 } from "./sampling";
 import { banditArms } from "./schema";
 
 const ARM = {
@@ -68,19 +67,25 @@ const lookupPinnedArm = (
 };
 
 /**
- * Runs that ended without being a trial of their arm, per arm of a factory: out of time, over a spend limit, lost with
- * their worker. One that a person called off is not among them, and may be given again.
+ * The runs of a factory that count toward the share of their arm beside its trials, per arm. Those that were handed out
+ * and have not finished, so that one batch (or several ticks before anything completes) does not send every run to the
+ * same arm. And those that ended without being a trial (out of time, over a spend limit, lost with their worker), or an
+ * arm whose runs all end that way would be short of its share for ever. One that a person called off is not among them,
+ * and may be given again.
  */
-const endedWithoutTrial = (db: ControlPlaneSqlite, factoryId: string): ReadonlyMap<string, number> =>
-  new Map(
+const runsBesideTrials = (db: ControlPlaneSqlite, factoryId: string): ReadonlyMap<string, number> => {
+  const { arm_id, arm_reward, factory_id, status } = factoryRuns;
+  const endedWithoutTrial = and(inArray(status, ["failed", "rejected", "timed_out"]), isNull(arm_reward));
+  return new Map(
     db
-      .select({ armId: factoryRuns.arm_id, runs: count() })
+      .select({ armId: arm_id, runs: count() })
       .from(factoryRuns)
-      .where(and(eq(factoryRuns.factory_id, factoryId), inArray(factoryRuns.status, ["failed", "rejected", "timed_out"]), isNull(factoryRuns.arm_reward)))
-      .groupBy(factoryRuns.arm_id)
+      .where(and(eq(factory_id, factoryId), or(inArray(status, [...OPEN_RUN_STATUSES]), endedWithoutTrial)))
+      .groupBy(arm_id)
       .all()
       .map(({ armId, runs }) => [armId, runs]),
   );
+};
 
 interface ChosenArm extends SelectedArm {
   readonly config: Schema.JsonObject;
@@ -104,13 +109,10 @@ export const chooseArm = (
     .from(banditArms)
     .where(and(eq(banditArms.factory_id, factoryId), eq(banditArms.status, "active")))
     .all();
-  // Runs already handed out but not finished count toward each arm's share, so one batch (or
-  // several ticks before anything completes) does not send every run to the same arm. So do those that
-  // told nothing of their arm, or one whose runs all end that way would be short of its share for ever.
-  const others = [inFlightRunsByArm(db, factoryId), endedWithoutTrial(db, factoryId)];
+  const others = runsBesideTrials(db, factoryId);
   const arms = rows.map((arm) => {
     const state = toBanditState(arm);
-    return { ...state, windowPosts: others.reduce((runs, more) => runs + (more.get(arm.id) ?? 0), state.windowPosts) };
+    return { ...state, windowPosts: state.windowPosts + (others.get(arm.id) ?? 0) };
   });
   const usual = selectOuterLoopArm({ ...options, arms, seed });
   if (!usual) return null;
@@ -132,7 +134,7 @@ export const chooseArm = (
 };
 
 /** The arm of a run, with its config. */
-export interface RunArm {
+interface RunArm {
   readonly armId: string;
   readonly config: Schema.JsonObject;
   /** Why it is this one, for the run's manifest. */

@@ -6,10 +6,8 @@
  */
 import { Cause, Effect } from "effect";
 import type { FactorifyConfig } from "@factorify/config";
-import { takeBackArmTrial } from "@domains/bandit-arms";
 import {
   addEntryCost,
-  applyRunReset,
   type AttemptFailure,
   attemptsUsed,
   awaitChildAgain,
@@ -100,6 +98,7 @@ import type { EventBus } from "../../platform/adapters";
 import { storeRunText } from "../artifacts";
 import { runSpendCaps } from "../claim-rules";
 import { announceExternalRef } from "../announce-external-ref";
+import { resetRun } from "../reset-run";
 import { approveByRule, judgeReview, ruleOf } from "../review-rule";
 import { announceChildSpawn, childSpawnContext } from "../child-spawn";
 import type { SqliteDb } from "../../platform/db/sqlite";
@@ -398,10 +397,8 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
     // A new child of the same version would wait for a worker just as long.
     if (version !== versionOf(pinRunManifest(orm, wait.factoryId, "{}")) && !someWorkerHas(orm, version)) return undefined;
     const planned = planRunReset(orm, { runId: childRunId, invalidateDownstream: true });
-    const reset = planned.ok ? applyRunReset(orm, planned.plan, { mode: "resume", actor, at }) : planned;
-    if (!planned.ok || !reset.ok) return undefined;
-    takeBackArmTrial(orm, { ...planned.plan, passed: planned.plan.fromStatus === "passed", at });
-    return { childRunId, events: [...stopped, ...reset.relatedEvents, reset.event] };
+    const reset = planned.ok ? resetRun(orm, planned.plan, { mode: "resume", actor, at }) : undefined;
+    return reset === undefined || "code" in reset ? undefined : { childRunId, events: [...stopped, ...reset] };
   };
 
   /** Start a wait: set the timer, start the child run, or let the factory's rule approve the review. */

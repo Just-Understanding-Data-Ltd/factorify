@@ -43,6 +43,5 @@ export * from "./run-leases";
 export * from "./run-list";
 export * from "./run-news";
 export * from "./run-inputs";
-export * from "./run-completion";
 export * from "./step-pace";
 export * from "./retry-policy";

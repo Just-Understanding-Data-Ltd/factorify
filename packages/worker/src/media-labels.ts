@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { MEDIA_PROBE_ENRICHER } from "@factorify/application/control-plane/worker";
 import type { Artifact } from "@factorify/sdk/protocol";
 import { Effect } from "effect";
-import { probeSingleMediaFile, summarizeProbedItems } from "./media-probe";
+import { probeSingleMediaFile } from "./media-probe";
 import type { WorkSite } from "./step-work";
 
 /** Labels are extra: a slow probe or control plane may not hold a step up for longer. */
@@ -14,15 +14,23 @@ export const labelMedia = ({ run, stageId, folder, client }: Pick<WorkSite, "run
   if (!/^(?:image|video|audio)\//.test(artifact.mimeType)) return Effect.void;
   return probeSingleMediaFile(resolve(folder, file), 0).pipe(
     Effect.flatMap((probed) => {
-      // The workbench finds the file by the name it was stored under.
-      const items = [{ ...probed, filename: artifact.uri.slice(artifact.uri.lastIndexOf("/") + 1), step: stageId }];
-      const summary = summarizeProbedItems(items);
+      const { mediaKind, aspectRatioCategory, sizeBytes, durationSeconds = 0, hasVideo, hasAudio } = probed;
+      const aspectRatios = aspectRatioCategory === undefined ? [] : [aspectRatioCategory];
       return client.upsertEnrichment(run.id, {
         enricherId: MEDIA_PROBE_ENRICHER,
         artifactSha256: artifact.sha256,
-        tags: [...summary.mediaKinds, ...summary.aspectRatios],
-        itemsJson: JSON.stringify(items),
-        featuresJson: JSON.stringify(summary),
+        tags: [mediaKind, ...aspectRatios],
+        // The workbench finds the file by the name it was stored under.
+        itemsJson: JSON.stringify([{ ...probed, filename: artifact.uri.slice(artifact.uri.lastIndexOf("/") + 1), step: stageId }]),
+        featuresJson: JSON.stringify({
+          itemCount: 1,
+          totalBytes: sizeBytes,
+          totalDurationSeconds: durationSeconds,
+          mediaKinds: [mediaKind],
+          aspectRatios,
+          hasAnyVideo: hasVideo,
+          hasAnyAudio: hasAudio,
+        }),
       });
     }),
     Effect.timeout(TIMEOUT),

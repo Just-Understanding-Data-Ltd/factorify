@@ -10,7 +10,6 @@ export { ControlPlaneError } from "@factorify/runtime";
 
 export {
   BenchmarkComparisonMatrix,
-  computeNextFire,
   computeUpcomingFireIsos,
   defaultWorkflowDetailViewConfig,
   FactoryInputFieldSchema,
@@ -23,7 +22,6 @@ export {
   WorkflowDetailViewConfigSchema,
   WorkflowViewTabIdSchema,
   type FactoryInputField,
-  type FactoryPayloadField,
   type WorkflowDetailViewConfig,
   type WorkflowViewSectionId,
   type WorkflowViewTabId,

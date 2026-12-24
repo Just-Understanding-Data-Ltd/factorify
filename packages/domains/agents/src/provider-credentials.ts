@@ -24,13 +24,6 @@ import { providerCredentials, providerOAuthFlows } from "./schema";
 type ProviderCredentialRow = typeof providerCredentials.$inferSelect;
 type ProviderOAuthFlowRow = typeof providerOAuthFlows.$inferSelect;
 
-const DEFAULT_PROVIDERS = PROVIDER_CATALOG.map((provider) => ({
-  provider_id: provider.id,
-  display_name: provider.displayName,
-  protocol: provider.protocol,
-  default_model: provider.defaultModel,
-}));
-
 /** A worker asks for sign-ins every few seconds. One that has not for this long is gone, and so is the program that signs in. */
 const OAUTH_FLOW_SILENCE_MS = 2 * 60_000;
 /** Longer than any login program waits for a person. */
@@ -119,9 +112,7 @@ const updateFlow = (
   flowId: string,
   change: Partial<Omit<ProviderOAuthFlowRow, "flow_id" | "updated_at">>,
   ts = new Date().toISOString(),
-): void => {
-  tx.update(providerOAuthFlows).set({ ...change, updated_at: ts }).where(eq(providerOAuthFlows.flow_id, flowId)).run();
-};
+): ProviderOAuthFlowRow => tx.update(providerOAuthFlows).set({ ...change, updated_at: ts }).where(eq(providerOAuthFlows.flow_id, flowId)).returning().get();
 
 /** The sign-in of a provider that is under way, or else the last one when it ended lately. */
 const shownFlowFor = (tx: ControlPlaneSqlite, providerId: string): ProviderOAuthFlowRow | undefined => {
@@ -133,16 +124,8 @@ const shownFlowFor = (tx: ControlPlaneSqlite, providerId: string): ProviderOAuth
   );
 };
 
-/** The view of a provider row the transaction just wrote, with its sign-in. */
-const providerView = (tx: ControlPlaneSqlite, providerId: string): PublicProviderView | null => {
-  const row = selectProvider(tx, providerId);
-  return row ? toPublicView(row, shownFlowFor(tx, providerId)) : null;
-};
-
-const flowView = (tx: ControlPlaneSqlite, flowId: string): PublicOAuthFlowView | null => {
-  const row = selectFlow(tx, flowId);
-  return row ? toFlowView(row) : null;
-};
+/** The view of a provider, with its sign-in. */
+const providerView = (tx: ControlPlaneSqlite, row: ProviderCredentialRow): PublicProviderView => toPublicView(row, shownFlowFor(tx, row.provider_id));
 
 const whyItEnded = ({ status, submitted_code, updated_at }: ProviderOAuthFlowRow, silentSince: string): string => {
   if (status === "pending") return "No worker started this sign-in. Check that one is running, then start the sign-in again.";
@@ -194,27 +177,28 @@ const applyFlowReport = (tx: ControlPlaneSqlite, flowId: string, input: WorkerOA
 
 /** The agents domain's provider-credentials service on the control-plane database. */
 export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: SecretsCipher) => {
-  /** Seed the built-in providers; an existing row keeps every value an operator set. */
-  const ensureDefaults = (): Effect.Effect<void, ControlPlaneError> =>
-    inTransaction(db, (tx) => {
-      const ts = new Date().toISOString();
-      tx.insert(providerCredentials)
-        .values(
-          DEFAULT_PROVIDERS.map((p) => ({
-            ...p,
-            enabled: true,
-            auth_mode: "oauth" as const,
-            is_builtin: true,
-            oauth_status: "unknown" as const,
-            updated_at: ts,
-          })),
-        )
-        .onConflictDoNothing()
-        .run();
-    });
-
   return {
-    ensureDefaults,
+    /** Seed the built-in providers; an existing row keeps every value an operator set. */
+    ensureDefaults: (): Effect.Effect<void, ControlPlaneError> =>
+      inTransaction(db, (tx) => {
+        const ts = new Date().toISOString();
+        tx.insert(providerCredentials)
+          .values(
+            PROVIDER_CATALOG.map(({ id, displayName, protocol, defaultModel }) => ({
+              provider_id: id,
+              display_name: displayName,
+              protocol,
+              default_model: defaultModel,
+              enabled: true,
+              auth_mode: "oauth" as const,
+              is_builtin: true,
+              oauth_status: "unknown" as const,
+              updated_at: ts,
+            })),
+          )
+          .onConflictDoNothing()
+          .run();
+      }),
 
     /**
      * Fail the sign-in flows nobody finished (see expireStaleOAuthFlows). The maintenance sweep
@@ -232,7 +216,7 @@ export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: SecretsC
             .from(providerCredentials)
             .orderBy(desc(providerCredentials.is_builtin), asc(providerCredentials.display_name))
             .all()
-            .map((row) => toPublicView(row, shownFlowFor(tx, row.provider_id))),
+            .map((row) => providerView(tx, row)),
         "deferred",
       ),
 
@@ -283,7 +267,8 @@ export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: SecretsC
         const binaryPath = nextText(input.binaryPath, existing.binary_path);
         const homePath = nextText(input.homePath, existing.home_path);
         const isElsewhere = binaryPath !== existing.binary_path || homePath !== existing.home_path;
-        tx.update(providerCredentials)
+        const changed = tx
+          .update(providerCredentials)
           .set({
             display_name: input.displayName?.trim() || existing.display_name,
             enabled: input.enabled ?? existing.enabled,
@@ -299,18 +284,21 @@ export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: SecretsC
             updated_at: new Date().toISOString(),
           })
           .where(eq(providerCredentials.provider_id, providerId))
-          .run();
-        return providerView(tx, providerId);
+          .returning()
+          .get();
+        return providerView(tx, changed);
       }),
 
     clearApiKey: (providerId: string): Effect.Effect<PublicProviderView | null, ControlPlaneError> =>
       inTransaction(db, (tx) => {
         if (!selectProvider(tx, providerId)) return null;
-        tx.update(providerCredentials)
+        const changed = tx
+          .update(providerCredentials)
           .set({ encrypted_api_key: null, key_hint: null, auth_mode: "oauth", updated_at: new Date().toISOString() })
           .where(eq(providerCredentials.provider_id, providerId))
-          .run();
-        return providerView(tx, providerId);
+          .returning()
+          .get();
+        return providerView(tx, changed);
       }),
 
     /** Delete a custom provider; false when none matched (built-in providers are never deleted). */
@@ -370,7 +358,10 @@ export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: SecretsC
       }),
 
     getOAuthFlow: (flowId: string): Effect.Effect<PublicOAuthFlowView | null, ControlPlaneError> =>
-      attempt("tx", () => flowView(db, flowId)),
+      attempt("tx", () => {
+        const row = selectFlow(db, flowId);
+        return row ? toFlowView(row) : null;
+      }),
 
     /** Take the code that an operator got on the sign-in page, for the worker to fetch. */
     submitOAuthCode: (
@@ -385,8 +376,7 @@ export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: SecretsC
         if (existing.status !== "awaiting_code") return refuse("conflict", "This sign-in has no page yet that gives a code. Wait for its link.");
         if (existing.user_code) return refuse("bad_request", `This sign-in takes no code here. Enter ${existing.user_code} on the sign-in page.`);
         if (!code.trim()) return refuse("bad_request", "Give the code that the sign-in page showed.");
-        updateFlow(tx, flowId, { submitted_code: code.trim(), detail_message: "Checking the code." });
-        return flowView(tx, flowId);
+        return toFlowView(updateFlow(tx, flowId, { submitted_code: code.trim(), detail_message: "Checking the code." }));
       }),
 
     /** Cancel a flow. One that has already ended keeps its final state. */
@@ -395,8 +385,7 @@ export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: SecretsC
         const existing = selectFlow(tx, flowId);
         if (!existing) return null;
         if (ENDED_FLOW_STATUSES.has(existing.status)) return toFlowView(existing);
-        updateFlow(tx, flowId, { status: "cancelled", submitted_code: null, detail_message: "This sign-in was cancelled." });
-        return flowView(tx, flowId);
+        return toFlowView(updateFlow(tx, flowId, { status: "cancelled", submitted_code: null, detail_message: "This sign-in was cancelled." }));
       }),
 
     /**

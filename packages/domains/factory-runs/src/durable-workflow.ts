@@ -20,7 +20,7 @@
  * Writes to factory_runs and annotations go through their domains' interim functions, inside the
  * same BEGIN IMMEDIATE transaction.
  */
-import { and, asc, count, desc, eq, inArray, like, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, like, or, sql, type SQL } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { attempt, ControlPlaneError, type ControlPlaneSqlite, decodeJson, inTransaction, refuse } from "@factorify/runtime";
 import { HUMAN_APPROVAL_SIGNAL, type RunEntry } from "@factorify/sdk/protocol";
@@ -29,9 +29,10 @@ import { runStatus } from "./control-plane-runs";
 import { isHumanApprovalSignal, parseHumanApprovalSignalPayload } from "./human-approval";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
 import { wakeForAnswer } from "./run-state-machine";
-import { TERMINAL_RUN_STATUSES } from "./run-status";
+import { isTerminalRunStatus } from "./run-status";
 import { listRunEntries } from "./run-entries";
 import type { ApprovalDecision, SendWorkflowSignalInput } from "./run-requests";
+import { waitingGate } from "./run-reviews";
 import { insertSignal, oldestSignal } from "./run-scope";
 import { answerWithSignal, misfit, openSignalWait, ringDueTimers } from "./run-waits";
 import { approvalGates, workflowSignals } from "./schema";
@@ -54,12 +55,12 @@ const reservedNameError = (signalName: string): ControlPlaneError | undefined =>
     ? refuse("bad_request", `Signal "${signalName.trim()}" uses the reserved prefix "${RESERVED_SIGNAL_PREFIX}"`)
     : undefined;
 
-export interface SendSignalParams extends SendWorkflowSignalInput {
+interface SendSignalParams extends SendWorkflowSignalInput {
   readonly runId: string;
   readonly limits: SignalLimits;
 }
 
-export interface SendSignalResult {
+interface SendSignalResult {
   readonly signal: WorkflowSignal;
   readonly matchedWaiter: boolean;
   readonly resolvedApprovalId: string | null;
@@ -75,7 +76,7 @@ const nowIso = () => new Date().toISOString();
 /** A conflict when the run is in a terminal status: a finished run takes no more signals (INV-DUR-011). */
 const finishedRunRefusal = (db: ControlPlaneSqlite, runId: string): ControlPlaneError | undefined => {
   const status = runStatus(db, runId);
-  return TERMINAL_RUN_STATUSES.some((terminal) => terminal === status)
+  return isTerminalRunStatus(status)
     ? refuse("conflict", `Run "${runId}" is ${status}: no signal can be sent to it`)
     : undefined;
 };
@@ -88,11 +89,7 @@ const signalNameMatches = (signalName: string): SQL | undefined =>
 
 /** Signals a run holds that are not yet consumed or timed out. */
 const openSignalCount = (db: ControlPlaneSqlite, runId: string): number =>
-  db
-    .select({ n: count() })
-    .from(workflowSignals)
-    .where(and(eq(workflowSignals.run_id, runId), inArray(workflowSignals.status, ["waiting", "delivered"])))
-    .get()?.n ?? 0;
+  db.$count(workflowSignals, and(eq(workflowSignals.run_id, runId), inArray(workflowSignals.status, ["waiting", "delivered"]))).sync();
 
 /** Deliver a signal: fulfil the oldest matching waiter, or buffer a new delivered row. */
 const deliverSignal = (
@@ -127,31 +124,10 @@ const deliverSignal = (
  * The pending gate a human-approval signal answers: the gate its waiter was registered for, else
  * the gate its name targets ("human_approval:<gateId>"), else the run's oldest pending gate.
  */
-const pendingGateForSignal = (
-  db: ControlPlaneSqlite,
-  runId: string,
-  signalName: string,
-  linkedApprovalId: string | null,
-) => {
-  const gateIdFromName = signalName.includes(":") ? signalName.slice(signalName.indexOf(":") + 1) : null;
-  const target = linkedApprovalId
-    ? eq(approvalGates.id, linkedApprovalId)
-    : gateIdFromName
-      ? and(eq(approvalGates.run_id, runId), eq(approvalGates.gate_id, gateIdFromName))
-      : eq(approvalGates.run_id, runId);
-  return db
-    .select({
-      id: approvalGates.id,
-      run_id: approvalGates.run_id,
-      factory_id: approvalGates.factory_id,
-      gate_id: approvalGates.gate_id,
-    })
-    .from(approvalGates)
-    .where(and(target, eq(approvalGates.status, "pending")))
-    .orderBy(asc(approvalGates.created_at))
-    .limit(1)
-    .get();
-};
+const pendingGateForSignal = (db: ControlPlaneSqlite, runId: string, signalName: string, linkedApprovalId: string | null) =>
+  linkedApprovalId
+    ? db.select().from(approvalGates).where(and(eq(approvalGates.id, linkedApprovalId), eq(approvalGates.status, "pending"))).get()
+    : waitingGate(db, runId, signalName.slice(HUMAN_APPROVAL_SIGNAL.length + 1) || undefined);
 
 /** A human-approval signal as the decision of a review that waits, with what a rewind forgets. Kept for later, it would approve work nobody has seen. */
 const readDecision = (

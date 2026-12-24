@@ -16,8 +16,8 @@ import {
   closeAttempt,
   closeRunScope,
   computeTopicHash,
-  findCompletingRun,
   findRunInput,
+  findRunRow,
   findTwin,
   hadCost,
   twinRefusal,
@@ -350,7 +350,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
         const { artifact } = input;
 
         const { status, event, relatedEvents, attemptClosed, andon } = yield* inTransaction(deps.db.orm, (tx) => {
-          const run = findCompletingRun(tx, input.runId);
+          const run = findRunRow(tx, input.runId);
           if (!run) return refuse("not_found", `Run "${input.runId}" not found`);
           // A run asked to cancel while this attempt ran ends cancelled, whatever it reports (INV-DUR-007).
           const cancelRequest = pendingCancelRequest(tx, input.runId);

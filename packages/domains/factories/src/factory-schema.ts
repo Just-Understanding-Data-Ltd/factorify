@@ -2,7 +2,7 @@ import { Schema } from "effect";
 import { ApprovalModeSchema } from "@factorify/sdk/factory-settings";
 
 /** Who approves a factory's work. */
-export const ApprovalRuleSchema = Schema.Struct({
+const ApprovalRuleSchema = Schema.Struct({
   mode: ApprovalModeSchema,
   /** The score from which work passes by itself under `auto_approve`. Null for the pass mark of the factory's rubric. */
   minScore: Schema.NullOr(Schema.Finite),

@@ -1,19 +1,14 @@
 import { resolve } from "node:path";
-import { RuleTester } from "oxlint/plugins-dev";
-import { describe, it } from "vitest";
 import rule from "./feature-boundaries.mjs";
+import { root, tester } from "./testing";
 
-RuleTester.describe = describe;
-RuleTester.it = it;
-
-const root = process.cwd();
 const application = (file: string) => resolve(root, "packages/application/src", file);
 const web = (file: string) => resolve(root, "apps/workbench/src", file);
 
 const errors = (messageId: string, examples: ReadonlyArray<{ readonly filename: string; readonly code: string }>) =>
   examples.map((example) => ({ ...example, errors: [{ messageId }] }));
 
-new RuleTester({ cwd: root }).run("feature-boundaries", rule, {
+tester.run("feature-boundaries", rule, {
   valid: [
     { filename: application("features/runs/use-cases.ts"), code: "import * as contract from './contract';" },
     { filename: application("features/runs/use-cases.ts"), code: "import { useCase } from '../../platform/use-case'; import { claimNextRun } from '../../workflows/dispatch';" },

@@ -38,8 +38,12 @@ import { forgetUnfinishedEntries, type RunEntryRow, settleChildEntry } from "./r
 import { isRunStatus, isTerminalRunStatus, OPEN_RUN_STATUSES, type RunStatus } from "./run-status";
 import { factoryRuns } from "./schema";
 
-/** A run asked to cancel while no worker holds it ends cancelled at once. */
-const CANCEL_AT_ONCE: ReadonlyArray<RunStatus> = OPEN_RUN_STATUSES.filter((status) => status !== "running");
+/** How a run ends that is stopped from outside. One that a worker holds is only asked to cancel. */
+const STOPS = {
+  cancelled: { kind: "cancel", from: OPEN_RUN_STATUSES.filter((status) => status !== "running") },
+  terminated: { kind: "terminate", from: OPEN_RUN_STATUSES },
+  timed_out: { kind: "timeout", from: OPEN_RUN_STATUSES },
+} as const;
 
 const isParentClosePolicy = Schema.is(Schema.Literals(PARENT_CLOSE_POLICIES));
 
@@ -233,6 +237,10 @@ const openChildrenOf = (db: ControlPlaneSqlite, parentIds: ReadonlyArray<string>
  */
 const policyOf = (stored: string | null): ParentClosePolicy => (isParentClosePolicy(stored) ? stored : "request_cancel");
 
+/** Stop a run at once: it ends off its worker, with its scope closed in the same transaction (INV-DUR-008). */
+export const stopRun = (db: ControlPlaneSqlite, request: RunControlRequest, to: keyof typeof STOPS, closing: ChildClosing = "close_children"): RunTransitionResult =>
+  applyTransition(db, { ...request, ...STOPS[to], to, set: CLEAR_RUN_LEASE, sideWrites: () => closeRunScope(db, request.runId, request.at, to) }, closing);
+
 /** What a cancel did. Its events are in append order: the run's descendants' first, its own last. */
 export type RunCancelOutcome =
   | { readonly status: "cancelled"; readonly fromStatus: RunStatus; readonly events: ReadonlyArray<FactoryEventEnvelope> }
@@ -248,21 +256,7 @@ export type RunCancelOutcome =
 type RunCancelRefusal = { readonly status: "refused"; readonly currentStatus: string | null };
 
 const cancelWithin = (db: ControlPlaneSqlite, request: RunControlRequest, closing: ChildClosing): RunCancelOutcome | RunCancelRefusal => {
-  const result = applyTransition(
-    db,
-    {
-      runId: request.runId,
-      from: CANCEL_AT_ONCE,
-      to: "cancelled",
-      kind: "cancel",
-      actor: request.actor,
-      reason: request.reason,
-      set: CLEAR_RUN_LEASE,
-      at: request.at,
-      sideWrites: () => closeRunScope(db, request.runId, request.at),
-    },
-    closing,
-  );
+  const result = stopRun(db, request, "cancelled", closing);
   if (result.ok) return { status: "cancelled", fromStatus: result.fromStatus, events: transitionEvents(result) };
   if (result.currentStatus !== "running") return { status: "refused", currentStatus: result.currentStatus };
   const { signal, duplicate, event } = recordCancelRequest(db, request);
@@ -301,33 +295,20 @@ const closeChildren = (
       if (visited.has(child.id)) continue;
       visited.add(child.id);
       reached += 1;
+      const request = { runId: child.id, actor: parent.actor, reason: PARENT_CLOSED, at: parent.at };
       switch (policyOf(child.parent_close_policy)) {
         case "abandon":
           counts.abandonedRuns += 1;
           continue;
         case "terminate": {
-          const result = applyTransition(
-            db,
-            {
-              runId: child.id,
-              from: OPEN_RUN_STATUSES,
-              to: "terminated",
-              kind: "terminate",
-              actor: parent.actor,
-              reason: PARENT_CLOSED,
-              set: CLEAR_RUN_LEASE,
-              at: parent.at,
-              sideWrites: () => closeRunScope(db, child.id, parent.at, "terminated"),
-            },
-            "within_parent_close",
-          );
+          const result = stopRun(db, request, "terminated", "within_parent_close");
           if (!result.ok) continue;
-          events.push(...result.relatedEvents, result.event);
+          events.push(...transitionEvents(result));
           counts.terminatedRuns += 1;
           break;
         }
         case "request_cancel": {
-          const step = cancelWithin(db, { runId: child.id, actor: parent.actor, reason: PARENT_CLOSED, at: parent.at }, "within_parent_close");
+          const step = cancelWithin(db, request, "within_parent_close");
           if (step.status === "refused") continue;
           events.push(...step.events);
           if (step.status === "cancelled") counts.cancelledRuns += 1;

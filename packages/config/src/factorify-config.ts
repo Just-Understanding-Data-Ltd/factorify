@@ -253,25 +253,12 @@ export const defaultFactorifyConfig: FactorifyConfig = {
   machines: [],
 };
 
-export const mergeFactorifyConfig = (
-  overrides: Partial<{
-    readonly controlPlane: Partial<FactorifyConfig["controlPlane"]>;
-    readonly storage: Partial<FactorifyConfig["storage"]>;
-    readonly backups: Partial<FactorifyConfig["backups"]>;
-    readonly spend: Partial<FactorifyConfig["spend"]>;
-    readonly alerts: Partial<FactorifyConfig["alerts"]>;
-    readonly workers: Partial<FactorifyConfig["workers"]>;
-    readonly providerPacing: Partial<FactorifyConfig["providerPacing"]>;
-    readonly adaptiveQueues: Partial<FactorifyConfig["adaptiveQueues"]>;
-    readonly gepa: Partial<FactorifyConfig["gepa"]>;
-    readonly runs: Partial<FactorifyConfig["runs"]>;
-    readonly queues: ReadonlyArray<FactorifyQueueConfig>;
-    readonly schedules: Partial<FactorifyConfig["schedules"]>;
-    readonly retention: Partial<FactorifyConfig["retention"]>;
-    readonly retry: Partial<FactorifyConfig["retry"]>;
-    readonly machines: ReadonlyArray<FactorifyMachine>;
-  }>,
-): FactorifyConfig => ({
+/** Some of the settings of some tables. A list is given whole. */
+type FactorifyConfigOverrides = {
+  readonly [Table in keyof FactorifyConfig]?: FactorifyConfig[Table] extends ReadonlyArray<object> ? FactorifyConfig[Table] : Partial<FactorifyConfig[Table]>;
+};
+
+export const mergeFactorifyConfig = (overrides: FactorifyConfigOverrides): FactorifyConfig => ({
   controlPlane: { ...defaultFactorifyConfig.controlPlane, ...overrides.controlPlane },
   storage: { ...defaultFactorifyConfig.storage, ...overrides.storage },
   backups: { ...defaultFactorifyConfig.backups, ...overrides.backups },

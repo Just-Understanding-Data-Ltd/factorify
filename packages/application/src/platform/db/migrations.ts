@@ -642,117 +642,104 @@ CREATE INDEX IF NOT EXISTS idx_benchmark_runs_suite
   ON benchmark_runs(suite_id, started_at DESC);
 `;
 
-/**
- * parent_close_policy: what a child run does when its parent closes first (null: spawned before policies, request_cancel).
- * execution_timeout_sec: the run's opt-in execution timeout, counted from creation or its latest reset (null: none).
- */
-const FACTORY_RUNS_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [
-  ["parent_run_id", "TEXT"],
-  ["parent_stage_id", "TEXT"],
-  ["root_run_id", "TEXT"],
-  ["depth", "INTEGER NOT NULL DEFAULT 0"],
-  ["not_before", "TEXT"],
-  ["parent_close_policy", "TEXT"],
-  ["execution_timeout_sec", "INTEGER"],
-  ["required_capabilities", "TEXT"],
-  ["arm_reward", "REAL"],
-];
-
-const QUEUES_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [
-  ["spend_cap_millicents", "INTEGER"],
-  // What an adaptive queue's limit (cwnd) goes by: see packages/domains/queues.
-  ["healthy_streak", "INTEGER NOT NULL DEFAULT 0"],
-  ["shrunk_at", "TEXT"],
-  ["last_signal", "TEXT"],
-];
-
-const FACTORIES_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [
-  ["payload_schema_json", "TEXT NOT NULL DEFAULT '[]'"],
-  ["workflow_name", "TEXT"],
-  ["workflow_version", "INTEGER"],
-  ["agents_json", "TEXT NOT NULL DEFAULT '[]'"],
-  // Null for a factory that did not opt in: its reward is its score, and nothing proposes changes to it.
-  ["reward_json", "TEXT"],
-  ["improve_json", "TEXT"],
-  ["supervisor_json", "TEXT"],
-  ["unit_name", "TEXT"],
-  // Null while a person chose nothing, so that the vertical's rule counts.
-  ["chosen_approval_mode", "TEXT"],
-  ["chosen_auto_approve_min_score", "REAL"],
-];
-
-/** An alert from before some only told a person something waits for them. */
-const ALERTS_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [
-  ["factory_id", "TEXT"],
-  ["run_id", "TEXT"],
-  ["needs_you", "INTEGER NOT NULL DEFAULT 1"],
-];
-
-/** Where a proposed arm came from, as ArmProposalSchema JSON; null for every other arm. */
-const BANDIT_ARMS_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [["proposal_json", "TEXT"]];
-
-const WORKERS_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [
-  ["workflows_json", "TEXT NOT NULL DEFAULT '[]'"],
-  // Null until the worker reports one.
-  ["load_json", "TEXT"],
-  // Null for a worker that does not say which process it is.
-  ["instance_id", "TEXT"],
-  ["drained", "INTEGER NOT NULL DEFAULT 0"],
-];
-
-/** What a row says when it is one named entry of a typed workflow; all null on every other row. */
-const WORKFLOW_JOURNAL_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [
-  ["kind", "TEXT"],
-  ["started_seq", "INTEGER"],
-  ["finished_seq", "INTEGER"],
-  ["started_at", "TEXT"],
-  ["finished_at", "TEXT"],
-  ["attempt", "INTEGER"],
-  ["worker_id", "TEXT"],
-  ["duration_ms", "REAL"],
-  ["cost_millicents", "INTEGER"],
-  ["score", "REAL"],
-  ["blockers", "INTEGER"],
-  ["artifact_json", "TEXT"],
-  ["agents_json", "TEXT"],
-  ["child_run_id", "TEXT"],
-  ["wait_json", "TEXT"],
-  ["awaited", "INTEGER"],
-];
-
-/**
- * review: the review it was given at. data_json: what that review's page asked for besides the verdict.
- * comparison_id: the comparison with another run it was given in.
- */
-const ANNOTATIONS_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [
-  ["review", "TEXT"],
-  ["data_json", "TEXT NOT NULL DEFAULT '{}'"],
-  ["comparison_id", "TEXT"],
-];
-
-/** annotation_id: what the reviewer said with the decision. */
-const APPROVAL_GATES_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [["annotation_id", "TEXT"]];
-
-/** plugin_config_json: the review settings the vertical last supplied (what a reload follows and Reset restores). */
-const ANNOTATION_VIEWS_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [["plugin_config_json", "TEXT"]];
-
-const RUN_COMPARISONS_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [
-  ["a_attempts", "INTEGER"],
-  ["b_attempts", "INTEGER"],
-];
-
-const PROVIDER_CREDENTIALS_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [
-  ["models_json", "TEXT"],
-  ["models_reported_at", "TEXT"],
-  ["models_worker_id", "TEXT"],
-  ["limits_json", "TEXT"],
-  ["limits_reported_at", "TEXT"],
-];
-
-const WEBHOOK_DELIVERIES_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [["signed_sha256", "TEXT"]];
-
-/** request_id: a sender's id for one send, so a retried send is answered with the first signal. */
-const WORKFLOW_SIGNALS_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [["request_id", "TEXT"]];
+/** The columns that a table gained after it was first made. */
+const EXTRA_COLUMNS: Readonly<Record<string, ReadonlyArray<readonly [string, string]>>> = {
+  factory_runs: [
+    ["parent_run_id", "TEXT"],
+    ["parent_stage_id", "TEXT"],
+    ["root_run_id", "TEXT"],
+    ["depth", "INTEGER NOT NULL DEFAULT 0"],
+    ["not_before", "TEXT"],
+    // What a child run does when its parent closes first. Null: spawned before policies, request_cancel.
+    ["parent_close_policy", "TEXT"],
+    // The run's opt-in execution timeout, counted from creation or its latest reset. Null: none.
+    ["execution_timeout_sec", "INTEGER"],
+    ["required_capabilities", "TEXT"],
+    ["arm_reward", "REAL"],
+  ],
+  queues: [
+    ["spend_cap_millicents", "INTEGER"],
+    // What an adaptive queue's limit (cwnd) goes by: see packages/domains/queues.
+    ["healthy_streak", "INTEGER NOT NULL DEFAULT 0"],
+    ["shrunk_at", "TEXT"],
+    ["last_signal", "TEXT"],
+  ],
+  factories: [
+    ["payload_schema_json", "TEXT NOT NULL DEFAULT '[]'"],
+    ["workflow_name", "TEXT"],
+    ["workflow_version", "INTEGER"],
+    ["agents_json", "TEXT NOT NULL DEFAULT '[]'"],
+    // Null for a factory that did not opt in: its reward is its score, and nothing proposes changes to it.
+    ["reward_json", "TEXT"],
+    ["improve_json", "TEXT"],
+    ["supervisor_json", "TEXT"],
+    ["unit_name", "TEXT"],
+    // Null while a person chose nothing, so that the vertical's rule counts.
+    ["chosen_approval_mode", "TEXT"],
+    ["chosen_auto_approve_min_score", "REAL"],
+  ],
+  alerts: [
+    ["factory_id", "TEXT"],
+    ["run_id", "TEXT"],
+    // An alert from before some only told a person something waits for them.
+    ["needs_you", "INTEGER NOT NULL DEFAULT 1"],
+  ],
+  // Where a proposed arm came from, as ArmProposalSchema JSON; null for every other arm.
+  bandit_arms: [["proposal_json", "TEXT"]],
+  workers: [
+    ["workflows_json", "TEXT NOT NULL DEFAULT '[]'"],
+    // Null until the worker reports one.
+    ["load_json", "TEXT"],
+    // Null for a worker that does not say which process it is.
+    ["instance_id", "TEXT"],
+    ["drained", "INTEGER NOT NULL DEFAULT 0"],
+  ],
+  // What a row says when it is one named entry of a typed workflow; all null on every other row.
+  workflow_journal: [
+    ["kind", "TEXT"],
+    ["started_seq", "INTEGER"],
+    ["finished_seq", "INTEGER"],
+    ["started_at", "TEXT"],
+    ["finished_at", "TEXT"],
+    ["attempt", "INTEGER"],
+    ["worker_id", "TEXT"],
+    ["duration_ms", "REAL"],
+    ["cost_millicents", "INTEGER"],
+    ["score", "REAL"],
+    ["blockers", "INTEGER"],
+    ["artifact_json", "TEXT"],
+    ["agents_json", "TEXT"],
+    ["child_run_id", "TEXT"],
+    ["wait_json", "TEXT"],
+    ["awaited", "INTEGER"],
+  ],
+  annotations: [
+    // The review it was given at.
+    ["review", "TEXT"],
+    // What that review's page asked for besides the verdict.
+    ["data_json", "TEXT NOT NULL DEFAULT '{}'"],
+    // The comparison with another run it was given in.
+    ["comparison_id", "TEXT"],
+  ],
+  // What the reviewer said with the decision.
+  approval_gates: [["annotation_id", "TEXT"]],
+  // The review settings the vertical last supplied (what a reload follows and Reset restores).
+  annotation_views: [["plugin_config_json", "TEXT"]],
+  run_comparisons: [
+    ["a_attempts", "INTEGER"],
+    ["b_attempts", "INTEGER"],
+  ],
+  provider_credentials: [
+    ["models_json", "TEXT"],
+    ["models_reported_at", "TEXT"],
+    ["models_worker_id", "TEXT"],
+    ["limits_json", "TEXT"],
+    ["limits_reported_at", "TEXT"],
+  ],
+  webhook_deliveries: [["signed_sha256", "TEXT"]],
+  // A sender's id for one send, so a retried send is answered with the first signal.
+  workflow_signals: [["request_id", "TEXT"]],
+};
 
 /** Named operator and worker tokens; only a token's hash is stored. */
 const SERVICE_ACCOUNTS_DDL = `
@@ -882,21 +869,8 @@ export const runMigrations = (db: SqliteDb): Effect.Effect<void, ControlPlaneErr
   Effect.gen(function* () {
     // One commit for them all: each commit waits for the disk, and a new database has some 150 statements.
     yield* inTransaction(db.orm, () => db.raw.exec(DDL + SERVICE_ACCOUNTS_DDL + STEP_USAGE_DDL + RUN_CLOSINGS_DDL + FACTORY_STOPS_DDL + SUPERVISORS_DDL));
-    yield* ensureColumns(db, "factory_runs", FACTORY_RUNS_EXTRA_COLUMNS);
+    for (const [table, columns] of Object.entries(EXTRA_COLUMNS)) yield* ensureColumns(db, table, columns);
     yield* notePrunedRuns(db);
-    yield* ensureColumns(db, "queues", QUEUES_EXTRA_COLUMNS);
-    yield* ensureColumns(db, "workers", WORKERS_EXTRA_COLUMNS);
-    yield* ensureColumns(db, "workflow_journal", WORKFLOW_JOURNAL_EXTRA_COLUMNS);
-    yield* ensureColumns(db, "factories", FACTORIES_EXTRA_COLUMNS);
-    yield* ensureColumns(db, "bandit_arms", BANDIT_ARMS_EXTRA_COLUMNS);
-    yield* ensureColumns(db, "alerts", ALERTS_EXTRA_COLUMNS);
-    yield* ensureColumns(db, "annotations", ANNOTATIONS_EXTRA_COLUMNS);
-    yield* ensureColumns(db, "approval_gates", APPROVAL_GATES_EXTRA_COLUMNS);
-    yield* ensureColumns(db, "annotation_views", ANNOTATION_VIEWS_EXTRA_COLUMNS);
-    yield* ensureColumns(db, "run_comparisons", RUN_COMPARISONS_EXTRA_COLUMNS);
-    yield* ensureColumns(db, "webhook_deliveries", WEBHOOK_DELIVERIES_EXTRA_COLUMNS);
-    yield* ensureColumns(db, "workflow_signals", WORKFLOW_SIGNALS_EXTRA_COLUMNS);
-    yield* ensureColumns(db, "provider_credentials", PROVIDER_CREDENTIALS_EXTRA_COLUMNS);
     yield* inTransaction(db.orm, () => db.raw.exec(DROP_NEEDLESS + POST_MIGRATION_INDEXES + DATA_REPAIRS + SPEND_GUARDS));
     yield* removeStages(db);
     yield* attempt("exec", () => db.raw.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`));

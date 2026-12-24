@@ -20,7 +20,6 @@ export {
   slotsLeft,
   type WaitingTask,
   type WorkerQueue,
-  type WorkerLoad,
   workerQueue,
   type WorkerQueueLoad,
   type WorkerQueueSettings,

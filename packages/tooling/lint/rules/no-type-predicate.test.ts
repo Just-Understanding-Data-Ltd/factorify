@@ -1,15 +1,11 @@
-import { RuleTester } from "oxlint/plugins-dev";
-import { describe, it } from "vitest";
 import { resolve } from "node:path";
 import rule from "./no-type-predicate.mjs";
+import { root, tester } from "./testing";
 
-RuleTester.describe = describe;
-RuleTester.it = it;
-const root = process.cwd();
 const filename = resolve(root, "packages/domains/notes/src/service.ts");
 const reviewed = [{ reviewed: ["packages/domains/notes/src/service.ts#isBranded"] }];
 
-new RuleTester({ cwd: root }).run("no-type-predicate", rule, {
+tester.run("no-type-predicate", rule, {
   valid: [
     { filename, code: "const present = notes.filter((note) => note !== undefined);" },
     { filename, code: "const isStatus = Schema.is(Schema.Literals(STATUSES));" },

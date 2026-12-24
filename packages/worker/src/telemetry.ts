@@ -1,15 +1,7 @@
-import { execFileSync } from "node:child_process";
-import { readFileSync, statfsSync } from "node:fs";
+import { statfsSync } from "node:fs";
 import { cpus, freemem, totalmem } from "node:os";
 import type { HostLoad } from "@factorify/application/control-plane/worker";
-import { makeGpuLoadReader } from "./gpu-load";
-
-interface HostMemorySnapshot {
-  readonly ramFreeGb: number;
-  readonly ramTotalGb: number;
-  readonly swapUsedMb: number;
-  readonly diskFreeGb: number;
-}
+import { makeGpuLoadReader, output, textIn } from "./gpu-load";
 
 /** Swap in use, from macOS's `sysctl vm.swapusage` or Linux's /proc/meminfo. */
 export const parseSwapUsedMb = (text: string): number => {
@@ -19,49 +11,35 @@ export const parseSwapUsedMb = (text: string): number => {
   return ((total ?? 0) - (free ?? 0)) / 1024;
 };
 
-/** Free memory, swap and disk, without touching a folder macOS asks permission for. */
-const readHostMemorySnapshot = (): HostMemorySnapshot => {
-  const ramTotalGb = Number((totalmem() / 1024 ** 3).toFixed(2));
-  let ramFreeGb = Number((freemem() / 1024 ** 3).toFixed(2));
-  let swapUsedMb = 0;
+const toGb = (bytes: number): number => Number((bytes / 1024 ** 3).toFixed(2));
 
-  if (process.platform === "darwin") {
-    try {
-      const vmOut = execFileSync("vm_stat", [], { encoding: "utf8", timeout: 2000 });
-      const pageSizeMatch = /page size of (\d+) bytes/.exec(vmOut);
-      const pageSize = pageSizeMatch?.[1] ? Number(pageSizeMatch[1]) : 16384;
-      const grab = (label: string): number => {
-        const rx = new RegExp(`${label}:\\s+(\\d+)\\.`);
-        const m = rx.exec(vmOut);
-        return m?.[1] ? Number(m[1]) : 0;
-      };
-      const availPages = grab("Pages free") + grab("Pages inactive") + grab("Pages speculative");
-      ramFreeGb = Number(((availPages * pageSize) / 1024 ** 3).toFixed(2));
-    } catch {
-      // Fall back to os.freemem()
-    }
-    try {
-      swapUsedMb = parseSwapUsedMb(execFileSync("sysctl", ["vm.swapusage"], { encoding: "utf8", timeout: 2000 }));
-    } catch {
-      // It stays 0
-    }
-  } else if (process.platform === "linux") {
-    try {
-      swapUsedMb = parseSwapUsedMb(readFileSync("/proc/meminfo", "utf8"));
-    } catch {
-      // It stays 0
-    }
-  }
+/** What macOS would give a program that asked, which is more than it calls free. */
+const freeOnMac = (): number | undefined => {
+  const said = output("vm_stat", []);
+  if (said === undefined) return undefined;
+  const pageSize = Number(/page size of (\d+) bytes/.exec(said)?.[1] ?? 16_384);
+  const pages = (kind: string) => Number(new RegExp(`Pages ${kind}:\\s+(\\d+)\\.`).exec(said)?.[1] ?? 0);
+  return (pages("free") + pages("inactive") + pages("speculative")) * pageSize;
+};
 
-  let diskFreeGb = 0;
+const freeOnDisk = (): number => {
   try {
-    const st = statfsSync("/");
-    diskFreeGb = Number(((Number(st.bavail) * Number(st.bsize)) / 1024 ** 3).toFixed(2));
+    const { bavail, bsize } = statfsSync("/");
+    return bavail * bsize;
   } catch {
-    // It stays 0
+    return 0;
   }
+};
 
-  return { ramFreeGb, ramTotalGb, swapUsedMb, diskFreeGb };
+/** Free memory, swap and disk, without touching a folder macOS asks permission for. */
+const readMemoryAndDisk = () => {
+  const isMac = process.platform === "darwin";
+  return {
+    ramFreeGb: toGb((isMac ? freeOnMac() : undefined) ?? freemem()),
+    ramTotalGb: toGb(totalmem()),
+    swapUsedMb: parseSwapUsedMb((isMac ? output("sysctl", ["vm.swapusage"]) : textIn("/proc/meminfo")) ?? ""),
+    diskFreeGb: toGb(freeOnDisk()),
+  };
 };
 
 const cpuTimes = () => {
@@ -78,11 +56,11 @@ const cpuTimes = () => {
 export const makeHostLoadReader = () => {
   let before = cpuTimes();
   const readGpuLoad = makeGpuLoadReader();
-  return (): HostMemorySnapshot & HostLoad => {
+  return (): HostLoad & { readonly diskFreeGb: number } => {
     const now = cpuTimes();
     const elapsed = now.total - before.total;
     const cpuBusy = elapsed > 0 ? 1 - (now.idle - before.idle) / elapsed : 0;
     before = now;
-    return { ...readHostMemorySnapshot(), cpuBusy, ...readGpuLoad() };
+    return { ...readMemoryAndDisk(), cpuBusy, ...readGpuLoad() };
   };
 };

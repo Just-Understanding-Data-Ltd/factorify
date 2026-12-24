@@ -53,7 +53,7 @@ export const memoryPressure = ({ ramFreeGb, ramTotalGb, swapUsedMb }: Pick<HostL
 export const resourceKey = ({ name, resource }: WorkerQueue): string => (resource === "provider" ? `provider:${name}` : resource);
 
 /** A queue of this worker, or one of another worker of its machine. */
-export interface MachineQueue extends WorkerQueue {
+interface MachineQueue extends WorkerQueue {
   readonly isOthers?: boolean | undefined;
 }
 const isOthers = (queue: MachineQueue): boolean => queue.isOthers === true;

@@ -34,7 +34,7 @@ const Hierarchy = Schema.Struct({
 });
 
 const Enrichments = Schema.Struct({
-  enrichments: Schema.Array(Schema.Struct({ enricher_id: Schema.String, artifact_sha256: Schema.String, tags_json: Schema.String, items_json: Schema.String })),
+  enrichments: Schema.Array(Schema.Struct({ enricher_id: Schema.String, artifact_sha256: Schema.String, tags_json: Schema.String, items_json: Schema.String, features_json: Schema.String })),
 });
 
 const sha256Hex = (content: string | Buffer) => createHash("sha256").update(content).digest("hex");
@@ -1265,6 +1265,7 @@ describe("the labels of a published file", () => {
     const [clip, still, ...others] = await labels(base, runId);
     expect(others).toEqual([]);
     expect(clip).toMatchObject({ enricher_id: "core-media-probe", tags_json: '["video","9:16"]' });
+    expect(clip?.features_json).toMatch(/^{"itemCount":1,"totalBytes":\d+,"totalDurationSeconds":12.5,"mediaKinds":\["video"],"aspectRatios":\["9:16"],"hasAnyVideo":true,"hasAnyAudio":false}$/);
     const Items = Schema.fromJsonString(Schema.Array(Schema.Struct({ filename: Schema.String, width: Schema.Number, durationSeconds: Schema.optional(Schema.Number) })));
     const [video] = Schema.decodeSync(Items)(clip?.items_json ?? "");
     expect(video).toMatchObject({ width: 1080, durationSeconds: 12.5 });

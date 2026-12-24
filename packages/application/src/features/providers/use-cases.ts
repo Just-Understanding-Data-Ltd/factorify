@@ -4,11 +4,20 @@
  * except to a worker holding the bearer token. Every change is audited and announced on the bus.
  */
 import { Effect } from "effect";
-import { refuse, useCase } from "../../platform/use-case";
+import { type ControlPlaneDeps, refuse, useCase } from "../../platform/use-case";
 import * as contract from "./contract";
 
 const providerNotFound = () => refuse("not_found", "Provider not found");
-const flowNotFound = () => refuse("not_found", "OAuth flow not found");
+
+/** The sign-in flow that was asked for, or that there is none. */
+const flowFound = (asked: ReturnType<ControlPlaneDeps["providerCredentials"]["getOAuthFlow"]>) =>
+  Effect.flatMap(asked, (flow) => (flow ? Effect.succeed({ flow }) : refuse("not_found", "OAuth flow not found")));
+
+/** Audit and announce what an operator did to a provider. */
+const changed = (deps: Pick<ControlPlaneDeps, "auditLog" | "bus">, action: "created" | "updated" | "deleted" | "api_key_cleared", providerId: string, detail: object = {}) =>
+  Effect.map(deps.auditLog.record({ actor: "operator", action: `provider.${action}`, resourceType: "provider", resourceId: providerId, detail }), () =>
+    deps.bus.emit("provider.updated", { providerId }),
+  );
 
 /** A provider id is a lower-case slug: anything else becomes a hyphen, trimmed from the ends. */
 const slugProviderId = (raw: string): string =>
@@ -57,25 +66,9 @@ export const createProvider = useCase({
       if (!providerId) {
         return yield* refuse("bad_request", "providerId must contain alphanumeric characters");
       }
-      const provider = yield* deps.providerCredentials.createProvider({
-        providerId,
-        displayName: input.displayName.trim() || providerId,
-        protocol: input.protocol,
-        ...(input.authMode ? { authMode: input.authMode } : {}),
-        ...(input.apiKey ? { apiKey: input.apiKey } : {}),
-        ...(input.binaryPath ? { binaryPath: input.binaryPath } : {}),
-        ...(input.homePath ? { homePath: input.homePath } : {}),
-        ...(input.baseUrl ? { baseUrl: input.baseUrl } : {}),
-        ...(input.defaultModel ? { defaultModel: input.defaultModel } : {}),
-      });
-      yield* deps.auditLog.record({
-        actor: "operator",
-        action: "provider.created",
-        resourceType: "provider",
-        resourceId: provider.providerId,
-        detail: { protocol: provider.protocol, authMode: provider.authMode, hasApiKey: provider.hasApiKey },
-      });
-      deps.bus.emit("provider.updated", { providerId: provider.providerId });
+      const provider = yield* deps.providerCredentials.createProvider({ ...input, providerId, displayName: input.displayName.trim() || providerId });
+      const { protocol, authMode, hasApiKey } = provider;
+      yield* changed(deps, "created", providerId, { protocol, authMode, hasApiKey });
       return { provider };
     }),
 });
@@ -100,34 +93,19 @@ export const startProviderOAuth = useCase({
 export const getProviderOAuthFlow = useCase({
   ...contract.getProviderOAuthFlow,
   deps: ["providerCredentials"],
-  run: (deps, { flowId }) =>
-    Effect.gen(function* () {
-      const flow = yield* deps.providerCredentials.getOAuthFlow(flowId);
-      if (!flow) return yield* flowNotFound();
-      return { flow };
-    }),
+  run: (deps, { flowId }) => flowFound(deps.providerCredentials.getOAuthFlow(flowId)),
 });
 
 export const submitProviderOAuthCode = useCase({
   ...contract.submitProviderOAuthCode,
   deps: ["providerCredentials"],
-  run: (deps, { flowId, code }) =>
-    Effect.gen(function* () {
-      const flow = yield* deps.providerCredentials.submitOAuthCode(flowId, code);
-      if (!flow) return yield* flowNotFound();
-      return { flow };
-    }),
+  run: (deps, { flowId, code }) => flowFound(deps.providerCredentials.submitOAuthCode(flowId, code)),
 });
 
 export const cancelProviderOAuth = useCase({
   ...contract.cancelProviderOAuth,
   deps: ["providerCredentials"],
-  run: (deps, { flowId }) =>
-    Effect.gen(function* () {
-      const flow = yield* deps.providerCredentials.cancelOAuthFlow(flowId);
-      if (!flow) return yield* flowNotFound();
-      return { flow };
-    }),
+  run: (deps, { flowId }) => flowFound(deps.providerCredentials.cancelOAuthFlow(flowId)),
 });
 
 export const clearProviderApiKey = useCase({
@@ -137,14 +115,7 @@ export const clearProviderApiKey = useCase({
     Effect.gen(function* () {
       const provider = yield* deps.providerCredentials.clearApiKey(providerId);
       if (!provider) return yield* providerNotFound();
-      yield* deps.auditLog.record({
-        actor: "operator",
-        action: "provider.api_key_cleared",
-        resourceType: "provider",
-        resourceId: providerId,
-        detail: { authMode: provider.authMode },
-      });
-      deps.bus.emit("provider.updated", { providerId });
+      yield* changed(deps, "api_key_cleared", providerId, { authMode: provider.authMode });
       return { provider };
     }),
 });
@@ -156,18 +127,8 @@ export const updateProvider = useCase({
     Effect.gen(function* () {
       const provider = yield* deps.providerCredentials.updateProvider(providerId, changes);
       if (!provider) return yield* providerNotFound();
-      yield* deps.auditLog.record({
-        actor: "operator",
-        action: "provider.updated",
-        resourceType: "provider",
-        resourceId: providerId,
-        detail: {
-          authMode: provider.authMode,
-          hasApiKey: provider.hasApiKey,
-          apiKeyUpdated: Boolean(changes.apiKey?.trim()),
-        },
-      });
-      deps.bus.emit("provider.updated", { providerId });
+      const { authMode, hasApiKey } = provider;
+      yield* changed(deps, "updated", providerId, { authMode, hasApiKey, apiKeyUpdated: Boolean(changes.apiKey?.trim()) });
       return { provider };
     }),
 });
@@ -181,14 +142,7 @@ export const deleteProvider = useCase({
       if (!deleted) {
         return yield* refuse("not_found", "Custom provider not found (built-in providers cannot be deleted)");
       }
-      yield* deps.auditLog.record({
-        actor: "operator",
-        action: "provider.deleted",
-        resourceType: "provider",
-        resourceId: providerId,
-        detail: {},
-      });
-      deps.bus.emit("provider.updated", { providerId });
+      yield* changed(deps, "deleted", providerId);
       return { ok: true as const };
     }),
 });

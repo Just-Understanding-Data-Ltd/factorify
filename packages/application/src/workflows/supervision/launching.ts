@@ -25,6 +25,7 @@ import {
   type FactoryEventEnvelope,
   type FactoryRunRow,
   findRunRow,
+  isMade,
   isTerminalRunStatus,
   makeFactoryEventEnvelope,
   type Span,
@@ -40,7 +41,6 @@ import { duration, oneLine, sentence, START_WORKER } from "../../platform/words"
 import { announceBuiltInRun, type BuiltIn, insertBuiltInRun } from "../built-in-run";
 import { closingOf } from "../closing";
 import { notify } from "../notify";
-import { isMade } from "./held";
 import { newsOf } from "./news";
 import { workersWithCode } from "./workers";
 

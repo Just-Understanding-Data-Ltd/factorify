@@ -1,5 +1,7 @@
+import { Array as Arr, Order } from "effect";
+import { round3 } from "@factorify/runtime";
 import type { BetaCredibleInterval, TwoLevelArmState } from "./arm-schema";
-import { argMax, makePrng, round3, sampleBeta } from "./sampling";
+import { makePrng, sampleBeta } from "./sampling";
 
 /** 95% credible interval for Beta(alpha, beta). */
 export const computeBetaCredibleInterval95 = (alpha: number, beta: number): BetaCredibleInterval => {
@@ -54,7 +56,8 @@ export const selectOuterLoopArm = ({ arms, minShareFloor = 0.1, seed = Date.now(
   const rng = makePrng(seed);
   const draws = new Map(active.map((arm) => [arm.id, sampleBeta(arm.alpha, arm.beta, rng)]));
   const drawOf = ({ id }: TwoLevelArmState): number => draws.get(id) ?? 0;
-  const { best } = argMax(first, rest, (arm) => drawOf(arm) * multiplierOf(arm));
+  // Of two that drew the same, the first.
+  const best = Arr.max([first, ...rest], Order.mapInput(Order.Number, (arm) => drawOf(arm) * multiplierOf(arm)));
   return { arm: best, reason: "thompson", draw: round3(drawOf(best)) };
 };
 

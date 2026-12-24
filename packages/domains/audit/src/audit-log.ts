@@ -5,7 +5,7 @@ import { attempt, type ControlPlaneError, type ControlPlaneSqlite, newId } from 
 import type { AuditLogRow } from "./api";
 import { auditLog } from "./schema";
 
-export interface AuditEntry {
+interface AuditEntry {
   readonly actor: string;
   readonly action: string;
   readonly resourceType: string;

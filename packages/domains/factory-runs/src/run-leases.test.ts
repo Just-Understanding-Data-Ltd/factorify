@@ -4,7 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 import { run } from "@factorify/testing/testing";
 import { openAttempt } from "./run-attempts";
 import { requestRunCancel } from "./run-cancellation";
-import { heldRuns, releaseRuns, renewRunLease } from "./run-leases";
+import { heldRuns, leaseFence, releaseRuns, renewRunLease } from "./run-leases";
+import { transitionRun } from "./run-state-machine";
 import { factoryRuns } from "./schema";
 import { createFactoryRunsFactory, eventsOf, openDurableWorkflowDb } from "./testing";
 
@@ -60,6 +61,24 @@ describe("renewing a lease", () => {
     const renew = (seconds: number) => renewRunLease(db, "w1", { runId: "r1", attempt: 1, leaseTtlSec: 90, now: at(seconds) });
     expect(renew(2)).toMatchObject({ renewed: true, cancelRequested: true });
     expect(renew(500)).toMatchObject({ renewed: false, cancelRequested: true });
+  });
+});
+
+describe("completing an attempt", () => {
+  // @spec INV-DISPATCH-011
+  it("counts only for the worker, the attempt and the time of a lease that holds", () => {
+    const { db, find } = setup({ id: "r1", attempts: 2 });
+    const complete = ({ workerId = "w1", attempt = 2, seconds = 89 } = {}) => {
+      const time = at(seconds).toISOString();
+      const where = leaseFence({ workerId, attempt, at: time });
+      return transitionRun(db, { runId: "r1", from: ["running"], to: "passed", kind: "complete", actor: "worker:w1", at: time, where }).ok;
+    };
+    expect(complete({ workerId: "w2" })).toBe(false);
+    expect(complete({ attempt: 1 })).toBe(false);
+    expect(complete({ seconds: 90 })).toBe(false);
+    expect(find("r1")?.status).toBe("running");
+    expect(complete()).toBe(true);
+    expect(find("r1")?.status).toBe("passed");
   });
 });
 

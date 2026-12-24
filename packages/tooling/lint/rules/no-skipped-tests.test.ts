@@ -1,15 +1,11 @@
-import { RuleTester } from "oxlint/plugins-dev";
-import { describe, it } from "vitest";
 import { resolve } from "node:path";
 import rule from "./no-skipped-tests.mjs";
+import { root, tester } from "./testing";
 
-RuleTester.describe = describe;
-RuleTester.it = it;
-const root = process.cwd();
 const filename = resolve(root, "packages/sdk/src/step.test.ts");
 const off = (code: string) => ({ filename, code, errors: [{ messageId: "off" }] });
 
-new RuleTester({ cwd: root }).run("no-skipped-tests", rule, {
+tester.run("no-skipped-tests", rule, {
   valid: [
     { filename, code: "it('saves', () => { expect(rows.skip(1)).toEqual([]); });" },
     { filename, code: "it.each([1, 2])('saves %s', (n) => { expect(n).toBe(n); }, 45000);" },

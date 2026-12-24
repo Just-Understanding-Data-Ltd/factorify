@@ -80,6 +80,18 @@ const recordSpendEntry = (db: ControlPlaneSqlite, spend: RunSpend, at: string): 
     .onConflictDoNothing()
     .run().changes > 0;
 
+/** Add to what the arm of a run (by id or slug) has. The domain of arms depends on this one, so its table is written here as SQL text. */
+export const addToArm = (
+  db: ControlPlaneSqlite,
+  { factory_id, arm_id }: Pick<typeof factoryRuns.$inferSelect, "factory_id" | "arm_id">,
+  column: "trials" | "total_cost_millicents",
+  more: number,
+  at: string,
+): void => {
+  const figure = sql.identifier(column);
+  db.run(sql`UPDATE bandit_arms SET ${figure} = ${figure} + ${more}, updated_at = ${at} WHERE factory_id = ${factory_id} AND (id = ${arm_id} OR slug = ${arm_id})`);
+};
+
 /**
  * Record what a stage cost in the ledger, on the run and on its arm. Answers whether this report was
  * new. Joins the caller's transaction.
@@ -91,7 +103,6 @@ export const recordRunSpend = (db: ControlPlaneSqlite, spend: RunSpend & { reado
     .set({ cost_millicents: sql`${factoryRuns.cost_millicents} + ${cost}`, updated_at: at })
     .where(eq(factoryRuns.id, spend.runId))
     .run();
-  db.run(sql`UPDATE bandit_arms SET total_cost_millicents = total_cost_millicents + ${cost}, updated_at = ${at}
-    WHERE factory_id = ${spend.factory_id} AND (id = ${spend.arm_id} OR slug = ${spend.arm_id})`);
+  addToArm(db, spend, "total_cost_millicents", cost, at);
   return true;
 };

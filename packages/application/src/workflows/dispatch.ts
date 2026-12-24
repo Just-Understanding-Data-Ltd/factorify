@@ -41,7 +41,7 @@ interface ClaimedRun {
 }
 
 /** The answer to a claim. */
-export interface RunClaim {
+interface RunClaim {
   readonly claimed: ClaimedRun | undefined;
   /** What the first run in line needs that this worker could take but for the room; absent when there is none. */
   readonly passedOver: ReadonlyArray<string> | undefined;

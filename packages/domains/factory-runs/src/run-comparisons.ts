@@ -4,7 +4,7 @@
  * runs and decides nothing about them: what becomes of them is decided afterwards, through their reviews.
  */
 import { randomInt } from "node:crypto";
-import { and, asc, count, desc, eq, exists, inArray, isNotNull, isNull, ne, not, notInArray, or, sql, type SQL, type SQLWrapper } from "drizzle-orm";
+import { and, asc, desc, eq, exists, inArray, isNotNull, isNull, ne, not, notInArray, or, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { type Effect, Schema } from "effect";
 import { insertAnnotation } from "@domains/annotations";
@@ -23,7 +23,7 @@ import {
 import { runAiPassed } from "./control-plane-runs";
 import { type FactoryRunRow, findRunRow, PASSED_UNJUDGED } from "./run-list";
 import { findRunUnderReview, type RunUnderReview, waitingGate } from "./run-reviews";
-import { isTerminalRunStatus, TERMINAL_RUN_STATUSES } from "./run-status";
+import { isMade, isTerminalRunStatus, TERMINAL_RUN_STATUSES } from "./run-status";
 import { madeWith } from "./run-version-pin";
 import { approvalGates, factoryRuns, runComparisons } from "./schema";
 
@@ -36,9 +36,6 @@ const isPairOf = (one: string | typeof factoryRuns.id, other: string) => {
   const { a_run_id: a, b_run_id: b } = runComparisons;
   return or(and(eq(a, one), eq(b, other)), and(eq(a, other), eq(b, one)));
 };
-
-/** Whether a run has something to compare: it waits for a person, or is over. */
-const isMade = ({ status }: FactoryRunRow): boolean => isTerminalRunStatus(status) || status === "waiting-human-review";
 
 /** Whether a run is still what was put side by side when it had made this many attempts: it makes nothing more without another. */
 const isAsCompared = (run: FactoryRunRow, attempts: number | null): boolean => isMade(run) && run.attempts === attempts;
@@ -137,7 +134,7 @@ const waitsForReview = (db: ControlPlaneSqlite, gateId?: string): SQL =>
   );
 
 const countRuns = (db: ControlPlaneSqlite, ...conditions: ReadonlyArray<SQL | undefined>): number =>
-  db.select({ n: count() }).from(factoryRuns).where(and(...conditions)).get()?.n ?? 0;
+  db.$count(factoryRuns, and(...conditions)).sync();
 
 /** Which side was which run, what each was made with and what the reviewer said; null until they have answered. */
 const outcomeOf = (db: ControlPlaneSqlite, { better, reviewer, answered_at, a_attempts, b_attempts }: ComparisonRow, a: FactoryRunRow, b: FactoryRunRow, asked: ComparisonOutcome["differences"]): ComparisonOutcome | null => {

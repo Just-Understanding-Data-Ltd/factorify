@@ -15,11 +15,7 @@ import type { SqliteDb } from "./db/sqlite";
 import type { ControlPlaneError } from "./schemas";
 
 // The event contract, for adapters that publish it (the OpenAPI spec and the docs pages).
-export {
-  buildInstrumentationJsonSchema,
-  FactoryEventEnvelopeSchema,
-  INSTRUMENTATION_SCHEMA_VERSION,
-} from "@domains/factory-runs";
+export { buildInstrumentationJsonSchema, INSTRUMENTATION_SCHEMA_VERSION } from "@domains/factory-runs";
 
 export const makeInstrumentation = (db: SqliteDb, bus: EventBus) => {
   const eventLog = makeFactoryEventLog(db.orm);

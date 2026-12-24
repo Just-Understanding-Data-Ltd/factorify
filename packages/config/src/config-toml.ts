@@ -1,7 +1,6 @@
 import {
   defaultFactorifyConfig,
   LEASE_TTL_MAX_SEC,
-  mergeFactorifyConfig,
   type FactorifyConfig,
   type ConfigWarning,
   type FactorifyMachine,
@@ -200,7 +199,7 @@ export interface ReadConfig {
 export const NOBODY = "";
 
 /** One setting written for a queue, by the name it has in config.toml. */
-export interface QueueSetting {
+interface QueueSetting {
   readonly queueId: string;
   readonly key: "kind" | "max_concurrency" | "spend_cap_millicents";
   readonly value: string | number | null;
@@ -264,7 +263,7 @@ export const readFactorifyConfigToml = (tomlText: string): ReadConfig => {
   // 0 s makes a requeued run claimable at once.
   const retryInitialSec = ry.number("initial_interval_sec", base.retry.initialIntervalSec, between(0, 86_400));
 
-  const config = mergeFactorifyConfig({
+  const config: FactorifyConfig = {
     controlPlane: {
       secretsEnvPath: cp.text("secrets_env_path", base.controlPlane.secretsEnvPath),
     },
@@ -347,8 +346,8 @@ export const readFactorifyConfigToml = (tomlText: string): ReadConfig => {
       maxIntervalSec: ry.number("max_interval_sec", base.retry.maxIntervalSec, between(retryInitialSec, 86_400)),
       maxAttempts: ry.number("max_attempts", base.retry.maxAttempts, wholeBetween(1, 100)),
     },
-    machines: machines.length > 0 ? machines : base.machines,
-  });
+    machines,
+  };
   return { config, warnings: toml.warnings(), queueSettings };
 };
 

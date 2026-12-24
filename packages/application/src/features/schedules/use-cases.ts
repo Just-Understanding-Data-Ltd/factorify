@@ -4,11 +4,23 @@
  */
 import { Effect } from "effect";
 import { CRON_PRESETS } from "@domains/factories";
-import { refuse, useCase } from "../../platform/use-case";
+import { type ControlPlaneDeps, refuse, useCase } from "../../platform/use-case";
 import * as contract from "./contract";
 
 const notFound = (scheduleId: string) =>
   refuse("not_found", `Schedule "${scheduleId}" not found`);
+
+type SaveDeps = Pick<ControlPlaneDeps, "schedules" | "auditLog" | "instrumentation" | "bus">;
+type Schedule = Effect.Success<ReturnType<SaveDeps["schedules"]["createSchedule"]>>;
+type EventPayload = Parameters<SaveDeps["instrumentation"]["emit"]>[0]["payload"];
+
+/** Audit, instrument and announce a schedule that an operator made or edited. */
+const saved = (deps: SaveDeps, action: "created" | "updated", { id: scheduleId, factory_id: factoryId, status }: Schedule, detail: object, payload: EventPayload) =>
+  Effect.gen(function* () {
+    yield* deps.auditLog.record({ actor: "operator", action: `schedule.${action}`, resourceType: "schedule", resourceId: scheduleId, detail });
+    yield* deps.instrumentation.emit({ eventType: `schedule_${action}`, actor: "operator", factoryId, payload: { scheduleId, ...payload } });
+    deps.bus.emit("schedule.updated", { scheduleId, status, action });
+  });
 
 export const listSchedules = useCase({
   ...contract.listSchedules,
@@ -22,30 +34,8 @@ export const createSchedule = useCase({
   run: (deps, input) =>
     Effect.gen(function* () {
       const schedule = yield* deps.schedules.createSchedule(input);
-      yield* deps.auditLog.record({
-        actor: "operator",
-        action: "schedule.created",
-        resourceType: "schedule",
-        resourceId: schedule.id,
-        detail: {
-          name: schedule.name,
-          factoryId: schedule.factory_id,
-          cronExpr: schedule.cron_expr,
-          timezone: schedule.timezone,
-        },
-      });
-      yield* deps.instrumentation.emit({
-        eventType: "schedule_created",
-        actor: "operator",
-        factoryId: schedule.factory_id,
-        payload: {
-          scheduleId: schedule.id,
-          cronExpr: schedule.cron_expr,
-          timezone: schedule.timezone,
-          nextRunAt: schedule.next_run_at,
-        },
-      });
-      deps.bus.emit("schedule.updated", { scheduleId: schedule.id, status: schedule.status, action: "created" });
+      const { name, factory_id: factoryId, cron_expr: cronExpr, timezone, next_run_at: nextRunAt } = schedule;
+      yield* saved(deps, "created", schedule, { name, factoryId, cronExpr, timezone }, { cronExpr, timezone, nextRunAt });
       return { ok: true as const, schedule };
     }),
 });
@@ -101,20 +91,8 @@ export const updateSchedule = useCase({
   run: (deps, { scheduleId, ...changes }) =>
     Effect.gen(function* () {
       const schedule = yield* deps.schedules.updateSchedule(scheduleId, changes);
-      yield* deps.auditLog.record({
-        actor: "operator",
-        action: "schedule.updated",
-        resourceType: "schedule",
-        resourceId: schedule.id,
-        detail: { status: schedule.status, cronExpr: schedule.cron_expr, timezone: schedule.timezone },
-      });
-      yield* deps.instrumentation.emit({
-        eventType: "schedule_updated",
-        actor: "operator",
-        factoryId: schedule.factory_id,
-        payload: { scheduleId: schedule.id, status: schedule.status, nextRunAt: schedule.next_run_at },
-      });
-      deps.bus.emit("schedule.updated", { scheduleId: schedule.id, status: schedule.status, action: "updated" });
+      const { status, cron_expr: cronExpr, timezone, next_run_at: nextRunAt } = schedule;
+      yield* saved(deps, "updated", schedule, { status, cronExpr, timezone }, { status, nextRunAt });
       return { ok: true as const, schedule };
     }),
 });
@@ -126,13 +104,7 @@ export const deleteSchedule = useCase({
     Effect.gen(function* () {
       const deleted = yield* deps.schedules.deleteSchedule(scheduleId);
       if (!deleted) return yield* notFound(scheduleId);
-      yield* deps.auditLog.record({
-        actor: "operator",
-        action: "schedule.deleted",
-        resourceType: "schedule",
-        resourceId: scheduleId,
-        detail: {},
-      });
+      yield* deps.auditLog.record({ actor: "operator", action: "schedule.deleted", resourceType: "schedule", resourceId: scheduleId });
       yield* deps.instrumentation.emit({ eventType: "schedule_deleted", actor: "operator", payload: { scheduleId } });
       deps.bus.emit("schedule.updated", { scheduleId, action: "deleted" });
       return { ok: true as const, deleted: true as const, scheduleId };

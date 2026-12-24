@@ -41,9 +41,9 @@ import {
 } from "./webhook-trigger-schema";
 
 export type WebhookTrigger = typeof webhookTriggers.$inferSelect;
-export type WebhookDelivery = typeof webhookDeliveries.$inferSelect;
+type WebhookDelivery = typeof webhookDeliveries.$inferSelect;
 
-export interface IngestDeliveryInput {
+interface IngestDeliveryInput {
   readonly triggerId: string;
   readonly rawBody: string;
   readonly headers: Readonly<Record<string, string | undefined>>;
@@ -147,7 +147,12 @@ const ingestInTx = (
   if (misfit !== undefined) return refuse("bad_request", `This delivery ${misfit}`);
 
   tx.update(webhookTriggers)
-    .set({ total_deliveries: sql`${webhookTriggers.total_deliveries} + 1`, last_delivery_at: now, updated_at: now })
+    .set({
+      total_deliveries: sql`${webhookTriggers.total_deliveries} + 1`,
+      matched_deliveries: sql`${webhookTriggers.matched_deliveries} + ${filterCheck.matched ? 1 : 0}`,
+      last_delivery_at: now,
+      updated_at: now,
+    })
     .where(eq(webhookTriggers.id, trigger.id))
     .run();
 
@@ -207,11 +212,6 @@ const ingestInTx = (
   });
 
   log("enqueued", runId, `Enqueued run ${runId} on ${trigger.factory_id}`);
-
-  tx.update(webhookTriggers)
-    .set({ matched_deliveries: sql`${webhookTriggers.matched_deliveries} + 1`, updated_at: now })
-    .where(eq(webhookTriggers.id, trigger.id))
-    .run();
 
   return { status: "enqueued", runId, detail: `Enqueued run ${runId}` };
 };
@@ -275,13 +275,14 @@ export const makeWebhookTriggers = (db: ControlPlaneSqlite, cipher: SecretsCiphe
   updateTrigger: (id: string, patch: UpdateWebhookTriggerInput): Effect.Effect<WebhookTriggerView | null, ControlPlaneError> =>
     inTransaction(db, (tx) => {
       const existing = selectTrigger(tx, id);
-      if (!existing) return undefined;
+      if (!existing) return null;
       const target = targetAfter(existing, patch);
       // One whose factory is gone can still be renamed, paused or moved, only not to what cannot run.
       const isAsBefore = target.factory_id === existing.factory_id && patch.payloadMap === undefined;
       const refusal = isAsBefore ? undefined : obstacleOf(tx, target.factory_id, patch.payloadMap ?? payloadMapOf(existing));
       if (refusal !== undefined) return refuse("bad_request", refusal);
-      tx.update(webhookTriggers)
+      const changed = tx
+        .update(webhookTriggers)
         .set({
           name: patch.name?.trim() || existing.name,
           ...target,
@@ -291,10 +292,10 @@ export const makeWebhookTriggers = (db: ControlPlaneSqlite, cipher: SecretsCiphe
           updated_at: new Date().toISOString(),
         })
         .where(eq(webhookTriggers.id, id))
-        .run();
-      const changed = selectTrigger(tx, id);
-      return changed && toView(tx, changed);
-    }).pipe(Effect.map((view) => view ?? null)),
+        .returning()
+        .get();
+      return toView(tx, changed);
+    }),
 
   /** Delete a trigger and its delivery log. Runs it already created are kept. */
   deleteTrigger: (id: string): Effect.Effect<boolean, ControlPlaneError> =>

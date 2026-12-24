@@ -4,7 +4,7 @@
  * names its target, so there is no table of them. Every function joins the caller's transaction.
  */
 import { createHash } from "node:crypto";
-import { and, asc, count, countDistinct, desc, eq, gt, gte, inArray, isNull, max, notExists, type SQL, sql } from "drizzle-orm";
+import { and, asc, countDistinct, desc, eq, gt, gte, inArray, isNull, max, notExists, type SQL, sql } from "drizzle-orm";
 import { Option, Schema } from "effect";
 import { CLOSING_EVENTS, isRunStatus, OPEN_RUN_STATUSES, recordedFor, type RunStatus } from "@domains/factory-runs";
 import { factoryEvents, factoryRuns } from "@domains/factory-runs/schema";
@@ -181,7 +181,7 @@ export const lastProposedAt = (db: ControlPlaneSqlite, of: { readonly factoryId:
     .get()?.at ?? undefined;
 
 const countProposals = (db: ControlPlaneSqlite, where: SQL): number =>
-  db.select({ n: count() }).from(factoryRuns).where(and(isProposal, where)).get()?.n ?? 0;
+  db.$count(factoryRuns, and(isProposal, where)).sync();
 
 /** How many proposals were created from `since` on, for whichever factory and however they ended. */
 export const countProposalsSince = (db: ControlPlaneSqlite, since: string): number => countProposals(db, gte(factoryRuns.created_at, since));
@@ -191,11 +191,7 @@ export const countProposalsFor = (db: ControlPlaneSqlite, factoryId: string): nu
 
 /** Proposed arms of this factory that nobody has made active or retired. */
 export const countUndecidedProposals = (db: ControlPlaneSqlite, factoryId: string): number =>
-  db
-    .select({ n: count() })
-    .from(banditArms)
-    .where(and(eq(banditArms.factory_id, factoryId), eq(banditArms.status, "candidate"), eq(banditArms.optimizer, "gepa")))
-    .get()?.n ?? 0;
+  db.$count(banditArms, and(eq(banditArms.factory_id, factoryId), eq(banditArms.status, "candidate"), eq(banditArms.optimizer, "gepa"))).sync();
 
 /** What a run has when it has ended with its work done or given up. */
 export const ENDING_EVENTS = ["passed", "failed", "rejected"].flatMap((status) => CLOSING_EVENTS[status] ?? []);

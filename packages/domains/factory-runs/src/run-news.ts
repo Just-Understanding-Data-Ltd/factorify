@@ -13,7 +13,7 @@ export interface Span {
 }
 
 /** A run whose work is there to be looked at. */
-export interface MadeRun {
+interface MadeRun {
   readonly id: string;
   readonly title: string;
   readonly status: string;

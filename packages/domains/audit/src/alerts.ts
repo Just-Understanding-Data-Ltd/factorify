@@ -9,7 +9,7 @@ import { attempt, type ControlPlaneError, type ControlPlaneSqlite, inTransaction
 import type { Alert } from "./api";
 import { alerts } from "./schema";
 
-export interface AlertRaise {
+interface AlertRaise {
   readonly dedupeKey: string;
   readonly kind: string;
   readonly severity: string;
@@ -27,7 +27,7 @@ export interface AlertRaise {
 const MOST_ALERTS = 100;
 
 /** Whether an alert was raised, and its id: null when one with the same dedupe key held it back. */
-export interface RaisedAlert {
+interface RaisedAlert {
   readonly inserted: boolean;
   readonly id: string | null;
 }

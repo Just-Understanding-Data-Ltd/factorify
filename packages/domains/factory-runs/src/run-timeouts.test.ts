@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import { run } from "@factorify/testing/testing";
 import { requestRunCancel } from "./run-cancellation";
 import { timeOutExpiredRuns } from "./run-timeouts";
-import { eventsOf, openDurableWorkflowDb, runState, seedRun } from "./testing";
+import { workflowJournal } from "./schema";
+import { createWorkflowJournalFactory, eventsOf, openDurableWorkflowDb, runState, seedRun } from "./testing";
 
 const HOUR = 3_600_000;
 const NOW = new Date("2026-03-10T12:00:00.000Z");
@@ -153,5 +154,17 @@ describe("run timeouts", () => {
     // A run cancelled meanwhile is never timed out afterwards.
     await run(requestRunCancel(db, { runId: "a", actor: "alice", at: NOW.toISOString() }));
     expect((await sweep(db)).timedOutRunIds).toEqual([]);
+  });
+
+  // @spec INV-DUR-010
+  it("times out a run in the same sweep as the child that it waits for, whose end wakes it", async () => {
+    const { raw, db } = openDurableWorkflowDb();
+    seed(raw, { id: "parent", status: "sleeping", createdAt: hoursAgo(80) });
+    seed(raw, { id: "child", status: "running", parent: "parent", createdAt: hoursAgo(90) });
+    db.insert(workflowJournal)
+      .values(createWorkflowJournalFactory({ run_id: "parent", kind: "child", status: "waiting", child_run_id: "child", started_seq: 1, awaited: 1 }))
+      .run();
+    expect((await sweep(db)).timedOutRunIds).toEqual(["child", "parent"]);
+    expect(runState(raw, "parent").status).toBe("timed_out");
   });
 });

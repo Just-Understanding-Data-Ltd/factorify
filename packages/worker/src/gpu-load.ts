@@ -38,7 +38,8 @@ export const parseNvidiaSmi = (csv: string): GpuLoad =>
     }),
   );
 
-const textIn = (path: string): string | undefined => {
+/** What a file holds; undefined when there is none. */
+export const textIn = (path: string): string | undefined => {
   try {
     return readFileSync(path, "utf8").trim();
   } catch {
@@ -86,7 +87,8 @@ export const readAmdGpus = (drm = "/sys/class/drm"): GpuLoad => {
   );
 };
 
-const output = (bin: string, args: ReadonlyArray<string>): string | undefined => {
+/** What a program that answers at once prints; undefined when it fails or is not there. */
+export const output = (bin: string, args: ReadonlyArray<string>): string | undefined => {
   try {
     return execFileSync(bin, args, { encoding: "utf8", timeout: 2000, stdio: ["ignore", "pipe", "ignore"] });
   } catch {

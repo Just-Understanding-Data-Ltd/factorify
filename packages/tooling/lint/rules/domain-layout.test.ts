@@ -1,13 +1,8 @@
-import { RuleTester } from "oxlint/plugins-dev";
-import { describe, it } from "vitest";
 import { resolve } from "node:path";
 import rule from "./domain-layout.mjs";
+import { root, tester } from "./testing";
 
-RuleTester.describe = describe;
-RuleTester.it = it;
-const root = process.cwd();
-
-new RuleTester({ cwd: root }).run("domain-layout", rule, {
+tester.run("domain-layout", rule, {
   valid: [
     "packages/domains/notes/src/schema.ts",
     "packages/domains/notes/src/api.ts",

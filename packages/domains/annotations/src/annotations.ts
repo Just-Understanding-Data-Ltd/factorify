@@ -3,7 +3,7 @@
  * run did beside another one, or a remark. Every row has the same verdict, note and tags. What else a review
  * page asked for is in `data`, so each factory can have fields of its own.
  */
-import { and, count, desc, eq, gt, inArray, isNotNull, lte, or, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNotNull, lte, or, type SQL, sql } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite, decodeStrings, newId, parseJsonObject } from "@factorify/runtime";
 import type { Annotation, AnnotationVerdict, Remarks } from "@factorify/sdk/protocol";
@@ -70,7 +70,7 @@ export interface AnnotationFilter {
   readonly within?: { readonly since: string; readonly until: string } | undefined;
 }
 
-export interface AnnotationPage {
+interface AnnotationPage {
   readonly limit: number;
   /** The last one of the page before. */
   readonly after?: { readonly createdAt: string; readonly id: string } | undefined;
@@ -153,7 +153,7 @@ export const makeAnnotations = (db: ControlPlaneSqlite) => ({
     ControlPlaneError
   > =>
     attempt("all", () => ({
-      total: db.select({ n: count() }).from(annotations).where(matches(filter)).get()?.n ?? 0,
+      total: db.$count(annotations, matches(filter)).sync(),
       judged: db
         .select({ runId: annotations.run_id, aiPassed: annotations.ai_passed, verdict: annotations.verdict })
         .from(annotations)

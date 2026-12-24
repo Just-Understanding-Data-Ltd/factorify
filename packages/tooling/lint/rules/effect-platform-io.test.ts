@@ -1,15 +1,10 @@
-import { RuleTester } from "oxlint/plugins-dev";
-import { describe, it } from "vitest";
 import { resolve } from "node:path";
 import rule from "./effect-platform-io.mjs";
+import { root, tester } from "./testing";
 
-RuleTester.describe = describe;
-RuleTester.it = it;
-
-const root = process.cwd();
 const cliFile = resolve(root, "apps/cli/src/index.ts");
 
-new RuleTester({ cwd: root }).run("effect-platform-io", rule, {
+tester.run("effect-platform-io", rule, {
   valid: [
     {
       filename: cliFile,

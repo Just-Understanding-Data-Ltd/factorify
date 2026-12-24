@@ -7,11 +7,11 @@ import {
   reactivateSession,
   sessionOfTurn,
 } from "@domains/agents";
-import { takeBackArmTrial } from "@domains/bandit-arms";
-import { applyRunReset, planRunReset, PROPOSAL_FACTORY_ID, resolveRunAttachments, SUPERVISOR_FACTORY_ID } from "@domains/factory-runs";
+import { planRunReset, PROPOSAL_FACTORY_ID, resolveRunAttachments, SUPERVISOR_FACTORY_ID } from "@domains/factory-runs";
 import { currentProtocol } from "@factorify/provider-registry/catalog";
 import { type ControlPlaneSqlite, inTransaction, newHexId, refuse } from "@factorify/runtime";
 import type { RunResumeInput } from "../platform/schemas-execution";
+import { resetRun } from "./reset-run";
 
 /** Without a `fromStage` the run carries on where it failed. */
 export const resumeRunFromStage = (
@@ -40,7 +40,7 @@ export const resumeRunFromStage = (
 
     const mode = params.mode ?? "resume";
     // The reset is the transaction's first write, so a refusal leaves nothing behind.
-    const reset = applyRunReset(tx, planned.plan, {
+    const resetEvents = resetRun(tx, planned.plan, {
       mode,
       actor: "operator",
       at: ts,
@@ -49,8 +49,7 @@ export const resumeRunFromStage = (
       note: params.note?.trim() || params.prompt?.trim() || (params.fromStage === undefined ? undefined : ""),
       set: { priority: "high" },
     });
-    if (!reset.ok) return refuse(reset.code, reset.message);
-    takeBackArmTrial(tx, { ...planned.plan, passed: planned.plan.fromStatus === "passed", at: ts });
+    if ("code" in resetEvents) return resetEvents;
 
     const hasMultimodalTurn = Boolean(params.prompt?.trim()) || resolvedAttachments.length > 0 || mode === "fork" || Boolean(params.sessionId);
 
@@ -127,6 +126,6 @@ export const resumeRunFromStage = (
       nativeSessionId,
       messageId,
       attachmentCount: resolvedAttachments.length,
-      resetEvents: [...reset.relatedEvents, reset.event],
+      resetEvents,
     };
   });

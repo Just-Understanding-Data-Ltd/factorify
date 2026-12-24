@@ -11,7 +11,6 @@ import { codeCapability, supervise } from "@factorify/supervisor";
 import { Effect, Schema } from "effect";
 import { makeOffer } from "./agent-instances";
 import { makeControlPlaneClient, type WorkerClientError } from "./client";
-import type { WorkerRuntimeConfig } from "./runtime-config";
 import { mediaCapabilities } from "./media";
 import { thisHost } from "./oauth-driver";
 import type { SupervisedFactory } from "./supervision/factory-code";
@@ -105,26 +104,19 @@ const startError =
         ? new WorkerStartError({ reason: "token_refused", message: `The control plane at ${url} refused the worker token` })
         : new WorkerStartError({ reason: "refused", message: `The control plane at ${url} did not register this worker: ${message}` });
 
-const runtimeOf = ({ artifactsRoot, r2, media }: WorkerOptions): WorkerRuntimeConfig => ({
-  ...(artifactsRoot ? { artifactsRoot } : {}),
-  ...(media ? { media } : {}),
-  ...(r2 ? { r2 } : {}),
-});
-
 const registryOf = (workflows: ReadonlyArray<AnyWorkflow>): Effect.Effect<WorkflowRegistry, WorkerStartError> =>
   Effect.mapError(workflowRegistry(workflows), ({ message }) => new WorkerStartError({ reason: "duplicate_workflow", message }));
 
 /** One worker, which carries out what is in this registry. */
 const work = (options: WorkerOptions, registry: WorkflowRegistry, engine: typeof runWorkflow): Effect.Effect<never, WorkerStartError> =>
   Effect.gen(function* () {
-    const { url, workflows, name, capabilities = [] } = options;
+    const { url, workflows, name, capabilities = [], artifactsRoot, media, r2, leaseRenewIntervalMs, shutdownGraceMs } = options;
     const read = readWorkerQueues(options.queues ?? DEFAULT_QUEUES);
     if (!read.ok) return yield* new WorkerStartError({ reason: "invalid_queues", message: `Worker queues: ${read.message}` });
     const { queues } = read;
     const host = options.hostSlug ?? hostname();
     const workerId = options.id ?? workerIdOf(host, name);
     const version = options.version ?? codeVersion();
-    const runtime = runtimeOf(options);
     const heartbeatIntervalMs = options.heartbeatIntervalMs ?? 15_000;
 
     const client = makeControlPlaneClient({ baseUrl: url, bearerToken: options.token ?? "", workerId });
@@ -143,7 +135,7 @@ const work = (options: WorkerOptions, registry: WorkflowRegistry, engine: typeof
       client,
       host: thisHost(),
       queues,
-      others: [...new Set([...capabilities, ...mediaCapabilities(options.media)])],
+      others: [...new Set([...capabilities, ...mediaCapabilities(media)])],
       registerAgain: (offered) => register(offered, true),
     });
     yield* offer.look;
@@ -162,9 +154,9 @@ const work = (options: WorkerOptions, registry: WorkflowRegistry, engine: typeof
             workflows: registry,
             pollIntervalMs: options.pollIntervalMs ?? 3000,
             heartbeatIntervalMs,
-            runtime,
-            ...(options.leaseRenewIntervalMs === undefined ? {} : { leaseRenewIntervalMs: options.leaseRenewIntervalMs }),
-            ...(options.shutdownGraceMs === undefined ? {} : { shutdownGraceMs: options.shutdownGraceMs }),
+            runtime: { artifactsRoot: artifactsRoot || undefined, media, r2 },
+            leaseRenewIntervalMs,
+            shutdownGraceMs,
             runWorkflow: engine,
           }).pipe(Effect.mapError(startError(url))),
           (worker) => worker.stop(),

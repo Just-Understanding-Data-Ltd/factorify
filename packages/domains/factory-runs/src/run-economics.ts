@@ -22,7 +22,7 @@ import {
   usageOfRuns,
   within,
 } from "@domains/spend";
-import { attempt, type ControlPlaneError, type ControlPlaneSqlite } from "@factorify/runtime";
+import { attempt, type ControlPlaneError, type ControlPlaneSqlite, decodeStrings } from "@factorify/runtime";
 import { isNote, stepOfEntry } from "@factorify/sdk/protocol";
 import type { FactoryEventType } from "./instrumentation-schema";
 import { entryKey } from "./run-entries";
@@ -72,8 +72,7 @@ const EventRows = Schema.Array(
 );
 type EventRow = (typeof EventRows.Type)[number];
 
-const decodeKeys = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.String)));
-const keysThrownAway = ({ thrownAway }: EventRow): ReadonlyArray<string> => (thrownAway === null ? [] : Option.getOrElse(decodeKeys(thrownAway), () => []));
+const keysThrownAway = ({ thrownAway }: EventRow): ReadonlyArray<string> => Option.getOrElse(decodeStrings(thrownAway), () => []);
 
 /** These events of these runs, in the order they were written. Not those that a program outside reported. */
 const eventsOf = (db: ControlPlaneSqlite, runIds: ReadonlyArray<string>): ReadonlyArray<EventRow> =>
@@ -89,13 +88,8 @@ const eventsOf = (db: ControlPlaneSqlite, runIds: ReadonlyArray<string>): Readon
   );
 
 const byRun = <A extends { readonly runId: string }>(rows: ReadonlyArray<A>): ((runId: string) => ReadonlyArray<A>) => {
-  const groups = new Map<string, Array<A>>();
-  for (const row of rows) {
-    const group = groups.get(row.runId);
-    if (group) group.push(row);
-    else groups.set(row.runId, [row]);
-  }
-  return (runId) => groups.get(runId) ?? [];
+  const groups = Arr.groupBy(rows, ({ runId }) => runId);
+  return (runId) => groups[runId] ?? [];
 };
 
 type BilledRow = ReturnType<typeof billedOfRuns>[number];

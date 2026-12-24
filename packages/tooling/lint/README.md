@@ -15,8 +15,8 @@ pnpm exec vitest run --project lint
 
 | Rule | Keeps true |
 | --- | --- |
-| `factorify/import-boundaries` | Apps and the worker use the application layer, which uses domains, which use the packages beneath them. The rule lists what each of those may import. The worker has no database. Packages are used through their public entries. Browser code stays off the server |
-| `factorify/feature-boundaries` | In the workbench, imports go from the app to features to components and `lib`, and a feature uses only the `queries.ts` of another. In the application layer, features do not import each other. Tests may |
+| `factorify/import-boundaries` | [The layers](../../../AGENTS.md#layers): the rule lists what each may import. Packages are used through their public entries, and browser code stays off the server |
+| `factorify/feature-boundaries` | What features may import of each other, in [the application layer](../../../docs/ARCHITECTURE.md#in-the-application-layer) and in [the workbench](../../../docs/ARCHITECTURE.md#in-the-workbench). Tests may import more |
 | `factorify/workspace-escape` | A relative import stays within its package |
 | `factorify/domain-schema` | Tables are declared in their domain's `schema.ts`, with a literal name |
 | `factorify/domain-layout` | No speculative ports, repositories or controllers folders inside a domain |
@@ -36,7 +36,7 @@ pnpm exec vitest run --project lint
 | `factorify/no-skipped-tests` | No test that is skipped, runs alone or is meant to fail |
 | `factorify/max-file-lines` | 800 lines of code in a module, 2,000 in a test or an app's entry |
 | `typescript/method-signature-style` | A type says `save: (note: Note) => void`, not `save(note: Note): void`, whose parameters TypeScript checks less strictly |
-| `typescript/*` | No `any`, type assertions (except `as const`) or `!`, and with type information (`oxlint-tsgolint`) no use of a value whose type is a hidden `any` |
+| `typescript/*`, `eslint/*` | No `any`, type assertions (except `as const`), `!` or `eval`, and with type information (`oxlint-tsgolint`) no use of a value whose type is a hidden `any` |
 
 Three rules list exceptions in `.oxlintrc.json`. `pinned.ts` holds how many each may have, and `exceptions.test.ts` fails when one is no longer needed. The same goes for the parts of Effect that may still change: `tsconfig.json` lists the ones we use, and any other is an error.
 

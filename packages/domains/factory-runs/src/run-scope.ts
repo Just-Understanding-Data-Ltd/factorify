@@ -34,8 +34,11 @@ export interface RunControlRequest {
   readonly at: string;
 }
 
-const runHead = (db: ControlPlaneSqlite, runId: string) =>
-  db.select({ factory_id: factoryRuns.factory_id, queue_id: factoryRuns.queue_id }).from(factoryRuns).where(eq(factoryRuns.id, runId)).get();
+/** Whose an event of a run is. */
+const ofRun = (db: ControlPlaneSqlite, runId: string) => ({
+  runId,
+  ...db.select({ factoryId: factoryRuns.factory_id, queueId: factoryRuns.queue_id }).from(factoryRuns).where(eq(factoryRuns.id, runId)).get(),
+});
 
 /** Time out every signal a run still waits on: a finished run awaits nothing more (INV-DUR-011). */
 export const timeOutWaitingSignals = (db: ControlPlaneSqlite, runId: string): void => {
@@ -128,14 +131,12 @@ export const consumeSignal = (db: ControlPlaneSqlite, signalId: string, at: stri
 export const refuseSignal = (db: ControlPlaneSqlite, signal: WorkflowSignal, reason: string, at: string): FactoryEventEnvelope => {
   const { id, run_id: runId, signal_name: signalName, sender } = signal;
   db.update(workflowSignals).set({ status: "refused" }).where(eq(workflowSignals.id, id)).run();
-  const run = runHead(db, runId);
   return appendFactoryEvent(
     db,
     makeFactoryEventEnvelope({
       eventType: "workflow_signal_refused",
       actor: sender,
-      runId,
-      ...(run ? { factoryId: run.factory_id, queueId: run.queue_id } : {}),
+      ...ofRun(db, runId),
       stageId: signalName,
       occurredAt: at,
       payload: { signalId: id, signalName, reason },
@@ -222,14 +223,12 @@ export const recordCancelRequest = (
     created_at: at,
     delivered_at: at,
   });
-  const run = runHead(db, runId);
   const { event } = appendFactoryEvent(
     db,
     makeFactoryEventEnvelope({
       eventType: "run_cancel_requested",
       actor,
-      runId,
-      ...(run ? { factoryId: run.factory_id, queueId: run.queue_id } : {}),
+      ...ofRun(db, runId),
       occurredAt: at,
       payload: { signalId: id, ...(reason !== undefined ? { reason } : {}) },
     }),
@@ -299,14 +298,12 @@ export const settleChildActivity = (
     .returning({ id: runActivities.id, parentRunId: runActivities.run_id, stageId: runActivities.stage_id })
     .get();
   if (!settled) return undefined;
-  const parent = runHead(db, settled.parentRunId);
   return appendFactoryEvent(
     db,
     makeFactoryEventEnvelope({
       eventType: activityStatus === "completed" ? "child_workflow_completed" : "child_workflow_failed",
       actor: child.actor,
-      runId: settled.parentRunId,
-      ...(parent ? { factoryId: parent.factory_id, queueId: parent.queue_id } : {}),
+      ...ofRun(db, settled.parentRunId),
       stageId: settled.stageId,
       occurredAt: at,
       payload: { childRunId: runId, activityId: settled.id, childStatus: status, activityStatus },

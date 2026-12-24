@@ -20,7 +20,7 @@ interface RunLease {
   readonly attempt: number;
 }
 
-export interface RunFileUpload extends RunLease {
+interface RunFileUpload extends RunLease {
   readonly name: string;
   readonly sha256: string;
   readonly mimeType: string | undefined;

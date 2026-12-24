@@ -44,10 +44,9 @@ const shortened = (json: Schema.Json, most: number): Schema.Json => {
   return Array.isArray(json) ? json.map((each: Schema.Json) => shortened(each, most)) : Object.fromEntries(Object.entries(json).map(([name, value]) => [name, shortened(value, most)]));
 };
 
-const bounded = (json: Schema.Json): Schema.Json => {
-  const [first = json, ...shorter] = [20_000, 4_000, 1_000, 200].map((most) => shortened(json, most));
-  return [first, ...shorter].find((each) => JSON.stringify(each).length <= MAX_TOLD) ?? shorter.at(-1) ?? first;
-};
+/** The same JSON with its long texts cut no further than it takes to be told at once. */
+const bounded = (json: Schema.Json): Schema.Json =>
+  [20_000, 4_000, 1_000].map((most) => shortened(json, most)).find((each) => JSON.stringify(each).length <= MAX_TOLD) ?? shortened(json, 200);
 
 type SeenRun = AnswerOf<typeof controlPlaneContracts.supervisors.readRun>;
 type SeenFile = SeenRun["files"][number];

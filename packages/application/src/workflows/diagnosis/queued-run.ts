@@ -137,7 +137,7 @@ export const queuedRun = Effect.fnUntraced(function* (
     ...(why.queue ? [yield* queue(deps, run.queue_id, why.queue, config, now)] : []),
     ...workers(run, why, why.workflow, registered, now),
     ...(why.retryAt === undefined ? [] : [yield* retry(deps, run, why.retryAt, config, now)]),
-    ...(why.ahead > 0 ? [{ code: "queued_behind", text: `${counted(why.ahead, "run")} ${why.ahead === 1 ? "is" : "are"} ahead of it.` }] : []),
+    ...(why.ahead > 0 ? [{ code: "queued_behind", text: `${counted(why.ahead, "run is", "runs are")} ahead of it.` }] : []),
   ];
   return [...(yield* handedBack(deps, run)), ...(findings.length > 0 ? findings : [{ code: "next_in_line", text: "Nothing is in its way: the next worker that asks for work takes it." }])];
 });

@@ -191,11 +191,10 @@ export const makeMedia = <E>(site: MediaSite<E>) => {
       return path;
     });
 
+  const hashOf = (path: string) => onDisk("read the file", () => sha256(readFileSync(join(folder, path))));
+
   const stillHere = ({ path, sha256: hash }: { readonly path: string; readonly sha256: string }): Effect.Effect<boolean> =>
-    Effect.orElseSucceed(
-      onDisk("read the file", () => sha256(readFileSync(join(folder, path))) === hash),
-      () => false,
-    );
+    Effect.match(hashOf(path), { onSuccess: (found) => found === hash, onFailure: () => false });
 
   const noteOf = (value: Schema.Json) => Effect.orDie(decodeNote(value));
 
@@ -228,7 +227,7 @@ export const makeMedia = <E>(site: MediaSite<E>) => {
             const costMillicents = priced(output.costMillicents) ?? estimate;
             const { requestId } = output;
             return yield* patiently(save(key, output)).pipe(
-              Effect.flatMap((path) => Effect.map(onDisk("read the file", () => sha256(readFileSync(join(folder, path)))), (hash) => ({ path, sha256: hash }))),
+              Effect.flatMap((path) => Effect.map(hashOf(path), (hash) => ({ path, sha256: hash }))),
               Effect.match({
                 onSuccess: (file): JobNote => ({ state: "made", ...file, ...(requestId === undefined ? {} : { requestId }), costMillicents }),
                 onFailure: ({ signature, message, retryable }): JobNote => ({ state: "lost", signature, message, retryable }),

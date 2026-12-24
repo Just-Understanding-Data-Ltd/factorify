@@ -40,7 +40,7 @@ const itself = ({ version, pageBuilt }: Deps["build"]): ReadonlyArray<Finding> =
 ];
 
 const settings = (warnings: ReadonlyArray<ConfigWarning>, isOutdated: boolean): ReadonlyArray<Finding> => {
-  const dead = warnings.length === 1 ? "1 setting in config.toml does nothing, or not what it says." : `${warnings.length} settings in config.toml do nothing, or not what they say.`;
+  const dead = counted(warnings.length, "setting in config.toml does nothing, or not what it says.", "settings in config.toml do nothing, or not what they say.");
   return [
     warnings.length === 0
       ? { code: "settings", text: "Every setting in config.toml is in use." }
@@ -115,7 +115,7 @@ const withoutWorkflow = (missing: ReadonlyArray<readonly [string, ReadonlyArray<
   return [
     {
       code: "workflow_missing",
-      text: `${counted(count, "run")} that ${count === 1 ? "waits needs" : "wait need"} a workflow that no online worker has.`,
+      text: `${counted(count, "run that waits needs", "runs that wait need")} a workflow that no online worker has.`,
       details: lines(waiting.map(({ workflow, ids }) => `${workflow}: ${listed(ids, 3)}`)),
       todo: "Start a worker that has it. If a new version took its place, name the old one in previousWorkflows of its factory until those runs are over, and start the workers again.",
     },
@@ -128,10 +128,9 @@ const oneQueue = (queue: Queue, repeatedFailures: number): Finding | undefined =
   const its = `The queue "${id}"`;
   if (status !== "active") {
     const code = `queue_${status}`;
-    const waits = `${counted(queued, "run")} ${queued === 1 ? "waits" : "wait"} in it`;
     return queued === 0
       ? { code, text: `${its} is ${status}. No run waits in it.` }
-      : { code, text: `${its} is ${status}, and ${waits}.`, todo: resumeQueue(id) };
+      : { code, text: `${its} is ${status}, and ${counted(queued, "run waits", "runs wait")} in it.`, todo: resumeQueue(id) };
   }
   const slowed = whySlowed(queue, repeatedFailures);
   if (slowed !== undefined) return { code: "queue_slowed", text: `${its} takes one run at a time: ${slowed}`, todo: WHY_THEY_FAIL };
@@ -155,7 +154,7 @@ const openAlerts = (alerts: ReadonlyArray<Alert>, now: number): Finding => {
   if (latest === undefined) return { code: "alerts", text: "No alert is open." };
   return {
     code: "alerts",
-    text: `${counted(open.length, "alert")} ${open.length === 1 ? "is" : "are"} open.`,
+    text: `${counted(open.length, "alert is", "alerts are")} open.`,
     details: lines(
       open.map(({ id, title, detail, created_at }) => `${title}: ${sentence(oneLine(detail))} (${ago(created_at, now)}, ${id})`),
       NAMED,
@@ -210,7 +209,7 @@ export const diagnoseSystem = Effect.fnUntraced(function* (deps: Deps) {
   const backup = yield* newestBackup(deps, new Date(now));
   const waiting: Finding = {
     code: "runs_without_worker",
-    text: `${counted(queued, "run")} ${queued === 1 ? "is" : "are"} queued, and no worker is online to take ${queued === 1 ? "it" : "them"}.`,
+    text: `${counted(queued, "run is", "runs are")} queued, and no worker is online to take ${queued === 1 ? "it" : "them"}.`,
     todo: `Start a worker: ${START_WORKER}`,
   };
   return {

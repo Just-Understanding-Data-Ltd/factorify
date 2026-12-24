@@ -17,9 +17,9 @@
 import type { Effect } from "effect";
 import { type ControlPlaneError, type ControlPlaneSqlite, inTransaction, refuse } from "@factorify/runtime";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
-import { closeRunScope, type RunControlRequest } from "./run-scope";
-import { cancelRun, CLEAR_RUN_LEASE, type RunCancelOutcome, transitionEvents, transitionRun } from "./run-state-machine";
-import { OPEN_RUN_STATUSES, type RunStatus } from "./run-status";
+import type { RunControlRequest } from "./run-scope";
+import { cancelRun, type RunCancelOutcome, stopRun, transitionEvents } from "./run-state-machine";
+import type { RunStatus } from "./run-status";
 
 interface RunTerminateOutcome {
   readonly fromStatus: RunStatus;
@@ -64,17 +64,7 @@ export const terminateRun = (
   request: RunControlRequest,
 ): Effect.Effect<RunTerminateOutcome, ControlPlaneError> =>
   inTransaction(db, (tx) => {
-    const result = transitionRun(tx, {
-      runId: request.runId,
-      from: OPEN_RUN_STATUSES,
-      to: "terminated",
-      kind: "terminate",
-      actor: request.actor,
-      reason: request.reason,
-      set: CLEAR_RUN_LEASE,
-      at: request.at,
-      sideWrites: () => closeRunScope(tx, request.runId, request.at, "terminated"),
-    });
+    const result = stopRun(tx, request, "terminated");
     return result.ok
       ? { fromStatus: result.fromStatus, events: transitionEvents(result) }
       : refusal(request.runId, result.currentStatus, "terminated");

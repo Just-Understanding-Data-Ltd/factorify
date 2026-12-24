@@ -18,7 +18,7 @@ import { type AgentChoice, type AgentThread, type Artifact, MAX_ENTRY_VALUE_CHAR
 import { choiceOf } from "@factorify/sdk/settings";
 import { Effect, Option, Schema } from "effect";
 import { runAgentTurn } from "./agent-bridge";
-import { answerOf, FACTORY_QUESTION, isAtHand, joined, nativeIdOf, waitingFor, withoutFailedTurns } from "./agent-threads";
+import { answerOf, FACTORY_QUESTION, isAtHand, joined, nativeIdOf, providerIdOf, waitingFor, withoutFailedTurns } from "./agent-threads";
 import { type AgentMessage, type ClaimedRun, type ControlPlaneClient, type Conversations, isTransient, outcomeRetries, patiently, type WorkerClientError } from "./client";
 import { programEnvironment } from "./machine-share";
 import type { Spend, WorkerRuntimeConfig } from "./runtime-config";
@@ -203,7 +203,7 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
       }
       const session = conversations.sessions.find(({ session_id }) => session_id === sessionId);
       // A model belongs to its provider, and an operator may be talking to another one.
-      const answers = session?.provider_id && session.provider_id !== "agent-bridge" ? session.provider_id : undefined;
+      const answers = providerIdOf(session);
       const sameAgent =
         answers !== undefined
           ? answers === providerId

@@ -1,3 +1,4 @@
+import { round3 } from "@factorify/runtime";
 import type { BenchmarkArmSummary, BenchmarkCellResult, BenchmarkComparisonMatrix } from "./benchmark-schema";
 
 /** The frozen case an arm's score is estimated for. */
@@ -45,31 +46,18 @@ export const computeBenchmarkComparison = (
   baselineArmId: string | null,
   untriedArms: ReadonlyArray<string>,
 ): BenchmarkComparisonMatrix => {
-  const byArm = new Map<string, Array<BenchmarkCellResult>>();
-  for (const c of cells) {
-    const list = byArm.get(c.armId) ?? [];
-    list.push(c);
-    byArm.set(c.armId, list);
-  }
-
-  const rawSummaries = Array.from(byArm.entries()).map(([armId, list]) => {
-    const count = list.length || 1;
-    const avgScore = Math.round((list.reduce((s, c) => s + c.rubricScore, 0) / count) * 10) / 10;
-    const passRate = Math.round((list.filter((c) => c.passed).length / count) * 1000) / 1000;
+  const rawSummaries = [...new Map(cells.map(({ armId, armSlug }) => [armId, armSlug]))].map(([armId, armSlug]) => {
+    const own = cells.filter((cell) => cell.armId === armId);
     return {
       armId,
-      armSlug: list[0]?.armSlug ?? armId,
-      caseCount: list.length,
-      avgScore,
-      passRate,
+      armSlug,
+      caseCount: own.length,
+      avgScore: Math.round((own.reduce((total, { rubricScore }) => total + rubricScore, 0) / own.length) * 10) / 10,
+      passRate: round3(own.filter(({ passed }) => passed).length / own.length),
     };
   });
 
-  const effectiveBaseline =
-    baselineArmId && byArm.has(baselineArmId)
-      ? baselineArmId
-      : rawSummaries[0]?.armId ?? null;
-  const baselineScore = rawSummaries.find((s) => s.armId === effectiveBaseline)?.avgScore ?? 0;
+  const baseline = rawSummaries.find(({ armId }) => armId === baselineArmId) ?? rawSummaries[0];
 
   const sortedForWinner = [...rawSummaries].sort((a, b) => {
     if (b.avgScore !== a.avgScore) return b.avgScore - a.avgScore;
@@ -79,13 +67,13 @@ export const computeBenchmarkComparison = (
 
   const armSummaries: ReadonlyArray<BenchmarkArmSummary> = sortedForWinner.map((s) => ({
     ...s,
-    deltaVsBaseline: Math.round((s.avgScore - baselineScore) * 10) / 10,
-    isBaseline: s.armId === effectiveBaseline,
+    deltaVsBaseline: Math.round((s.avgScore - (baseline?.avgScore ?? 0)) * 10) / 10,
+    isBaseline: s.armId === baseline?.armId,
     isWinner: s.armId === winnerArmId,
   }));
 
   return {
-    baselineArmId: effectiveBaseline,
+    baselineArmId: baseline?.armId ?? null,
     winnerArmId,
     armSummaries,
     untriedArms,

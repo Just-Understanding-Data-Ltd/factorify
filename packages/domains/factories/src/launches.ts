@@ -2,7 +2,7 @@
  * The launches of a factory's supervisor. Each is a run of Factorify's own factory for them, whose input names the
  * factory that is looked after, so there is no table of them. Every function joins the caller's transaction.
  */
-import { and, asc, count, desc, eq, gt, gte, inArray, isNotNull, like, lte, max, min, notLike, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, like, lte, max, min, notLike, or, type SQL, sql } from "drizzle-orm";
 import { Option, Schema } from "effect";
 import { type Span, SUPERVISOR_FACTORY_ID } from "@domains/factory-runs";
 import { factoryEvents, factoryRuns, workflowJournal } from "@domains/factory-runs/schema";
@@ -36,7 +36,6 @@ export const listLaunches = (db: ControlPlaneSqlite, factoryId: string, limit: n
     .orderBy(desc(factoryRuns.created_at), desc(factoryRuns.id))
     .limit(limit)
     .all();
-export type LaunchRow = ReturnType<typeof listLaunches>[number];
 
 const decodeLook = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ ok: Schema.Literal(true), value: Look })));
 
@@ -124,13 +123,7 @@ export const changesTried = (db: ControlPlaneSqlite, factoryId: string, launched
     .where(ofFactory(or(eq(factoryEvents.event_type, "supervisor_asked"), and(eq(factoryEvents.event_type, "factory_started"), eq(factoryEvents.actor, "operator")))))
     .get()?.at;
   const since = anew && anew > began ? anew : began;
-  return (
-    db
-      .select({ n: count() })
-      .from(factoryEvents)
-      .where(ofFactory(eq(factoryEvents.event_type, "supervisor_change_loaded"), gte(factoryEvents.occurred_at, since)))
-      .get()?.n ?? 0
-  );
+  return db.$count(factoryEvents, ofFactory(eq(factoryEvents.event_type, "supervisor_change_loaded"), gte(factoryEvents.occurred_at, since))).sync();
 };
 
 /** Whether this change is on record already. A worker that lost the answer says it once more. */

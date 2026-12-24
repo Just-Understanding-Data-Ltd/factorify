@@ -5,12 +5,12 @@
 import { mkdirSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { type ProviderHost, untilAborted } from "@factorify/provider-core";
+import type { ProviderHost } from "@factorify/provider-core";
 import { folderAt } from "@factorify/provider-core/node";
 import { AGENT_PROVIDERS, providerForProtocol } from "@factorify/provider-registry";
-import { Clock, Effect, Result, Semaphore } from "effect";
+import { Clock, Effect, Result } from "effect";
 import { type ControlPlaneClient, isTransient, type ProviderInstanceRef } from "./client";
-import { makeModelReporter } from "./instance-models";
+import { lookAtEach, makeModelReporter, unlessBusy } from "./instance-models";
 import { SIGN_IN_LIMITS, type SignInProgram, type SignInReport, startSignIn } from "./sign-in-program";
 
 /** Where agents keep their settings and sessions when they must not touch the user's own home. */
@@ -44,12 +44,6 @@ export const OAUTH_LIMITS = {
 /** What an older control plane, which does not name its providers, has in any case. */
 const BUILT_IN: ReadonlyArray<ProviderInstanceRef> = AGENT_PROVIDERS.map(({ info }) => ({ providerId: info.id, protocol: info.protocol, revision: "" }));
 
-/** Runs the work unless the last one is still under way. */
-const unlessBusy = () => {
-  const busy = Semaphore.makeUnsafe(1);
-  return (work: Effect.Effect<void>): Effect.Effect<void> => Effect.asVoid(busy.withPermitsIfAvailable(1)(work));
-};
-
 interface Look {
   readonly revision: string;
   /** When to look again. */
@@ -61,9 +55,8 @@ interface Look {
 /** Says who is signed in to each provider whose program is here: at first, and when that or the provider's settings have changed. */
 const makeSignInReporter = (client: OAuthClient, limits: typeof OAUTH_LIMITS, stopping: AbortSignal) => {
   const looks = new Map<string, Look>();
-  const inTurn = unlessBusy();
 
-  const look = ({ providerId, protocol, revision }: ProviderInstanceRef): Effect.Effect<void> =>
+  const look = ({ providerId, protocol, revision }: ProviderInstanceRef) =>
     Effect.gen(function* () {
       const provider = providerForProtocol(protocol);
       const now = yield* Clock.currentTimeMillis;
@@ -84,17 +77,12 @@ const makeSignInReporter = (client: OAuthClient, limits: typeof OAUTH_LIMITS, st
       }
       // Unless a sign-in has ended meanwhile, of which this look may not know.
       if (looks.get(providerId) === begun) looks.set(providerId, { revision, until: now + limits.lookAgainMs, told: answer });
-    }).pipe(
-      Effect.catch((err) => Effect.logDebug(`Could not say who is signed in to ${providerId}: ${err.message}`)),
-      Effect.catchDefect((defect) => Effect.logError(`Could not look at who is signed in to ${providerId}`, String(defect))),
-    );
+    });
 
   return {
     /** Look at the next poll, whatever was told before. */
     forget: (providerId: string) => void looks.delete(providerId),
-    // Two at a time: this is not what the machine is for.
-    lookAt: (instances: ReadonlyArray<ProviderInstanceRef>): Effect.Effect<void> =>
-      inTurn(Effect.forEach(instances, look, { concurrency: 2, discard: true }).pipe(Effect.raceFirst(untilAborted(stopping)))),
+    lookAt: lookAtEach("who is signed in to", look, stopping),
   };
 };
 

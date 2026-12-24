@@ -94,14 +94,8 @@ export const keysOfBackups = (db: ControlPlaneSqlite): ReadonlySet<string> => {
 
 /** The event log service on the control-plane database. */
 export const makeFactoryEventLog = (db: ControlPlaneSqlite) => ({
-  /**
-   * Append an event, with its occurred_at sanitised. An event id already in the log is left as it
-   * was: `inserted` is false and nothing is written.
-   */
-  record: (
-    evt: FactoryEventEnvelope,
-  ): Effect.Effect<{ readonly event: FactoryEventEnvelope; readonly inserted: boolean }, ControlPlaneError> =>
-    attempt("tx", () => appendFactoryEvent(db, evt)),
+  /** `appendFactoryEvent`, by itself. */
+  record: (evt: FactoryEventEnvelope): Effect.Effect<ReturnType<typeof appendFactoryEvent>, ControlPlaneError> => attempt("tx", () => appendFactoryEvent(db, evt)),
 
   /** One page of matching events, newest first, and whether older ones remain. */
   list: (

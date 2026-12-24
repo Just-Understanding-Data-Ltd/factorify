@@ -21,12 +21,7 @@ export const makeWorkflowViews = (db: ControlPlaneSqlite) => ({
     attempt("get", () =>
       db.select({ config_json: workflowViews.config_json }).from(workflowViews).where(eq(workflowViews.factory_id, factoryId)).get(),
     ).pipe(
-      Effect.map((row) =>
-        Option.getOrElse(
-          row ? decodeStoredView(row.config_json) : Option.none(),
-          () => defaultWorkflowDetailViewConfig(factoryId),
-        ),
-      ),
+      Effect.map((row) => Option.getOrElse(decodeStoredView(row?.config_json), () => defaultWorkflowDetailViewConfig(factoryId))),
     ),
 
   save: (factoryId: string, config: WorkflowDetailViewConfig): Effect.Effect<void, ControlPlaneError> =>

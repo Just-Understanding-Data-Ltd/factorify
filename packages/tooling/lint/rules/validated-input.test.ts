@@ -1,15 +1,11 @@
-import { RuleTester } from "oxlint/plugins-dev";
-import { describe, it } from "vitest";
 import { resolve } from "node:path";
 import rule from "./validated-input.mjs";
+import { root, tester } from "./testing";
 
-RuleTester.describe = describe;
-RuleTester.it = it;
-const root = process.cwd();
 const domain = resolve(root, "packages/domains/notes/src/service.ts");
 const app = resolve(root, "apps/cli/src/factorify-cli.ts");
 
-new RuleTester({ cwd: root }).run("validated-input", rule, {
+tester.run("validated-input", rule, {
   valid: [
     { filename: domain, code: "type Payload = { id: string };" },
     { filename: app, code: "const decode = Schema.decodeSync(Schema.fromJsonString(Input)); decode(text);" },

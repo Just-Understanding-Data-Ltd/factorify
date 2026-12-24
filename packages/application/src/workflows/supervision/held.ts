@@ -3,14 +3,12 @@
  * launch, and the factory is always the one that this launch looks after. Nothing is done any more once a person has
  * ended the launch, whether or not its worker knows yet, nor what its settings do not allow (INV-WF-117).
  */
-import { takeBackArmTrial } from "@domains/bandit-arms";
 import { changesTried, findSupervisor, isChangeOnRecord, isHeldBy, launchInput, listStops, lookedUntil, noteChange, openStop, tryAgainWith } from "@domains/factories";
 import {
   appendFactoryEvent,
-  applyRunReset,
   findRunRow,
   holdsRunLease,
-  isTerminalRunStatus,
+  isMade,
   lastSentBackBy,
   listExternalRefs,
   makeFactoryEventEnvelope,
@@ -26,6 +24,7 @@ import type { ControlPlaneDeps } from "../../platform/use-case";
 import { counted, sentence } from "../../platform/words";
 import { startFactoryFor, stopFactoryFor } from "../factory-stops";
 import { notify, type NotifyDeps } from "../notify";
+import { resetRun } from "../reset-run";
 import { newsOf } from "./news";
 import { workersWithCode } from "./workers";
 
@@ -62,7 +61,7 @@ const holding = (db: ControlPlaneSqlite, { workerId, runId, attempt: number }: C
 };
 
 /** The launch that the worker holds and its factory, or why it may not do this. */
-export const heldLaunch = (db: ControlPlaneSqlite, claimed: Claimed, needs: May): Effect.Effect<Held, ControlPlaneError> => inTransaction(db, (tx) => holding(tx, claimed, needs), "deferred");
+const heldLaunch = (db: ControlPlaneSqlite, claimed: Claimed, needs: May): Effect.Effect<Held, ControlPlaneError> => inTransaction(db, (tx) => holding(tx, claimed, needs), "deferred");
 
 /** What is new of the factory since the last look that came to its end. */
 export const newsFor = (deps: Pick<ControlPlaneDeps, "db" | "annotations">, claimed: Claimed) =>
@@ -160,9 +159,6 @@ export const recordChange = (deps: ActDeps, claimed: Claimed, { changeId, change
     return { left: done.left, elsewhere };
   });
 
-/** Whether the work of a run is there to be judged, so that sending it back disturbs nothing that is under way. */
-export const isMade = ({ status }: { readonly status: string }): boolean => isTerminalRunStatus(status) || status === "waiting-human-review";
-
 /** Why a run may not be sent back by a supervisor, or undefined when it may. */
 const whyNotAgain = (db: ControlPlaneSqlite, factoryId: string, runId: string): ControlPlaneError | undefined => {
   const run = findRunRow(db, runId);
@@ -193,13 +189,10 @@ export const makeAgain = (deps: ActDeps, claimed: Claimed, { run, fromStep, note
       if (refusal) return refusal;
       const planned = planRunReset(tx, { runId: run, toStage: fromStep, invalidateDownstream: true });
       if (!planned.ok) return refuse(planned.code, planned.message);
-      const { plan } = planned;
-      const at = new Date().toISOString();
-      const reset = applyRunReset(tx, plan, { mode: "make_again", actor: "supervisor", at, note, set: { priority: "high" } });
-      if (!reset.ok) return refuse(reset.code, reset.message);
-      takeBackArmTrial(tx, { ...plan, passed: plan.fromStatus === "passed", at });
+      const events = resetRun(tx, planned.plan, { mode: "make_again", actor: "supervisor", at: new Date().toISOString(), note, set: { priority: "high" } });
+      if ("code" in events) return events;
       tryAgainWith(tx, held.factoryId, run);
-      return { factoryId: held.factoryId, queueId: plan.queueId, events: [...reset.relatedEvents, reset.event] };
+      return { factoryId: held.factoryId, queueId: planned.plan.queueId, events };
     });
     for (const event of events) deps.instrumentation.announce(event);
     yield* deps.auditLog.record({ actor: "supervisor", action: "run.made_again", resourceType: "run", resourceId: run, detail: { fromStep, note, supervisorRunId: claimed.runId } });

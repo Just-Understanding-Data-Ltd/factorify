@@ -1,14 +1,8 @@
-import { RuleTester } from "oxlint/plugins-dev";
-import { describe, it } from "vitest";
 import { resolve } from "node:path";
 import rule from "./workspace-escape.mjs";
+import { root, tester } from "./testing";
 
-RuleTester.describe = describe;
-RuleTester.it = it;
-
-const root = process.cwd();
-
-new RuleTester({ cwd: root }).run("workspace-escape", rule, {
+tester.run("workspace-escape", rule, {
   valid: [
     { filename: resolve(root, "apps/cli/src/factorify-cli.ts"), code: "import { print } from './print';" },
     { filename: resolve(root, "apps/cli/src/factorify-cli.ts"), code: "import { makeControlPlaneClient } from '@factorify/application/control-plane/catalog';" },

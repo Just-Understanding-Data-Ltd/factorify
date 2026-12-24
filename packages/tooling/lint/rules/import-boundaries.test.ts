@@ -1,11 +1,7 @@
-import { RuleTester } from "oxlint/plugins-dev";
-import { describe, it } from "vitest";
 import { resolve } from "node:path";
 import rule from "./import-boundaries.mjs";
+import { root, tester } from "./testing";
 
-RuleTester.describe = describe;
-RuleTester.it = it;
-const root = process.cwd();
 const domain = resolve(root, "packages/domains/queues/src/service.ts");
 const domainTest = resolve(root, "packages/domains/queues/src/service.test.ts");
 const useCase = resolve(root, "packages/application/src/features/queues/use-cases.ts");
@@ -22,7 +18,7 @@ const vertical = resolve(root, "verticals/example/index.ts");
 const reported = (messageId: string, filename: string, imports: ReadonlyArray<string>) =>
   imports.map((code) => ({ filename, code, errors: [{ messageId }] }));
 
-new RuleTester({ cwd: root }).run("import-boundaries", rule, {
+tester.run("import-boundaries", rule, {
   valid: [
     { filename: domain, code: "import { makeAudit } from '@domains/audit'; import { queues } from './schema';" },
     { filename: domain, code: "import { workers } from '@domains/hosts/schema'; import { WebhookTrigger } from '@domains/factories/api';" },

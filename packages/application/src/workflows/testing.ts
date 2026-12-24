@@ -18,7 +18,7 @@ export const agents = [{ name: "writer", instructions: "Write in Markdown." }, {
 
 /** What the writer's step ends with, and who is noted as asked in it. */
 export const draftOf = (value: string) => ok({ value, thread: { instanceId: "claude", sessionId: "s", turn: 1 } });
-export const WRITTEN = { agents: [{ agent: "writer", instanceId: "claude" }] };
+const WRITTEN = { agents: [{ agent: "writer", instanceId: "claude" }] };
 
 interface Article {
   readonly text?: string;
