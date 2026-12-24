@@ -939,6 +939,23 @@ describe("a conversation that outlasts its run", { timeout: 30_000 }, () => {
     expect(text.length).toBeLessThan(140_000);
   });
 
+  // @spec INV-WF-130
+  it("is told of all of it that fits, and not only of what was said in the run before", async () => {
+    const folder = keeping();
+    const first = await claimed();
+    let goesOnFrom: string | undefined;
+    const look = async (of: Awaited<ReturnType<typeof claimed>>, prompt: string) => {
+      const { text } = await run((await of.step("look-1")).askAgent({ ...ask, prompt, standing: { folder, goesOnFrom } }));
+      goesOnFrom = of.runId;
+      return text;
+    };
+    await look(first, "One");
+    for (const prompt of ["Two", "Three"]) await look(await claimed({ on: first.plane }), prompt);
+    for (const kept of readdirSync(folder)) rmSync(join(folder, kept));
+    const text = await look(await claimed({ on: first.plane }), "Four");
+    expect(text.match(/(?<=<question>\n)\w+/g)).toEqual(["One", "Two", "Three"]);
+  });
+
   it("is left alone by an operator's messages to the step, which its next question does not answer", async () => {
     const folder = keeping();
     const { step, client, runId } = await claimed();

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, lutimesSync, mkdirSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempDir } from "@factorify/testing/testing";
 import { describe, expect, it } from "vitest";
@@ -42,5 +42,22 @@ describe("scratch sweep", () => {
 
     expect(sweepStaleScratch([root], 7 * 24 * 3600 * 1000, now)).toEqual([]);
     expect(existsSync(ws)).toBe(true);
+  });
+
+  // As a Python environment has after its Python was updated, and as an agent makes to a project it works in.
+  it.each(["nowhere", "in-use"])("goes by a link itself and not by what it leads to: %s", (target) => {
+    const elsewhere = tempDir();
+    writeFileSync(join(elsewhere, "in-use"), "just changed");
+    const root = tempDir();
+    const now = Date.now();
+    const old = join(root, "run_old");
+    mkdirSync(old);
+    symlinkSync(join(elsewhere, target), join(old, "link"));
+    const tenDaysAgo = (now - 10 * 24 * 3600 * 1000) / 1000;
+    lutimesSync(join(old, "link"), tenDaysAgo, tenDaysAgo);
+    utimesSync(old, tenDaysAgo, tenDaysAgo);
+
+    expect(sweepStaleScratch([root], 7 * 24 * 3600 * 1000, now)).toEqual([old]);
+    expect(existsSync(join(elsewhere, "in-use"))).toBe(true);
   });
 });

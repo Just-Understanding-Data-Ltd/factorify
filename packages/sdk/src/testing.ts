@@ -11,7 +11,7 @@
  * factory says and no run used, `neverUsed(editorial)` tells at the end.
  */
 import type { MediaKind, MediaRequest } from "@factorify/media-core";
-import { type Duration, Effect, Schema } from "effect";
+import { Duration, Effect, Schema } from "effect";
 import { choiceOf } from "./settings";
 import { runWorkflow } from "./engine";
 import { armNamed, type Factory } from "./factory";
@@ -143,6 +143,7 @@ export interface WorkflowTest<O> {
   /** End a child run with what it produced. */
   readonly finishChild: (name: string, value: Schema.Json) => Effect.Effect<TestState<O>>;
   readonly failChild: (name: string, error: EntryError) => Effect.Effect<TestState<O>>;
+  /** Let time pass. Every timer rings when it is due, also one that the run sets meanwhile. */
   readonly passTime: (duration: Duration.Input) => Effect.Effect<TestState<O>>;
   /** Run a failed run again from what finished. */
   readonly rerun: Effect.Effect<TestState<O>>;
@@ -213,7 +214,17 @@ export const testWorkflow = <I, O>(workflow: Workflow<I, O>, options: TestOption
         }),
       finishChild: (name, value) => answer(name, { ok: true, value }),
       failChild: (name, error) => answer(name, { ok: false, error }),
-      passTime: (duration) => after(() => memory.passTime(duration)),
+      passTime: (duration) =>
+        Effect.gen(function* () {
+          let left = Duration.toMillis(duration);
+          // From one timer to the next, since what the run does then may set another.
+          for (let next = memory.untilNextTimer(); next !== undefined && next <= left; next = memory.untilNextTimer()) {
+            const ms = next;
+            yield* after(() => memory.passTime(ms));
+            left -= ms;
+          }
+          return yield* after(() => memory.passTime(left));
+        }),
       rerun: after(memory.rerun),
     };
   });

@@ -14,7 +14,7 @@ import { buildSanitizedOAuthEnv, exitCodeOf, runProcess } from "@factorify/provi
 import { providerById, providerForProtocol } from "@factorify/provider-registry";
 import type { TurnTool, WantedSettings } from "@factorify/provider-core";
 import type { StandingConversation } from "@factorify/sdk";
-import { type AgentChoice, type AgentThread, type Artifact, MAX_ENTRY_VALUE_CHARS, mimeTypeOf, standingSessionId, type StepUsage } from "@factorify/sdk/protocol";
+import { type AgentChoice, type AgentThread, type Artifact, MAX_ENTRY_VALUE_CHARS, mimeTypeOf, runOfStanding, standingSessionId, type StepUsage } from "@factorify/sdk/protocol";
 import { choiceOf } from "@factorify/sdk/settings";
 import { Effect, Option, Schema } from "effect";
 import { runAgentTurn } from "./agent-bridge";
@@ -94,6 +94,19 @@ interface AgentAnswer {
   readonly choice: AgentChoice;
 }
 
+/** What was said in a standing conversation in the runs before this one, back to where no more of it fits. */
+const ofEarlierRuns = (client: ControlPlaneClient, goesOnFrom: string | undefined, room = MAX_STANDING_CHARS): Effect.Effect<Conversations, WorkerClientError> =>
+  Effect.gen(function* () {
+    const nothing: Conversations = { sessions: [], messages: [] };
+    if (goesOnFrom === undefined || room <= 0) return nothing;
+    // Old runs are removed.
+    const found = yield* Effect.catchIf(patiently(client.getConversations(goesOnFrom)), ({ status }) => status === 404, () => Effect.succeed(nothing));
+    const session = found.sessions.find(({ session_id }) => session_id === standingSessionId(goesOnFrom));
+    const before = session?.parent_session_id ? runOfStanding(session.parent_session_id) : undefined;
+    const left = found.messages.reduce((sum, { content_text }) => sum - content_text.length, room);
+    return joined(yield* ofEarlierRuns(client, before, left), found, MAX_STANDING_CHARS);
+  });
+
 /**
  * Ask an agent. The question joins the run's conversation, so an operator can read it and carry on
  * from it. An operator who wrote to this stage while the run waited is answered instead of the
@@ -119,16 +132,10 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
 
       const { standing } = question;
       const goesOnFrom = standing?.goesOnFrom;
-      const nothing: Conversations = { sessions: [], messages: [] };
-      const ofEarlierRun =
-        goesOnFrom === undefined
-          ? Effect.succeed(nothing)
-          : // Old runs are removed.
-            Effect.catchIf(patiently(client.getConversations(goesOnFrom)), ({ status }) => status === 404, () => Effect.succeed(nothing));
-      const before = yield* Effect.all([ofEarlierRun, patiently(client.getConversations(run.id))]).pipe(Effect.result);
+      const before = yield* Effect.all([ofEarlierRuns(client, goesOnFrom), patiently(client.getConversations(run.id))]).pipe(Effect.result);
       if (before._tag === "Failure") return unavailable("read the run's conversation")(before.failure);
-      const [earlierRun, ownBefore] = before.success;
-      const withEarlier = (own: Conversations): Conversations => (standing ? joined(earlierRun, own, MAX_STANDING_CHARS) : own);
+      const [earlierRuns, ownBefore] = before.success;
+      const withEarlier = (own: Conversations): Conversations => (standing ? joined(earlierRuns, own, MAX_STANDING_CHARS) : own);
       let everything = withEarlier(ownBefore);
       let conversations = withoutFailedTurns(everything);
       const keyOf = ({ session_id, turn_index }: AgentMessage) => `${session_id}#${turn_index}`;
@@ -151,7 +158,7 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
       const goesOn = atHand && provider.capabilities.resume && !provider.capabilities.fork && take(last);
       const isCopy = thread !== undefined && !goesOn;
       const sessionId = operators?.session_id ?? (goesOn ? last.session_id : question.sessionId);
-      const parentOfStanding = goesOnFrom === undefined ? undefined : earlierRun.sessions.find(({ session_id }) => session_id === standingSessionId(goesOnFrom))?.session_id;
+      const parentOfStanding = goesOnFrom === undefined ? undefined : earlierRuns.sessions.find(({ session_id }) => session_id === standingSessionId(goesOnFrom))?.session_id;
       const nativeId =
         goesOn || standing ? (nativeIdOf(conversations, sessionId, providerId) ?? (parentOfStanding && nativeIdOf(conversations, parentOfStanding, providerId))) : undefined;
       if (operators === undefined) {

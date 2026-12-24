@@ -93,6 +93,8 @@ export interface MemoryRun {
    */
   readonly signal: (name: string, value: Schema.Json) => string | undefined;
   readonly passTime: (duration: Duration.Input) => void;
+  /** How long it is until the next timer rings, in milliseconds. Undefined when none is set, or the run has ended. */
+  readonly untilNextTimer: () => number | undefined;
   /** Send the run back as a reviewer does. False when that is nothing that has finished and still stands. */
   readonly rewind: (to: string, note: string, more?: Omit<Remarks, "note">) => boolean;
   /** Queue a failed run again, without what failed. */
@@ -160,11 +162,11 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
     if (status === "waiting" && waitingFor.some((name) => entries.get(name)?.outcome)) status = "queued";
   };
   const hasEnded = () => status === "completed" || status === "failed" || status === "cancelled";
+  /** The timers that have not rung, the next one first. Those of an ended run went with it. */
+  const timers = () =>
+    [...entries.values()].flatMap((entry) => (hasEnded() || entry.outcome || entry.wakeAt === undefined ? [] : [{ entry, inMs: entry.wakeAt - now }])).sort((a, b) => a.inMs - b.inMs);
   const ringTimers = () => {
-    // The timers of an ended run went with it.
-    if (hasEnded()) return;
-    const due = [...entries.values()].filter((entry) => !entry.outcome && entry.wakeAt !== undefined && entry.wakeAt <= now);
-    for (const entry of due.sort((a, b) => (a.wakeAt ?? 0) - (b.wakeAt ?? 0))) finish(entry, { ok: true, value: null });
+    for (const { entry, inMs } of timers()) if (inMs <= 0) finish(entry, { ok: true, value: null });
     wake();
   };
   /** Queue the run again without these entries, nor what an ended run failed at or left unfinished. */
@@ -405,6 +407,7 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
       return why;
     },
     passTime: (duration) => passTime(Duration.toMillis(duration)),
+    untilNextTimer: () => timers()[0]?.inMs,
     rewind: (to, note, more) => {
       const finishedSeq = entries.get(to)?.finishedSeq;
       if (finishedSeq === undefined || isNote(to)) return false;

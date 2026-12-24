@@ -191,6 +191,30 @@ describe("an author's workflow", () => {
       }),
     ));
 
+  it("lets time pass as it does for a real run, so what a workflow does every hour happens each hour", () =>
+    run(
+      Effect.gen(function* () {
+        const reminds = (nameOf: (hour: number) => string) =>
+          workflow("reminds", { version: 1, input: Topic }, () =>
+            Effect.gen(function* () {
+              for (let hour = 1; ; hour += 1) {
+                yield* sleep(`wait-${hour}`, "1 hour");
+                yield* step(nameOf(hour), Effect.succeed("sent"));
+              }
+            }).pipe(Effect.raceFirst(Effect.as(sleep("enough", "210 minutes"), "nobody answered"))),
+          );
+        const test = yield* testWorkflow(reminds((hour) => `remind-${hour}`), { input });
+        const reminders = () => test.entries().flatMap(({ name }) => (name.startsWith("remind") ? [name] : []));
+        yield* test.passTime("150 minutes");
+        expect(reminders()).toEqual(["remind-1", "remind-2"]);
+        expect(yield* test.passTime("1 day")).toEqual({ status: "finished", value: "nobody answered" });
+        expect(reminders()).toEqual(["remind-1", "remind-2", "remind-3"]);
+        // A mistake that only the second hour brings to light.
+        const unnumbered = yield* testWorkflow(reminds(() => "remind"), { input });
+        expect(JSON.stringify(yield* unnumbered.passTime("1 day"))).toContain("Two things in this run are named");
+      }),
+    ));
+
   it("fails with a typed StepFailed when a child run fails or a signal does not fit", () =>
     run(
       Effect.gen(function* () {
