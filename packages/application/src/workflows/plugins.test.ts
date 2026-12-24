@@ -1,4 +1,4 @@
-import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
@@ -570,6 +570,17 @@ defineFactory({ workflow: workflow("note", { version: 1, input: TextOf("text/csv
     symlinkSync(join(root, "gone"), join(root, "old"));
     const loaded = await Effect.runPromise(loadVerticalPluginsFromDir(await Effect.runPromise(openTestDb()), root));
     expect(loaded.map(({ pluginId, hints }) => [pluginId, hints])).toEqual([["broken-vertical", []], [null, [expect.stringMatching(/^verticals\/notes has no index\.ts/)]]]);
+  });
+
+  // The control plane did not start for one, such as the "lost+found" of a disk that holds the verticals.
+  // @spec INV-WF-149
+  it("goes on beside a folder that it may not look into", async () => {
+    const root = tempDir();
+    writeVertical(root, "good", VERTICAL);
+    const closed = join(root, "lost+found");
+    mkdirSync(closed, { mode: 0 });
+    const loaded = await Effect.runPromise(loadVerticalPluginsFromDir(await Effect.runPromise(openTestDb()), root)).finally(() => chmodSync(closed, 0o700));
+    expect(loaded.map(({ pluginId, hints }) => [pluginId, hints])).toEqual([["broken-vertical", []]]);
   });
 });
 

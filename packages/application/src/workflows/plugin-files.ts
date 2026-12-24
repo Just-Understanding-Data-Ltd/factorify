@@ -56,8 +56,14 @@ export const importPluginFiles = (verticalsDir: string): Effect.Effect<ReadonlyA
   Effect.suspend(() => Effect.forEach(foldersIn(verticalsDir).flatMap(({ source, entryFile }) => (entryFile ? [{ source, entryFile }] : [])), (file) => importPluginFile(file)));
 
 const isOthers = (name: string): boolean => name.startsWith(".") || name === "node_modules";
-const holdsTypeScript = (folder: string): boolean =>
-  readdirSync(folder, { withFileTypes: true }).some((e) => !isOthers(e.name) && (e.isDirectory() ? holdsTypeScript(join(folder, e.name)) : e.isFile() && e.name.endsWith(".ts")));
+/** Not of a folder that this process may not look into. */
+const holdsTypeScript = (folder: string): boolean => {
+  try {
+    return readdirSync(folder, { withFileTypes: true }).some((e) => !isOthers(e.name) && (e.isDirectory() ? holdsTypeScript(join(folder, e.name)) : e.isFile() && e.name.endsWith(".ts")));
+  } catch {
+    return false;
+  }
+};
 
 /** The folders with TypeScript that are no plugin, and what to say of each: it may be code that others share, or a slip. */
 export const foldersWithoutPlugin = (verticalsDir: string): ReadonlyArray<Pick<PluginFile, "source"> & { readonly hint: string }> =>
