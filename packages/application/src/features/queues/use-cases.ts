@@ -4,6 +4,7 @@
  */
 import { Effect } from "effect";
 import { inputFromTexts } from "@domains/factory-runs";
+import { summarizeQueueSaturation } from "@domains/queues";
 import { proposeUniqueTopics } from "../../workflows/propose-topics";
 import { queueRules } from "../../workflows/queue-limit";
 import { parseCsvToItems } from "../../workflows/queues-andon";
@@ -16,6 +17,23 @@ export const listQueues = useCase({
   ...contract.listQueues,
   deps: ["dispatch", "configStore"],
   run: (deps) => deps.dispatch.listQueues(queueRules(deps.configStore.getConfig())).pipe(Effect.map((queues) => ({ queues }))),
+});
+
+export const queueSaturation = useCase({
+  ...contract.queueSaturation,
+  deps: ["dispatch", "workerRegistry", "configStore"],
+  run: (deps, { watermark }) =>
+    Effect.gen(function* () {
+      const config = deps.configStore.getConfig();
+      const queues = yield* deps.dispatch.listQueues(queueRules(config));
+      const workers = yield* deps.workerRegistry.list();
+      return summarizeQueueSaturation({
+        queues,
+        workers,
+        repeatedFailures: config.alerts.andonConsecutiveFailures,
+        watermark,
+      });
+    }),
 });
 
 export const createQueue = useCase({
@@ -150,6 +168,7 @@ export const drainQueue = useCase({
 
 export const queueUseCases = [
   listQueues,
+  queueSaturation,
   createQueue,
   pushToQueue,
   pushCsvToQueue,
