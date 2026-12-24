@@ -345,5 +345,6 @@ export const loadVerticalPluginsFromDir = (
       for (const warning of unfit) yield* Effect.logWarning(warning);
       loaded.push({ ...stored, warnings: [...warnings, ...unfit], hints });
     }
+    if (loaded.length === 0) yield* Effect.logWarning(`No factory was found in ${verticalsDir}. FACTORIFY_VERTICALS_DIR says where they are, each in <name>/index.ts`);
     return loaded;
   });

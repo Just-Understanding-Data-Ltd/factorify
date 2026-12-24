@@ -11,7 +11,7 @@ import { queueRules } from "../queue-limit";
 import type { Finding } from "../../platform/schemas-diagnosis";
 import type { ControlPlaneDeps } from "../../platform/use-case";
 import { counted, duration, errorText, listed, loweredBy, sentence, START_WORKER, whySlowed } from "../../platform/words";
-import { factoryStopped, isDraining, lastHeardFrom, nameOf, NAMED, reachedDailyCap, resumeQueue, spentQueue, WHY_THEY_FAIL, workflowsOf } from "./parts";
+import { BRING_WORKFLOW, factoryStopped, isDraining, lastHeardFrom, nameOf, NAMED, reachedDailyCap, resumeQueue, spentQueue, WHY_THEY_FAIL, workflowsOf } from "./parts";
 
 const retry = (deps: Pick<ControlPlaneDeps, "db">, run: FactoryRunRow, retryAt: string, config: FactorifyConfig, now: number) =>
   attempt("read the attempts of a run", (): Finding => {
@@ -79,11 +79,12 @@ const workers = (run: FactoryRunRow, why: ClaimExplanation, workflow: string, re
     if (lacking.length > 0) {
       const lacks = lacking.map(({ name, missing }) => `${name} lacks ${listed(missing)}`);
       const has = why.needs.length === 1 ? "it" : why.needs.length === 2 ? "both" : "all of them";
+      const agents = why.needs.some((need) => need.startsWith("agent:")) ? " It offers an agent whose program is on its PATH and whose provider is on." : "";
       return [
         {
           code: "lacks_capability",
           text: `Its next step, "${run.current_stage}", needs ${listed(why.needs)}. No online worker that has ${workflow} has ${has}: ${listed(lacks, NAMED)}.`,
-          todo: `Start a worker that has ${workflow} and offers ${listed(why.needs)}.`,
+          todo: `Start a worker that has ${workflow} and offers ${listed(why.needs)}.${agents}`,
         },
       ];
     }
@@ -95,7 +96,7 @@ const workers = (run: FactoryRunRow, why: ClaimExplanation, workflow: string, re
       {
         code: "no_workflow",
         text: `No online worker has ${workflow}. ${offers.slice(0, NAMED).join("; ")}.`,
-        todo: `Put the vertical that has ${workflow} on a worker's machine, and start that worker again.`,
+        todo: BRING_WORKFLOW,
       },
     ];
   }

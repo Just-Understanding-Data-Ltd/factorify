@@ -72,7 +72,7 @@ it("says what it would take, where it would go and what stays behind, and does i
       "  Its schedules and webhooks arrive paused. Turn on those that you want here.",
       "  Sign-ins, API keys and access tokens do not come along. Set them up here, and start the other's workers with the address of this control plane.",
       "",
-      `Nothing was changed. To do it: factorify import '${from}' --files '${files}' --yes`,
+      `Nothing was changed. To do it: pnpm factorify import '${from}' --files '${files}' --yes`,
       "",
     ],
   });

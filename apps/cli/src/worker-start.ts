@@ -113,8 +113,8 @@ const start = Effect.fnUntraced(function* (flags: ReadonlyMap<string, string>, {
     );
 
   const { found: agents, missing } = yield* findAgents(env);
-  if (agents.length === 0) print(`Warning: no agent program found on PATH (${missing.join(", ")}). Steps that ask an agent will fail here.`);
-  else if (missing.length > 0) print(`Not on PATH, so steps that ask for them will fail here: ${missing.join(", ")}`);
+  if (agents.length === 0) print(`Warning: no agent program found on PATH (${missing.join(", ")}). Runs that ask an agent wait for a worker that has one.`);
+  else if (missing.length > 0) print(`Not on PATH, so runs that ask for them wait for a worker that has them: ${missing.join(", ")}`);
 
   const typed = flags.get("token");
   const token = typed ? { value: typed, source: "--token" } : yield* findToken(env, print);

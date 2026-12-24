@@ -446,6 +446,20 @@ The workbench's Schedules page queues runs of a factory by a cron expression, in
 
 After the control plane was off, a schedule fires its latest slot, once, if that is no older than `catch_up_window_sec` (an hour by default). The slots it did not fire are counted as skipped.
 
+## Started by another system
+
+A webhook starts a run of a factory for each call that it gets. Make one on the workbench's Schedules page, or with `pnpm factorify cp webhooks.create --factoryId note --name cms`, which answers with its address (`ingestPath`) and, this once, its secret. The body is the run's input. Whoever calls it signs the body with HMAC-SHA256:
+
+```sh
+BODY='{"topic":"tides"}'
+ID=$(openssl rand -hex 8)
+SIGNATURE=$(printf '%s.%s' "$ID" "$BODY" | openssl dgst -sha256 -hmac "$SECRET" | sed 's/^.* //')
+curl http://127.0.0.1:4310/v1/webhooks/<id>/ingest -H 'content-type: application/json' \
+  -H "x-delivery-id: $ID" -H "x-factorify-signature: sha256=$SIGNATURE" --data-raw "$BODY"
+```
+
+A call that comes twice starts one run. A sender that signs the body alone, as GitHub does, may leave the id out, and then the same body counts once. The names of the two headers, a filter and which field becomes which are settings of the webhook.
+
 ## Child runs
 
 ```ts
@@ -548,12 +562,14 @@ The run gets from the factory what a real one would: the settings of the arm (th
 ```ts
 import { createWorker } from "@factorify/worker";
 
-const worker = Effect.runFork(createWorker({ url: "http://127.0.0.1:4310", workflows: [note], queues: { agent: 2 } }).run());
-// Finish or hand back what is under way.
-process.once("SIGINT", () => Effect.runFork(Fiber.interrupt(worker)));
+const stop = new AbortController();
+for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => stop.abort());
+// Until it is stopped, and has finished or handed back what is under way.
+await Effect.runPromiseExit(createWorker({ url: "http://127.0.0.1:4310", workflows: [note], queues: { agent: 2 } }).run(), { signal: stop.signal });
+process.exitCode = stop.signal.aborted ? 0 : 1;
 ```
 
-`run()` works until it is interrupted, or fails when the worker cannot start or is too old for its control plane. `factorify worker start` reads [the environment](SETTINGS.md#environment-variables), but a script does not: give it the `url` and the `token`, a `name` when another worker runs on the machine, `media: mediaFromEnv(process.env)` for sound, and as `supervised` the factories with a [supervisor](#a-supervisor), which `loadWorkflows` finds. [Settings](SETTINGS.md#worker-queues) explains `queues`.
+`run()` works until it is interrupted. It ends by itself, and logs why, when the worker cannot start or is too old for its control plane. `factorify worker start` reads [the environment](SETTINGS.md#environment-variables), but a script does not: give it the `url` and the `token`, a `name` when another worker runs on the machine, `media: mediaFromEnv(process.env)` for sound, and as `supervised` the factories with a [supervisor](#a-supervisor), which `loadWorkflows` finds. [Settings](SETTINGS.md#worker-queues) explains `queues`.
 
 ### On a laptop
 

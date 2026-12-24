@@ -65,7 +65,7 @@ export interface WorkerOptions {
   readonly r2?: R2S3Config | undefined;
   /** The providers of images, video and audio its steps can use, each with its key. `mediaFromEnv` finds them in an environment. */
   readonly media?: ReadonlyArray<MediaProvider> | undefined;
-  /** Told once the worker is registered and takes work; a line is logged when nobody asks. */
+  /** Told once the worker is registered and takes work. Without it that is logged, and so is why the worker ended by itself. */
   readonly onStarted?: ((worker: StartedWorker) => void) | undefined;
 }
 
@@ -211,20 +211,17 @@ const workOfSupervisors = (options: WorkerOptions, supervised: ReadonlyArray<Sup
   );
 
 /** A worker on another engine than the SDK's, for tests. */
-export const makeWorker = (options: WorkerOptions, engine: typeof runWorkflow): Worker => ({
-  run: () =>
-    Effect.gen(function* () {
-      const { supervised = [] } = options;
-      const registry = yield* registryOf([...options.workflows, ...BUILT_IN_WORKFLOWS]);
-      const main = work(options, registry, engine);
-      // Either one that cannot start ends both.
-      return yield* supervised.length === 0 ? main : Effect.raceFirst(main, workOfSupervisors(options, supervised, registry, engine));
-    }),
-});
+export const makeWorker = (options: WorkerOptions, engine: typeof runWorkflow): Worker => {
+  const running = Effect.gen(function* () {
+    const { supervised = [] } = options;
+    const registry = yield* registryOf([...options.workflows, ...BUILT_IN_WORKFLOWS]);
+    const main = work(options, registry, engine);
+    // Either one that cannot start ends both.
+    return yield* supervised.length === 0 ? main : Effect.raceFirst(main, workOfSupervisors(options, supervised, registry, engine));
+  });
+  // A script runs it in a fiber, which would end without a word.
+  return { run: () => (options.onStarted ? running : Effect.tapError(running, ({ message }) => Effect.logError(message))) };
+};
 
-/**
- * A worker for these workflows:
- *
- *     NodeRuntime.runMain(createWorker({ url, token, workflows: [article] }).run());
- */
+/** A worker for these workflows. docs/WORKFLOWS.md shows how a script starts and stops it. */
 export const createWorker = (options: WorkerOptions): Worker => makeWorker(options, runWorkflow);

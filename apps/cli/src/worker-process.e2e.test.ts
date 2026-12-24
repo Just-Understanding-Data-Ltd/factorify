@@ -45,7 +45,11 @@ const spawnWorker = (url: string, verticals: string, name: string) => {
     return ended;
   };
   killing.push(() => kill("SIGKILL"));
-  return { ready, ended, kill };
+  /** From now on nothing it prints can be written. */
+  const closeOutput = () => {
+    for (const from of [worker.stdout, worker.stderr]) from.destroy();
+  };
+  return { ready, ended, kill, closeOutput };
 };
 
 /** Start the command, and answer once it takes work. */
@@ -147,6 +151,21 @@ describe("factorify worker start, as a process", () => {
     expect(await lab.view("run_stopped")).toMatchObject({ status: "queued" });
     expect((await (await startWorker(lab.base, verticals, "second")).kill("SIGINT")).code).toBe(0);
   }, 90_000);
+
+  // @spec INV-DISPATCH-101
+  it("goes on with its work when its log cannot be written", async () => {
+    const dir = tempDir();
+    const go = join(dir, "go");
+    writeFileSync(go, "");
+    const verticals = fileURLToPath(new URL("./test-verticals", import.meta.url));
+    const lab = await openLab(verticals);
+    const worker = spawnWorker(lab.base, verticals, "unheard");
+    // Before it says that it takes work.
+    worker.closeOutput();
+    await lab.push("crashes", "run_unheard", { did: join(dir, "did"), go });
+    await lab.until("run_unheard", "passed");
+    expect((await worker.kill("SIGTERM")).code).toBe(0);
+  }, 60_000);
 
   it("started before its control plane, ends with 1 and says why, so that its service manager starts it again", async () => {
     const verticals = fileURLToPath(new URL("./test-verticals", import.meta.url));

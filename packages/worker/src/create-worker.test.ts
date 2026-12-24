@@ -6,7 +6,7 @@ import { fakeMedia, memoryNotes } from "@factorify/media-core/testing";
 import { step, StepContext, workflow } from "@factorify/sdk";
 import { runWorkflow } from "@factorify/sdk/engine";
 import { failureOf, tempDir } from "@factorify/testing/testing";
-import { Effect, Exit, Fiber, Schema } from "effect";
+import { Effect, Exit, Fiber, Logger, Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createWorker, makeWorker, type StartedWorker, type WorkerOptions } from "./create-worker";
 import { mediaFromEnv } from "./media";
@@ -220,6 +220,17 @@ describe("createWorker", () => {
     const { reason, message } = await failureOf(createWorker({ url: "http://cp.test", workflows: [tea] }).run());
     expect(reason).toBe("refused");
     expect(message).toBe("The control plane at http://cp.test did not register this worker: workers.register: the answer is not JSON");
+  });
+
+  // @spec INV-DISPATCH-105
+  it("says why it ended, unless whoever started it says so", async () => {
+    const said: Array<string> = [];
+    const loggers = new Set([Logger.make(({ message }) => void said.push(String(message)))]);
+    const options = { url: "http://cp.test", workflows: [tea], queues: { agent: 0 } };
+    const { message } = await failureOf(createWorker(options).run().pipe(Effect.provideService(Logger.CurrentLoggers, loggers)));
+    expect(said).toEqual([message]);
+    await failureOf(createWorker({ ...options, onStarted: () => undefined }).run().pipe(Effect.provideService(Logger.CurrentLoggers, loggers)));
+    expect(said).toHaveLength(1);
   });
 
   // @spec INV-DISPATCH-075

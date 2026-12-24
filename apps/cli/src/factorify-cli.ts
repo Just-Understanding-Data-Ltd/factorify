@@ -114,16 +114,17 @@ const CHANGES_THE_MACHINE: ReadonlySet<string> = new Set(["install", "uninstall"
 export const runAsProgram = (argv: ReadonlyArray<string>, opts: Pick<FactorifyCliOptions, "machine"> = {}): void => {
   const [group = ""] = argv;
   const stopping = new AbortController();
-  // These put things back, and a worker finishes or hands back its runs. Any other command ends at once.
-  if (group === "worker" || CHANGES_THE_MACHINE.has(group)) for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => stopping.abort());
-  if (CHANGES_THE_MACHINE.has(group)) {
-    // Its terminal was closed, or the connection that it was started over is gone. That is nobody who asks it to stop.
-    process.on("SIGHUP", () => undefined);
+  if (group === "worker" || CHANGES_THE_MACHINE.has(group)) {
+    // These put things back, and a worker finishes or hands back its runs. Any other command ends at once.
+    for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => stopping.abort());
+    // They go on too when what they print cannot be written: the disk is full, or their terminal is gone.
     for (const output of [process.stdout, process.stderr]) output.on("error", () => undefined);
-  } else if (group !== "worker") {
+  } else {
     // Whoever read the output, such as `head`, has had enough.
     process.stdout.on("error", () => process.exit(1));
   }
+  // The terminal was closed, or the connection that it was started over is gone. That is nobody who asks it to stop.
+  if (CHANGES_THE_MACHINE.has(group)) process.on("SIGHUP", () => undefined);
   runFactorifyCli(argv, { ...opts, stop: stopping.signal, print: (line) => process.stdout.write(`${line}\n`) }).then(
     (res) => {
       // Ending the process sooner drops what a pipe has not taken yet.

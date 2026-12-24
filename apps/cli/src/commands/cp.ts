@@ -8,19 +8,20 @@ import {
 } from "@factorify/application/control-plane/catalog";
 import { listed } from "@factorify/application/control-plane/schemas";
 import { Effect, Option, Result, Schema, SchemaAST, SchemaIssue } from "effect";
-import { type Command, type CommandResult, misuse, printed } from "./command";
+import type { ControlPlane } from "../control-plane";
+import { type Command, type CommandFailure, type CommandResult, misuse, printed } from "./command";
 import { decodeJson } from "./json-text";
 
 /** What the control plane answers, as it sent it. */
-export const relay = (call: Effect.Effect<ControlPlaneReply, ControlPlaneClientError>): Effect.Effect<CommandResult> =>
-  Effect.match(call, {
-    onSuccess: ({ text }) => printed(text),
+export const relay = (plane: ControlPlane, call: Effect.Effect<ControlPlaneReply, ControlPlaneClientError>): Effect.Effect<CommandResult, CommandFailure> =>
+  Effect.matchEffect(call, {
+    onSuccess: ({ text }) => Effect.succeed(printed(text)),
     onFailure: ({ reason, message, text }) => {
-      if (reason === "transport") return { exitCode: 1, stdout: "", stderr: `HTTP request failed: ${message}\n` };
+      if (reason === "transport") return Effect.fail(plane.silent(message));
       // Refused before sending: print what the control plane answers to the same input.
-      if (reason === "input") return printed(JSON.stringify({ error: message, code: "bad_request" }), 1);
+      if (reason === "input") return Effect.succeed(printed(JSON.stringify({ error: message, code: "bad_request" }), 1));
       // The control plane answers everything with JSON, so this came from a proxy or another server.
-      return { exitCode: 1, stdout: `${text}\n`, stderr: reason === "decode" ? "The answer is not JSON, so it is not the control plane's. Is the address right?\n" : "" };
+      return Effect.succeed({ exitCode: 1, stdout: `${text}\n`, stderr: reason === "decode" ? "The answer is not JSON, so it is not the control plane's. Is the address right?\n" : "" });
     },
   });
 
@@ -78,6 +79,6 @@ export const cpCall: Command = {
     const fields = fieldsOf(entry);
     const unknown = Object.keys(input).find((name) => fields?.includes(name) === false);
     if (unknown !== undefined) return yield* misuse(`${id} has no field "${unknown}". ${fields?.length ? `It takes: ${listed(fields)}` : "It takes none."}`);
-    return yield* relay(plane.call(entry, { ...input, ...notText(entry, input, flags) }));
+    return yield* relay(plane, plane.call(entry, { ...input, ...notText(entry, input, flags) }));
   }),
 };

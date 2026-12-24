@@ -247,7 +247,7 @@ describe("a queued run", () => {
       {
         code: "no_workflow",
         text: "No online worker has article@1. w1 (host) has article@2 and news@1; w2 (host) has none.",
-        todo: "Put the vertical that has article@1 on a worker's machine, and start that worker again.",
+        todo: "Start a worker that has it. If a new version took its place, name the old one in previousWorkflows of its factory until those runs are over, and start the workers again.",
       },
     ]);
   }));
@@ -264,6 +264,15 @@ describe("a queued run", () => {
         todo: "Start a worker that has article@1 and offers render and gpu.",
       },
     ]);
+  }));
+
+  test("says how a worker comes to offer an agent", () => Effect.gen(function* () {
+    yield* t.register("w1", { capabilities: [] });
+    const attempt = yield* t.begin("r1");
+    yield* attempt.elsewhere("draft", ["agent:claude"]);
+    expect((yield* said("r1"))[0]?.todo).toBe(
+      "Start a worker that has article@1 and offers agent:claude. It offers an agent whose program is on its PATH and whose provider is on.",
+    );
   }));
 
   test("says when the workers that could take it are full, draining or have no room for what it needs", () => Effect.gen(function* () {

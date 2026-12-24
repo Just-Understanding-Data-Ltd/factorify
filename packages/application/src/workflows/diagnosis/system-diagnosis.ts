@@ -13,7 +13,7 @@ import { queueRules } from "../queue-limit";
 import type { Finding, SystemDiagnosis } from "../../platform/schemas-diagnosis";
 import type { ControlPlaneDeps } from "../../platform/use-case";
 import { ago, BUILD_PAGE, counted, listed, loweredBy, oneLine, sentence, START_WORKER, whySlowed } from "../../platform/words";
-import { factoryStopped, isDraining, lastHeardFrom, nameOf, NAMED, reachedDailyCap, resumeQueue, spentQueue, WHY_THEY_FAIL, workflowsOf } from "./parts";
+import { BRING_WORKFLOW, factoryStopped, isDraining, lastHeardFrom, nameOf, NAMED, reachedDailyCap, resumeQueue, spentQueue, WHY_THEY_FAIL, workflowsOf } from "./parts";
 
 type Deps = Pick<
   ControlPlaneDeps,
@@ -117,7 +117,7 @@ const withoutWorkflow = (missing: ReadonlyArray<readonly [string, ReadonlyArray<
       code: "workflow_missing",
       text: `${counted(count, "run that waits needs", "runs that wait need")} a workflow that no online worker has.`,
       details: lines(waiting.map(({ workflow, ids }) => `${workflow}: ${listed(ids, 3)}`)),
-      todo: "Start a worker that has it. If a new version took its place, name the old one in previousWorkflows of its factory until those runs are over, and start the workers again.",
+      todo: BRING_WORKFLOW,
     },
   ];
 };

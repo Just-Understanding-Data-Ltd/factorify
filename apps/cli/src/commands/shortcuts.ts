@@ -27,7 +27,7 @@ const shortcut = (name: string, entry: UseCaseContract, { usage = "", words = []
     run: ({ words: typed, values }, { plane }) => {
       const pairs = [...words.map((field, i) => [field, typed[i]] as const), ...Object.entries(options).map(([option, field]) => [field, values.get(option)] as const)];
       const input = Object.fromEntries(pairs.flatMap(([field, value]) => (value === undefined ? [] : [[field, value] as const])));
-      return needs.some((field) => input[field] === undefined) ? Effect.fail(misuse(MISSING)) : relay(plane.call(entry, { ...input, ...fixed }));
+      return needs.some((field) => input[field] === undefined) ? Effect.fail(misuse(MISSING)) : relay(plane, plane.call(entry, { ...input, ...fixed }));
     },
   },
 ];
@@ -52,7 +52,7 @@ const push = (name: string, usage: string, isCsv: boolean): [string, Command] =>
       const fs = yield* FileSystem.FileSystem;
       const text = yield* fs.readFileString(path).pipe(Effect.mapError(({ message }) => misuse(`Failed to read ${path}: ${message}`)));
       if (isCsv || path.toLowerCase().endsWith(".csv")) {
-        return yield* relay(plane.call(cp.queues.pushCsvToQueue, { queueId, csv: text, factoryId }, { "Content-Type": "text/csv" }));
+        return yield* relay(plane, plane.call(cp.queues.pushCsvToQueue, { queueId, csv: text, factoryId }, { "Content-Type": "text/csv" }));
       }
       const held = Option.getOrUndefined(decodeJson(text));
       if (held === undefined) return yield* misuse(`Invalid JSON in ${path}`);
@@ -60,7 +60,7 @@ const push = (name: string, usage: string, isCsv: boolean): [string, Command] =>
       // The option wins over a factoryId in the file. The client checks what the file holds against the
       // use case's input, so it goes through the untyped contract.
       const entry: UseCaseContract = cp.queues.pushToQueue;
-      return yield* relay(plane.call(entry, { ...(Array.isArray(held) ? { items: held } : held), factoryId, queueId }));
+      return yield* relay(plane, plane.call(entry, { ...(Array.isArray(held) ? { items: held } : held), factoryId, queueId }));
     }),
   },
 ];
@@ -73,7 +73,7 @@ const decay: Command = {
     const decayFactor = factor === undefined ? undefined : /^\d*\.?\d+$/.test(factor) ? Number(factor) : 0;
     // The control plane would make the nearest of these of any other number.
     if (decayFactor !== undefined && (decayFactor < 0.5 || decayFactor > 1)) return Effect.fail(misuse(`--factor must be a number from 0.5 to 1, got '${factor}'`));
-    return relay(plane.call(cp.bandits.decayBandits, { ...(factoryId === undefined ? {} : { factoryId }), ...(decayFactor === undefined ? {} : { decayFactor }) }));
+    return relay(plane, plane.call(cp.bandits.decayBandits, { ...(factoryId === undefined ? {} : { factoryId }), ...(decayFactor === undefined ? {} : { decayFactor }) }));
   },
 };
 

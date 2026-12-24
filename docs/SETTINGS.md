@@ -2,7 +2,7 @@
 
 The control plane writes its settings to `~/.config/factorify/config.toml` the first time it starts, and keeps its data in `~/.local/state/factorify`. `pnpm factorify:local` and `pnpm dev` read the same settings, but keep their data in the checkout, in `.factorify/`. A [worktree](../AGENTS.md#working-in-parallel) has settings of its own there too. [`config.toml.example`](../config.toml.example) lists every setting.
 
-The file is read when the control plane starts, so a change counts after a restart. A setting that nothing reads, or a value that cannot be used, never stops it: it says which line is wrong, and what counts instead, in its log, on the dashboard and in `GET /v1/config`.
+The file is read when the control plane starts, so a change counts after a restart. A setting that nothing reads, or a value that cannot be used, never stops it: it says which line is wrong, and what counts instead, in its log, on the dashboard and in `GET /v1/config`. Only the name of a table that cannot be read, such as `[spend` without its bracket, keeps it from starting.
 
 A queue under `[[queues]]` that does not exist yet is made at the start. One that exists keeps the limits it has, so change those with `pnpm factorify cp queues.create`, which writes the file too.
 

@@ -109,6 +109,7 @@ const hostHeaderAllowed = (
 
 export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
   Effect.gen(function* () {
+    if (!Number.isInteger(opts.port) || opts.port < 0 || opts.port > 65_535) return yield* refuse("bad_request", "FACTORIFY_PORT must be a whole number from 0 to 65535");
     // Every worker route skips its bearer check when no token is set, so a control plane
     // reachable from another machine must have one.
     if (!opts.workerBearerToken && !isLoopbackHost(opts.host)) {
@@ -328,6 +329,8 @@ const isMain = Boolean(
       resolve(process.argv[1]).endsWith("/control-plane.mjs")),
 );
 if (isMain) {
+  // Its log is on a full disk, or whoever read it is gone. It goes on without.
+  for (const output of [process.stdout, process.stderr]) output.on("error", () => undefined);
   // One that is left blank is not set, as everywhere: SQLite would keep a database without a name nowhere.
   const host = process.env.FACTORIFY_BIND_HOST || CONTROL_PLANE_DEFAULTS.host;
   const port = Number(process.env.FACTORIFY_PORT || CONTROL_PLANE_DEFAULTS.port);
@@ -368,6 +371,12 @@ if (isMain) {
       ),
       Effect.tap((srv) =>
         Effect.log(`Factorify Control Plane listening on http://${host}:${srv.port} (sqlite=${dbPath})`),
+      ),
+      Effect.catch(({ message }) =>
+        Effect.sync(() => {
+          process.stderr.write(`The control plane does not start: ${message}\n`);
+          process.exit(1);
+        }),
       ),
     ),
   );

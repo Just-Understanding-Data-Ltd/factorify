@@ -98,6 +98,14 @@ describe("pnpm factorify", () => {
     expect((await runFactorifyCli(["runs", "resum", "run_1"], r)).exitCode).toBe(2);
   });
 
+  it("says where no control plane answers and what to do, whichever command is typed", async () => {
+    const nothing = { baseUrl: "http://cp.local", fetchImpl: () => Promise.reject(new Error("fetch failed")) };
+    const stderr = "No control plane answers at http://cp.local (fetch failed). Start it, or say where it is with FACTORIFY_URL.\n";
+    for (const command of ["status", "runs list", "health", "cp queues.list"]) {
+      expect(await runFactorifyCli(command.split(" "), nothing), command).toEqual({ exitCode: 1, stdout: "", stderr });
+    }
+  });
+
   it("reads FACTORIFY_CONTROL_PLANE_URL, as the older CLI and the worker do", async () => {
     vi.stubEnv("FACTORIFY_URL", "");
     vi.stubEnv("FACTORIFY_CONTROL_PLANE_URL", "http://hosting.example:4310/");
