@@ -2,7 +2,7 @@
  * Finding and importing plugin files. The control plane registers what they hold in its database and
  * a worker takes their workflows, so nothing here may pull in the SQLite store.
  */
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { Effect, Schema } from "effect";
@@ -39,20 +39,31 @@ export const importPluginFile = ({ source, entryFile }: Pick<PluginFile, "source
     }),
   );
 
+/** The folders in a folder, each with the plugin file in it, when it has one. */
+const foldersIn = (verticalsDir: string): ReadonlyArray<Pick<PluginFile, "source"> & { readonly folder: string; readonly entryFile: string | undefined }> => {
+  const absDir = resolve(verticalsDir);
+  if (!existsSync(absDir)) return [];
+  // A linked worktree links to the main checkout's private verticals instead of copying them.
+  const entries = readdirSync(absDir, { withFileTypes: true }).filter((e) => e.isDirectory() || e.isSymbolicLink());
+  return entries.map(({ name }) => {
+    const folder = join(absDir, name);
+    return { source: `verticals/${name}`, folder, entryFile: [join(folder, "index.ts"), join(folder, "index.mjs")].find((p) => existsSync(p)) };
+  });
+};
+
 /** Import every plugin in a folder: `<name>/index.ts` or `<name>/index.mjs`. */
 export const importPluginFiles = (verticalsDir: string): Effect.Effect<ReadonlyArray<PluginFile>> =>
-  Effect.gen(function* () {
-    const absDir = resolve(verticalsDir);
-    if (!existsSync(absDir)) return [];
-    // A linked worktree links to the main checkout's private verticals instead of copying them.
-    const entries = readdirSync(absDir, { withFileTypes: true }).filter((e) => e.isDirectory() || e.isSymbolicLink());
-    const files: Array<PluginFile> = [];
-    for (const { name } of entries) {
-      const entryFile = [join(absDir, name, "index.ts"), join(absDir, name, "index.mjs")].find((p) => existsSync(p));
-      if (entryFile) files.push(yield* importPluginFile({ source: `verticals/${name}`, entryFile }));
-    }
-    return files;
-  });
+  Effect.suspend(() => Effect.forEach(foldersIn(verticalsDir).flatMap(({ source, entryFile }) => (entryFile ? [{ source, entryFile }] : [])), (file) => importPluginFile(file)));
+
+const isOthers = (name: string): boolean => name.startsWith(".") || name === "node_modules";
+const holdsTypeScript = (folder: string): boolean =>
+  readdirSync(folder, { withFileTypes: true }).some((e) => !isOthers(e.name) && (e.isDirectory() ? holdsTypeScript(join(folder, e.name)) : e.isFile() && e.name.endsWith(".ts")));
+
+/** The folders with TypeScript that are no plugin, and what to say of each: it may be code that others share, or a slip. */
+export const foldersWithoutPlugin = (verticalsDir: string): ReadonlyArray<Pick<PluginFile, "source"> & { readonly hint: string }> =>
+  foldersIn(verticalsDir)
+    .filter(({ folder, entryFile }) => entryFile === undefined && !isOthers(basename(folder)) && statSync(folder, { throwIfNoEntry: false })?.isDirectory() && holdsTypeScript(folder))
+    .map(({ source }) => ({ source, hint: `${source} has no index.ts, so nothing in it is loaded. A vertical exports its factories there: export default definePlugin({ id, factories })` }));
 
 /**
  * A workflow is code; only its name and version are data. Earlier versions are for workers, as are the tools of a

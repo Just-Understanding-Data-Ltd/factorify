@@ -56,4 +56,4 @@ export {
   runFolderPath,
   runFoldersOf,
 } from "./workflows/worker-runtime";
-export { definitionOf, importPluginFile, importPluginFiles, type PluginFile } from "./workflows/plugin-files";
+export { definitionOf, foldersWithoutPlugin, importPluginFile, importPluginFiles, type PluginFile } from "./workflows/plugin-files";

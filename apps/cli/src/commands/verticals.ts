@@ -44,18 +44,22 @@ export const askVerticals = ({ checkout, run }: Machine) =>
 
 const checkVerticals = Effect.fnUntraced(function* (folder: string) {
   // Loaded here alone: it takes seconds, and every other command can do without.
-  const { checkVerticalPlugin, importPluginFiles } = yield* Effect.promise(async () => ({
+  const { checkVerticalPlugin, foldersWithoutPlugin, importPluginFiles } = yield* Effect.promise(async () => ({
     ...(await import("@factorify/application/control-plane")),
     ...(await import("@factorify/application/control-plane/worker")),
   }));
   const taken = new Map<string, string>();
-  return (yield* importPluginFiles(folder)).map(({ source, exported, problem }): Vertical => {
-    const name = source.replace(/^verticals\//, "");
+  const nameOf = (source: string) => source.replace(/^verticals\//, "");
+  const found = (yield* importPluginFiles(folder)).map(({ source, exported, problem }): Vertical => {
+    const name = nameOf(source);
     if (problem !== undefined) return { name, holds: [], problems: [problem] };
     const { plugin, warnings, hints } = checkVerticalPlugin(source, exported, taken);
     const kinds = [["factory", plugin?.factories], ["rubric", plugin?.rubrics], ["arm", plugin?.arms]] as const;
     return { name, holds: kinds.flatMap(([kind, all = []]) => all.map(({ id }) => `${kind} ${id}`)), problems: warnings, hints };
   });
+  /** Folders that are no vertical, though they may have been meant as one. */
+  const others = foldersWithoutPlugin(folder).map(({ source, hint }): Vertical => ({ name: nameOf(source), holds: [], problems: [], hints: [hint] }));
+  return { found, others };
 });
 
 const describe = ({ name, holds, problems, hints = [] }: Vertical): ReadonlyArray<string> => [
@@ -79,13 +83,15 @@ export const verticals: Command = {
   run: Effect.fnUntraced(function* ({ values, switches }, { env }) {
     const folder = resolve(values.get("folder") ?? (env["FACTORIFY_VERTICALS_DIR"] || "verticals"));
     if (!(yield* isThere(folder))) return yield* refuse(`There is no folder ${folder}.`);
-    const found = yield* checkVerticals(folder);
+    const { found, others } = yield* checkVerticals(folder);
     const { BUILT_IN_WORKFLOWS, loadWorkflows } = yield* Effect.promise(() => import("@factorify/worker"));
-    const workflows = [...(yield* loadWorkflows(folder)).workflows, ...BUILT_IN_WORKFLOWS].map(workflowKey);
+    const workflows = [...(yield* loadWorkflows(folder, { onlyLooks: true })).workflows, ...BUILT_IN_WORKFLOWS].map(workflowKey);
     const clash = clashOf(workflows);
     const exitCode = clash !== undefined || found.some(({ problems }) => problems.length > 0) ? 1 : 0;
+    // Without the others: an update refuses when a vertical that is new to it holds nothing.
     if (switches.has("json")) return printed(encodeAnswer({ verticals: found, workflows }), exitCode);
-    if (found.length === 0) return printed(`There is no vertical in ${folder}.`);
-    return printed([...found.flatMap(describe), ...(clash === undefined ? [] : [`!! ${clash}`])].join("\n"), exitCode);
+    const all = [...found, ...others];
+    if (all.length === 0) return printed(`There is no vertical in ${folder}.`);
+    return printed([...all.flatMap(describe), ...(clash === undefined ? [] : [`!! ${clash}`])].join("\n"), exitCode);
   }),
 };

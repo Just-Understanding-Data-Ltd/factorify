@@ -221,6 +221,10 @@ const criteriaOf = (criteria: Criteria | ListOf<RubricCriterion>): ReadonlyArray
     : Object.entries(criteria).map(([id, { label, weight = 1, blocker = false }]) => ({ id, label, weight, hardBlocker: blocker }));
 
 const approvalOf = ({ approval = "person", approvalMode, autoApproveMinScore }: Given) => {
+  // The types say it too, but nothing checks those before a vertical is loaded.
+  if (typeof approval === "string" ? !Object.hasOwn(APPROVAL, approval) : !Number.isFinite(approval.from)) {
+    throw new TypeError(`A factory has the approval ${JSON.stringify(approval)}. It must be "person", "auto", "afterwards", or a score from which work passes by itself, such as { from: 90 }`);
+  }
   const [mode, minScore] = typeof approval === "string" ? [APPROVAL[approval]] : [APPROVAL.auto, approval.from];
   const from = autoApproveMinScore ?? minScore;
   return { approvalMode: approvalMode ?? mode, ...(from === undefined ? {} : { autoApproveMinScore: from }) };

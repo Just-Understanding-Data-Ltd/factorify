@@ -4,6 +4,7 @@ import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import type { PublicProviderView } from "@domains/agents";
 import { makeReviewSettings } from "@domains/annotations";
+import { makeArms } from "@domains/bandit-arms";
 import { type AnyFactory, defineFactory, definePlugin, workflow } from "@factorify/sdk";
 import { acceptedBy } from "@factorify/sdk/protocol";
 import { DEFAULT_REVIEW_SETTINGS } from "@factorify/sdk/protocol";
@@ -306,6 +307,28 @@ describe("vertical plugin loading", () => {
     ]);
   });
 
+  // An arm that was renamed to change its settings, or taken out of the code, went on getting runs, and nothing said so.
+  it("says which arms still get runs although the code names them no more", async () => {
+    const db = await Effect.runPromise(openTestDb());
+    const load = async (arms: ReadonlyArray<ReturnType<typeof armOf>>) => {
+      const root = tempDir();
+      writeVertical(root, "news", `export default ${JSON.stringify({ id: "v", name: "V", version: "1", rubrics: [], arms, factories: [{ ...factory("f"), schemas: { settings } }] })}`);
+      const [loaded] = await Effect.runPromise(loadVerticalPluginsFromDir(db, root));
+      return loaded?.hints;
+    };
+    const [direct, dry] = [armOf("direct", { tone: "direct" }), armOf("dry", { tone: "dry" })];
+    expect(await load([direct, dry])).toEqual([]);
+    // Made on the Bandits page, so the code never named it.
+    await Effect.runPromise(makeArms(db.orm).create({ factoryId: "f", slug: "mine", status: "active", configJson: '{"tone":"dry"}' }));
+    expect(await load([direct])).toEqual([
+      "verticals/news: the arm f-dry of factory f is no longer in the code, but it is stored and active, so it still gets runs. To stop that: pnpm factorify cp bandits.setArmStatus --armId f-dry --status retired",
+    ]);
+    // Its new settings are wrong, which a warning says. The code does name it.
+    expect(await load([direct, armOf("dry", { tone: "bold" })])).toEqual([]);
+    db.raw.exec(`UPDATE bandit_arms SET status = 'retired' WHERE slug = 'dry'`);
+    expect(await load([direct])).toEqual([]);
+  });
+
   // Nothing said why a factory that got another id, or was copied with its arms, had none: its runs were made without the settings of any.
   it("says which arms are not stored, because an arm of another factory has their id", async () => {
     const db = await Effect.runPromise(openTestDb());
@@ -349,6 +372,57 @@ describe("vertical plugin loading", () => {
     expect(warnings).toEqual([]);
   });
 
+  // A pass mark of 850 failed every run, and nobody was told why.
+  it("skips a factory or a rubric that asks for a score that there is not, and says which there are", () => {
+    const factoryOf = (id: string, more: object) => ({ id, name: id, version: "1", outputType: "text/markdown", workflow: { name: "w", version: 1 }, defaultRubricId: "rb", approvalMode: "auto_approve", ...more });
+    const rubric = (id: string, passThreshold: number | null, weight: number | null = 1) => ({ id, name: id, version: "1", passThreshold, criteriaJson: JSON.stringify([{ id: "clear", label: "Clear", weight, hardBlocker: false }]) });
+    const { plugin, warnings } = checkVerticalPlugin("news", {
+      id: "p", name: "P", version: "1", arms: [],
+      factories: [factoryOf("none", { autoApproveMinScore: 0 }), factoryOf("all", { autoApproveMinScore: 100 }), factoryOf("over", { autoApproveMinScore: 101 }), factoryOf("under", { autoApproveMinScore: -1 })],
+      rubrics: [rubric("any", 0), rubric("best", 100, 0), rubric("over", 850), rubric("under", -1), rubric("none", null), rubric("light", 85, -3), rubric("empty", 85, null)],
+    });
+    expect(plugin?.factories.map(({ id }) => id)).toEqual(["none", "all"]);
+    expect(plugin?.rubrics.map(({ id }) => id)).toEqual(["any", "best"]);
+    expect(warnings).toEqual([
+      'news: factory over is not a valid factory and was skipped: Expected a score from 0 to 100 at ["autoApproveMinScore"]',
+      'news: factory under is not a valid factory and was skipped: Expected a score from 0 to 100 at ["autoApproveMinScore"]',
+      'news: rubric over is not a valid rubric and was skipped: Expected a score from 0 to 100 at ["passThreshold"]',
+      'news: rubric under is not a valid rubric and was skipped: Expected a score from 0 to 100 at ["passThreshold"]',
+      'news: rubric none is not a valid rubric and was skipped: Expected number at ["passThreshold"]',
+      'news: rubric light is not a valid rubric and was skipped: Expected a weight of 0 or more at [0]["weight"] at ["criteriaJson"]',
+      'news: rubric empty is not a valid rubric and was skipped: Expected number at [0]["weight"] at ["criteriaJson"]',
+    ]);
+  });
+
+  // Its work would pass by a mark that nobody chose.
+  it("skips a factory whose rubric it skips", () => {
+    const factoryOf = (id: string, defaultRubricId: string) => ({ id, name: id, version: "1", outputType: "text/markdown", workflow: { name: "w", version: 1 }, defaultRubricId, approvalMode: "auto_approve" });
+    const { plugin, warnings } = checkVerticalPlugin("news", {
+      id: "p", name: "P", version: "1", arms: [],
+      factories: [factoryOf("strict", "typo"), factoryOf("shared", "of-another-vertical")],
+      rubrics: [{ id: "typo", name: "Typo", version: "1", passThreshold: 950, criteriaJson: "[]" }],
+    });
+    expect(plugin?.factories.map(({ id }) => id)).toEqual(["shared"]);
+    expect(warnings).toEqual([expect.stringContaining("rubric typo is not a valid rubric"), "news: factory strict was skipped as well, because it is judged by the rubric typo"]);
+  });
+
+  // It was held to be "person", which nobody was told.
+  it("says who can approve when a factory names somebody else", async () => {
+    const root = tempDir();
+    const approvals = ['"never"', "{ form: 90 }", '"auto"'];
+    for (const [place, approval] of approvals.entries()) {
+      writeVertical(root, `v${place}`, `import { defineFactory, TextOf, workflow } from ${JSON.stringify(import.meta.resolve("@factorify/sdk"))};
+defineFactory({ workflow: workflow("note", { version: 1, input: TextOf("text/csv") }, () => {}), approval: ${approval} });`);
+    }
+    const problems = (await Effect.runPromise(importPluginFiles(root))).map(({ problem }) => problem);
+    const instead = 'It must be "person", "auto", "afterwards", or a score from which work passes by itself, such as { from: 90 }';
+    expect(problems).toEqual([
+      `Failed to load vertical plugin v0: A factory has the approval "never". ${instead}`,
+      `Failed to load vertical plugin v1: A factory has the approval {"form":90}. ${instead}`,
+      undefined,
+    ]);
+  });
+
   // The control plane could not list it: JSON has no such number.
   it("skips a factory whose score is no number that can be sent", () => {
     const factory = { id: "news", name: "News", version: "1", outputType: "text/markdown", workflow: { name: "article", version: 1 }, defaultRubricId: "rb", approvalMode: "auto_approve", autoApproveMinScore: Infinity };
@@ -382,6 +456,7 @@ describe("vertical plugin loading", () => {
       [{ scoreWeight: 1, metrics: [{ ...term, hitAt: Infinity }] }, "hitAt"],
       [{ scoreWeight: 1, metrics: [{ ...term, hitAt: 5, fullMarkAt: 5 }] }, "both hitAt and fullMarkAt"],
       [{ scoreWeight: 1, metrics: [{ ...term, afterHours: { from: 48, to: 24 } }] }, "from 48 to 24"],
+      [{ scoreWeight: 1, metrics: [{ ...term, afterHours: { from: -24, to: -1 } }] }, "from -24 to -1, which is never"],
       [{ scoreWeight: 1, metrics: [{ ...term, metric: "score" }] }, "scoreWeight, not as a metric"],
     ] as const) {
       const { plugin, warnings } = checked(reward);
@@ -454,6 +529,25 @@ describe("vertical plugin loading", () => {
     ]);
   });
 
+  // Nothing checks the types of a vertical before it is loaded.
+  it("says what to write when a workflow leaves out what a run is given, or gives something that is no schema", async () => {
+    const root = tempDir();
+    const wrong = [
+      ["input", "{ version: 1 }"],
+      ["input", "{ version: 1, input: { topic: String } }"],
+      ["output", '{ version: 1, input: TextOf("text/csv"), output: { text: String } }'],
+      ["tone", '{ version: 1, input: TextOf("text/csv"), settings: { tone: ["direct", "dry"] } }'],
+    ] as const;
+    for (const [place, [, options]] of wrong.entries()) {
+      writeVertical(root, `v${place}`, `import { TextOf, workflow } from ${JSON.stringify(import.meta.resolve("@factorify/sdk"))};\nworkflow("note", ${options}, () => {});\n`);
+    }
+    const problems = (await Effect.runPromise(importPluginFiles(root))).map(({ problem }) => problem);
+    expect(problems).toEqual(wrong.map(([field], place) => {
+      const says = `Failed to load vertical plugin v${place}: The workflow "note" needs a schema for its ${field}, such as Schema.Struct({ topic: Schema.String })`;
+      return field === "input" ? `${says}, or Schema.Struct({}) when the title of a run is enough` : says;
+    }));
+  });
+
   // Otherwise a syntax error in one vertical would keep the whole control plane from starting.
   it("a vertical that fails to import is skipped, and the others still load", async () => {
     const root = tempDir();
@@ -465,6 +559,17 @@ describe("vertical plugin loading", () => {
 
     expect(loaded.map((l) => l.pluginId)).toEqual([null, "broken-vertical"]);
     expect(loaded[0]?.warnings).toEqual([expect.stringContaining("Failed to load vertical plugin a-typo: ")]);
+  });
+
+  it("says of a folder with code that it has no index file, and goes on with the others", async () => {
+    const root = tempDir();
+    writeVertical(root, "good", VERTICAL);
+    mkdirSync(join(root, "notes"));
+    writeFileSync(join(root, "notes", "notes.ts"), "");
+    // To a private vertical that is no longer there.
+    symlinkSync(join(root, "gone"), join(root, "old"));
+    const loaded = await Effect.runPromise(loadVerticalPluginsFromDir(await Effect.runPromise(openTestDb()), root));
+    expect(loaded.map(({ pluginId, hints }) => [pluginId, hints])).toEqual([["broken-vertical", []], [null, [expect.stringMatching(/^verticals\/notes has no index\.ts/)]]]);
   });
 });
 

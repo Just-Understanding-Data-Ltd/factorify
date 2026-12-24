@@ -1,5 +1,5 @@
 /** Judging by criterion: what a rubric's criteria are, and the verdict that a result for each comes to. */
-import { Effect, Schema } from "effect";
+import { Effect, Result, Schema } from "effect";
 import { StepError } from "./journal";
 import { type CriterionResult, passes } from "./protocol";
 
@@ -28,7 +28,7 @@ const RubricCriterionSchema = Schema.Struct({
   id: Schema.NonEmptyString,
   label: Schema.String,
   /** How much its score counts beside the others. */
-  weight: Schema.Finite.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(0))),
+  weight: Schema.Finite.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(0, { expected: "a weight of 0 or more" }))),
   /** Failing it fails the work, whatever the score. */
   hardBlocker: Schema.Boolean,
 });
@@ -45,14 +45,15 @@ const isSame = (one: Named, other: Named): boolean => one.id.trim() === other.id
 const twice = (items: ReadonlyArray<Named>): string | undefined =>
   items.find((item, place) => items.findIndex((each) => isSame(each, item)) < place)?.id;
 
-const Criteria = Schema.NonEmptyArray(RubricCriterionSchema).pipe(
-  Schema.check(
-    Schema.makeFilter((criteria) => {
-      const id = twice(criteria);
-      return id === undefined ? undefined : `Two criteria have the id "${id}"`;
-    }),
-  ),
-);
+const eachOnce = Schema.makeFilter((criteria: ReadonlyArray<RubricCriterion | string>) => {
+  const id = twice(criteria.filter((each) => typeof each !== "string"));
+  return id === undefined ? undefined : `Two criteria have the id "${id}"`;
+});
+const decodeGiven = Schema.decodeResult(Schema.fromJsonString(Schema.Array(Schema.Union([Schema.String, RubricCriterionSchema])).pipe(Schema.check(eachOnce))));
+/** What is wrong with the criteria that a vertical gives, if anything. It may give none, and sentences that only people read. */
+export const wrongCriteria = (criteriaJson: string): string | undefined => Result.match(decodeGiven(criteriaJson), { onFailure: ({ message }) => message, onSuccess: () => undefined });
+
+const Criteria = Schema.NonEmptyArray(RubricCriterionSchema).pipe(Schema.check(eachOnce));
 const decodeCriteria = Schema.decodeEffect(Schema.fromJsonString(Criteria));
 
 /** The criteria in the JSON text a run gets from its factory. */

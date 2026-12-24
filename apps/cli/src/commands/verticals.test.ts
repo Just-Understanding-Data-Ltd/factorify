@@ -76,6 +76,16 @@ it("ends with 0 when something in one works but is likely a mistake, which it sa
   expect(readAnswer('{"verticals":[{"name":"news","holds":[],"problems":[]}]}')?.verticals).toEqual([{ name: "news", holds: [], problems: [] }]);
 });
 
+it("says which folders are no vertical although they hold code", async () => {
+  const folder = tempDir();
+  writeFiles(folder, { "news/index.mjs": plugin("news"), "notes/notes.ts": "", ".old/index2.ts": "", "node_modules/a/b.ts": "", "texts/README.md": "", "films/README.md": "", "films/node_modules/a/b.ts": "", "deep/src/index.ts": "" });
+  const { exitCode, stdout } = await runFactorifyCli(["verticals", "--folder", folder]);
+  const why = (name: string) => `verticals/${name} does not load.\n  ! verticals/${name} has no index.ts, so nothing in it is loaded. A vertical exports its factories there: export default definePlugin({ id, factories })\n`;
+  expect({ exitCode, stdout }).toEqual({ exitCode: 0, stdout: `verticals/news holds factory news-films and rubric rb.\n${why("deep")}${why("notes")}` });
+  // An update, also one from an older version, refuses when a vertical that is new to it holds nothing.
+  expect(readAnswer((await runFactorifyCli(["verticals", "--folder", folder, "--json"])).stdout)?.verticals.map(({ name }) => name)).toEqual(["news"]);
+});
+
 it("ends with 1 when two of them have a workflow of one name and version, as a copy of the example has: no worker starts with these", async () => {
   const folder = tempDir();
   // How @factorify/sdk marks a workflow, which code outside the repository cannot import here.

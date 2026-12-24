@@ -3,7 +3,7 @@ import { Effect, Schema } from "effect";
 import { Activity, DurableClock, DurableDeferred, Workflow } from "effect/workflow";
 import { describe, expect, it } from "vitest";
 import { runWorkflow } from "./engine";
-import { humanReview, judge, sleep, step, type StepFailed, waitForSignal, workflow, type WorkflowRun, type WorkflowServices } from "./index";
+import { humanReview, judge, sleep, step, StepError, type StepFailed, waitForSignal, workflow, type WorkflowRun, type WorkflowServices } from "./index";
 import type { EntryOutcome } from "./protocol";
 import { memoryRun, testHost } from "./testing";
 
@@ -86,6 +86,49 @@ describe("a mistake that the workflow's code swallows", () => {
       }),
     ),
   );
+});
+
+describe("a review that goes back to a step", () => {
+  const made = (name: string) => step(name, Effect.succeed(name));
+
+  // @spec INV-WF-140
+  it.each<[string, string, Code]>([
+    ["that the run does not have", 'It has: "draft", "polish"', Effect.andThen(made("draft"), Effect.andThen(made("polish"), humanReview("approve", { rewindTo: "drafts" })))],
+    ["before it has any", "It has none yet", humanReview("approve", { rewindTo: "draft" })],
+    ["that is the review itself", 'It has: "draft"', Effect.andThen(made("draft"), humanReview("approve", { rewindTo: "approve" }))],
+  ])("ends the run before anybody is asked when it names one %s, and says which there are", (_, there, code) =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const { status, outcome, entries } = yield* attemptAt(() => code);
+        expect(mistakeIn(outcome)).toMatch(/^The review "approve" goes back to "(drafts?|approve)" \(rewindTo\), and the run has no step of that name\. /);
+        expect(mistakeIn(outcome)).toContain(there);
+        expect({ status, asked: entries.includes("approve") }).toEqual({ status: "failed", asked: false });
+      }),
+    ),
+  );
+
+  // @spec INV-WF-140
+  it("may name one that failed, or one that is still under way beside it", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const failed = Effect.andThen(Effect.exit(step("draft", new StepError({ signature: "s", message: "m" }))), humanReview("approve", { rewindTo: "draft" }));
+        const beside = Effect.all([humanReview("approve", { rewindTo: "draft" }), made("draft")], { concurrency: 2 });
+        for (const code of [failed, beside]) expect((yield* attemptAt(() => code)).status).toBe("waiting");
+      }),
+    ));
+
+  // @spec INV-WF-140
+  it("does not end a run whose review was answered before", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const flow = (rewindTo: string) => workflow("w", options, () => Effect.as(Effect.andThen(made("draft"), Effect.andThen(humanReview("approve", { rewindTo }), humanReview("again"))), "fine"));
+        const memory = memoryRun({ workflow: flow("draft"), input: null });
+        yield* runWorkflow(flow("draft"), { journal: memory.claim(), host: testHost() });
+        memory.answer("approve", { ok: true, value: { by: "ann", automatic: false } });
+        yield* runWorkflow(flow("drafts"), { journal: memory.claim(), host: testHost() });
+        expect({ outcome: memory.outcome(), status: memory.status() }).toEqual({ outcome: undefined, status: "waiting" });
+      }),
+    ));
 });
 
 describe("a replay that asks for a name as another kind of thing than it was", () => {
