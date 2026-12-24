@@ -56,6 +56,7 @@ How runs, leases, retries, signals and workflows must behave is written down in 
 ## Working here
 
 - Write the failing test first. Tests sit beside the code as `*.test.ts` and use a real in-memory or temporary SQLite database, with fakes only for outside services.
+- A test that runs an Effect is `it.effect` of `@effect/vitest`, whose time stands still until `TestClock` moves it, or `it.live` where the work takes real time. `testFactory` is for what Effect has no idea of, such as agents and reviews.
 - `pnpm check` runs everything CI runs: types, lint, tests and builds. While iterating, run `pnpm exec vitest run <file>`, or `pnpm test:quick` for every test that is not end to end.
 - Move or rename in its own commit, with no change in behaviour.
 - `pnpm docs:sync` rewrites the API reference and the pages of `docs/tx` after a change to a schema, a use case, an event or a rule. `docs-sync.test.ts` fails when it is out of date.

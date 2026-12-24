@@ -45,7 +45,7 @@ it("allows no more exceptions than were reviewed", () => {
   ]);
   expect(OFF_LINT_RULES).toHaveLength(4);
   expect(ALLOWED_EFFECT_APIS.allowedExperimentalApis).toHaveLength(4);
-  expect(ALLOWED_EFFECT_APIS.allowedUnstableApis).toHaveLength(8);
+  expect(ALLOWED_EFFECT_APIS.allowedUnstableApis).toHaveLength(9);
   for (const [rule, most] of EXCEPTIONS) {
     expect(exceptionsOf(rules[rule]).length, `${rule} lists fewer exceptions: lower its number in pinned.ts and here`).toBe(most);
   }

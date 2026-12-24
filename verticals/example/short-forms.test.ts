@@ -1,11 +1,10 @@
+import { describe, expect, it } from "@effect/vitest";
 import { defineFactory, definePlugin } from "@factorify/sdk";
 import { replayRun, testFactory } from "@factorify/sdk/testing";
 import { Effect } from "effect";
-import { describe, expect, it } from "vitest";
 import { editorial } from "./index";
 import { article } from "./short-forms";
 
-const run = Effect.runPromise;
 /** The example's factory, with the workflow that is written in the short forms. */
 const short = defineFactory({ id: editorial.id, workflow: article, rubric: editorial.rubric, arms: editorial.arms, improve: { agents: ["writer"], keep: ["Answer with the article alone, in Markdown"] } });
 /** What the critic says of each criterion: this score, and a problem when there is one. */
@@ -41,26 +40,24 @@ const story = (factory: typeof editorial | typeof short, ...verdicts: ReadonlyAr
   });
 
 describe("the short forms of the example", () => {
-  it("do what Effect's own primitives do: the same questions, the same waits, the same journal", () =>
-    run(
-      Effect.gen(function* () {
-        for (const verdicts of [[verdict(90), verdict(95)], [verdict(40, "too long"), verdict(60, "no dates"), verdict(70, "still no dates")]]) {
-          expect(yield* story(short, ...verdicts)).toEqual(yield* story(editorial, ...verdicts));
-        }
-      }),
-    ));
+  it.effect("do what Effect's own primitives do: the same questions, the same waits, the same journal", () =>
+    Effect.gen(function* () {
+      for (const verdicts of [[verdict(90), verdict(95)], [verdict(40, "too long"), verdict(60, "no dates"), verdict(70, "still no dates")]]) {
+        expect(yield* story(short, ...verdicts)).toEqual(yield* story(editorial, ...verdicts));
+      }
+    }),
+  );
 
-  it("began runs that go on with Effect's, at every point of them", () =>
-    run(
-      Effect.gen(function* () {
-        const { entries } = yield* story(short, verdict(90), verdict(95));
-        const input = { audience: "anglers" };
-        const rubric = JSON.stringify(editorial.rubric.criteria);
-        const finished = [...entries].sort((a, b) => (a.finishedSeq ?? 0) - (b.finishedSeq ?? 0));
-        const next = yield* Effect.forEach([...finished, undefined], (_entry, done) => replayRun(editorial.workflow, { input, rubric, arm: { tone: "dry" }, entries: finished.slice(0, done) }));
-        expect(next).toEqual([...["research", "draft-1", "eval-1", "human-review", "publish"].map((name) => ({ fits: true, next: name })), { fits: true }]);
-      }),
-    ));
+  it.effect("began runs that go on with Effect's, at every point of them", () =>
+    Effect.gen(function* () {
+      const { entries } = yield* story(short, verdict(90), verdict(95));
+      const input = { audience: "anglers" };
+      const rubric = JSON.stringify(editorial.rubric.criteria);
+      const finished = [...entries].sort((a, b) => (a.finishedSeq ?? 0) - (b.finishedSeq ?? 0));
+      const next = yield* Effect.forEach([...finished, undefined], (_entry, done) => replayRun(editorial.workflow, { input, rubric, arm: { tone: "dry" }, entries: finished.slice(0, done) }));
+      expect(next).toEqual([...["research", "draft-1", "eval-1", "human-review", "publish"].map((name) => ({ fits: true, next: name })), { fits: true }]);
+    }),
+  );
 
   it("tell the control plane the same", () => {
     const [ours, plain] = [short, editorial].map((factory) => {

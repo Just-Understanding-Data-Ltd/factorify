@@ -610,30 +610,42 @@ To know before you deploy, give `replayRun` of `@factorify/sdk/testing` the `wor
 
 ## Testing without a server
 
-A workflow that uses only what Effect has is tested with what Effect has: `WorkflowEngine.layerMemory`, and `TestClock` for its timers and retries. The tests that you have of it stay as they are, and [one of ours](../packages/sdk/src/existing-workflow.test.ts) holds both engines to the same result.
+A workflow that uses only what Effect has is tested with what Effect has, and knows nothing of Factorify: `it.effect` of `@effect/vitest`, `WorkflowEngine.layerMemory`, and `TestClock` for its timers and retries. A test that you already have stays as it is, and [one of ours](../packages/sdk/src/existing-workflow.test.ts) holds both engines to the same result.
+
+```ts
+it.layer(WelcomeEmailLive.pipe(Layer.provideMerge(WorkflowEngine.layerMemory)))("a new customer", (it) => {
+  it.effect("is welcomed", () =>
+    Effect.gen(function* () {
+      const running = yield* Effect.forkChild(WelcomeEmail.execute({ id: "7", to: "ann@example.com" }));
+      while (running.pollUnsafe() === undefined) yield* TestClock.adjust("1 hour");
+      expect(yield* Fiber.join(running)).toBe("welcomed");
+    }),
+  );
+});
+```
 
 `testFactory` adds what Effect has no idea of: agents, judges, reviewers, signals and the arms of a factory.
 
 ```ts
+import { expect, it } from "@effect/vitest";
 import { neverUsed, testFactory } from "@factorify/sdk/testing";
 
 // Not enough to pass without a person.
 const verdict = { criteria: editorial.rubric.criteria.map(({ id }) => ({ id, score: 88, passed: true, evidence: "" })) };
 
-it("publishes what a person approved", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const test = yield* testFactory(editorial, { arm: "dry", title: "Tides", input: {}, agent: { writer: "A draft", critic: verdict } });
-      expect(test.state()).toEqual({ status: "waiting", waitingFor: ["approve"] });
-      expect(yield* test.approve("approve")).toMatchObject({ status: "finished" });
-    }),
-  ));
+it.effect("publishes what a person approved", () =>
+  Effect.gen(function* () {
+    const test = yield* testFactory(editorial, { arm: "dry", title: "Tides", input: {}, agent: { writer: "A draft", critic: verdict } });
+    expect(test.state()).toEqual({ status: "waiting", waitingFor: ["approve"] });
+    expect(yield* test.approve("approve")).toMatchObject({ status: "finished" });
+  }),
+);
 
 // The last test of the file.
 it("uses all that the factory says", () => expect(neverUsed(editorial)).toEqual([]));
 ```
 
-The run gets from the factory what a real one would: the settings of the arm (the first one, unless you name another), the rubric, the pass mark and who approves. You answer for each agent, by its name or by the step that asks it, and for `command`, `file` and `media`. When the run waits, carry it on with `approve`, `sendBack`, `signal`, `finishChild` or `passTime`. `passTime` rings the run's timers, and moves a `TestClock` with them. `test.entries()` has what each step gave, such as a verdict. See the [example's tests](../verticals/example/index.test.ts).
+The run gets from the factory what a real one would: the settings of the arm (the first one, unless you name another), the rubric, the pass mark and who approves. You answer for each agent, by its name or by the step that asks it, and for `command`, `file` and `media`. When the run waits, carry it on with `approve`, `sendBack`, `signal`, `finishChild` or `passTime`. `passTime` rings the run's timers, and moves the clock of `it.effect` with them. `test.entries()` has what each step gave, such as a verdict. See the [example's tests](../verticals/example/index.test.ts).
 
 `neverUsed` goes by all the runs of the file, and names each criterion that no judge gave a result for and each setting that no code read.
 
