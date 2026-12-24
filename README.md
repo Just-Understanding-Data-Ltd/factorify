@@ -53,7 +53,7 @@ const lookUpPrice = Tool("look_up_price", {
 yield* agent("offer", { agent: Writer, prompt: "Write an offer for A1.", tools: [lookUpPrice] });
 ```
 
-This works with Claude Code, Codex, pi, OpenCode, Kiro and services with OpenAI's chat API. With [any other agent](docs/WORKFLOWS.md#tools-of-your-own) the step fails and says so.
+This works with Claude Code, Codex, pi, OpenCode, Kiro, Antigravity and services with OpenAI's chat API. With [any other agent](docs/WORKFLOWS.md#tools-of-your-own) the step fails and says so.
 
 ## Quick start
 

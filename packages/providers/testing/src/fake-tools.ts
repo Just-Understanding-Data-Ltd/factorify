@@ -1,6 +1,6 @@
 /** Has a fake program use the tools of its turn, found where the real program is told of them. */
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import * as Schema from "effect/Schema";
@@ -76,6 +76,20 @@ const fromOpenCode = (): Given | undefined => {
   );
 };
 
+const AntigravityServers = Schema.Struct({
+  mcpServers: Schema.Record(Schema.String, Schema.Struct({ serverUrl: Schema.String, headers: Schema.Struct({ Authorization: Schema.String }) })),
+});
+const AntigravitySettings = Schema.Struct({ permissions: Schema.Struct({ allow: Schema.Array(Schema.String) }) });
+/** Antigravity reads one from a file in its home, and fills in nothing. A call that its settings do not allow is refused. */
+const fromAntigravity = (): Given | undefined => {
+  const file = join(variable("HOME"), ".gemini", "config", "mcp_config.json");
+  const server = existsSync(file) ? decode(AntigravityServers)(readFileSync(file, "utf8")).mcpServers[NAME] : undefined;
+  if (server === undefined) return undefined;
+  const settings = after("--settings");
+  const allowed = settings === undefined ? [] : decode(AntigravitySettings)(readFileSync(settings, "utf8")).permissions.allow;
+  return { url: server.serverUrl, authorization: server.headers.Authorization, allows: (tool) => allowed.includes(`mcp(${NAME}/${tool})`) };
+};
+
 /** The server a conversation was opened with, as the Agent Client Protocol has it. Such an agent asks before each call. */
 export const fromSession = (servers: ReadonlyArray<SessionServer>, allows: Given["allows"]): Given | undefined => {
   const server = servers.find(({ name }) => name === NAME);
@@ -85,7 +99,7 @@ export const fromSession = (servers: ReadonlyArray<SessionServer>, allows: Given
 const given = (): Given | undefined => {
   const config = after("--mcp-config");
   if (config !== undefined) return fromClaude(config);
-  return fromCodex() ?? fromPi() ?? (variable("XDG_CONFIG_HOME") ? fromOpenCode() : undefined);
+  return fromCodex() ?? fromPi() ?? (variable("XDG_CONFIG_HOME") ? fromOpenCode() : fromAntigravity());
 };
 
 const Reply = Schema.Struct({

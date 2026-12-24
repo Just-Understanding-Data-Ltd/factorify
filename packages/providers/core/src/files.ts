@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { accessSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, renameSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { accessSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, renameSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { Effect, Option, Schema } from "effect";
 import type { ProviderHost, SignInStatus } from "./contract";
@@ -8,9 +8,9 @@ import type { ProviderHost, SignInStatus } from "./contract";
 export const leadsToDesktop = (path: string): boolean => lstatSync(path).isSymbolicLink() && readlinkSync(path).includes("/Desktop/");
 
 /**
- * Copy an optional settings file into an isolated home, skipping links into ~/Desktop.
- * The copy happens only when the isolated file is missing or older than the source: Codex and
- * pi refresh OAuth tokens inside auth.json, and overwriting a refreshed copy on every turn
+ * Copy an optional settings file from one home to another, skipping links into ~/Desktop.
+ * The copy happens only when the other file is missing or older than the source: agents
+ * refresh OAuth tokens inside such files, and overwriting a refreshed one on every turn
  * would bring back a refresh token that has already been used.
  */
 export const safeCopyIfNotDesktop = (src: string, dest: string): void => {
@@ -18,7 +18,11 @@ export const safeCopyIfNotDesktop = (src: string, dest: string): void => {
     if (!existsSync(src)) return;
     if (leadsToDesktop(src)) return;
     if (existsSync(dest) && statSync(dest).mtimeMs >= statSync(src).mtimeMs) return;
-    copyFileSync(src, dest);
+    // An agent may be reading the old one, so the new one takes its place at once, also where a link leads.
+    const place = existsSync(dest) ? realpathSync(dest) : dest;
+    const draft = `${place}.${randomUUID()}`;
+    copyFileSync(src, draft);
+    renameSync(draft, place);
   } catch {
     // Ignore optional config files
   }

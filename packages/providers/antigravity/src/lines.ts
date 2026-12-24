@@ -20,6 +20,11 @@ const Usage = Schema.Struct({
   cache_read_tokens: lenient(Schema.Number),
   total_tokens: lenient(Schema.Number),
 });
+const ToolInfo = Schema.Struct({
+  parameters: lenient(Schema.Json),
+  output: lenient(Schema.String),
+  error: lenient(Schema.Struct({ message: lenient(Schema.String) })),
+});
 const Step = Schema.Struct({
   conversation_id: lenient(Schema.String),
   step_index: lenient(Schema.Number),
@@ -28,6 +33,7 @@ const Step = Schema.Struct({
   text_delta: lenient(Schema.String),
   thought_delta: lenient(Schema.String),
   tool_name: lenient(Schema.String),
+  tool_info: lenient(ToolInfo),
   usage: lenient(Usage),
 });
 const Result = Schema.Struct({
@@ -68,9 +74,10 @@ const readStep = (step: typeof Step.Type, turnId: string, seq: number): LineEven
   }
   if (step.thought_delta) return { events: [thoughtEvent(`${turnId}_think`, step.thought_delta, { append: true, done })] };
   if (!step.tool_name) return { events: [] };
-  const { tool_name: tool } = step;
-  const call = { itemId: `${turnId}_tool_${step.step_index ?? seq}`, itemType: classifyToolType(tool), title: tool, tool };
-  return { events: [callEvent(call, done ? "completed" : "inProgress", step.text_delta)] };
+  const { tool_name: tool, tool_info: { parameters: input, output, error } = {} } = step;
+  const call = { itemId: `${turnId}_tool_${step.step_index ?? seq}`, itemType: classifyToolType(tool), title: tool, tool, input };
+  const status = done ? "completed" : step.state === "ERROR" ? "failed" : "inProgress";
+  return { events: [callEvent(call, status, output ?? error?.message ?? step.text_delta)] };
 };
 
 const readResult = ({ response, usage: used, status, error }: typeof Result.Type, turnId: string): LineEvents => {

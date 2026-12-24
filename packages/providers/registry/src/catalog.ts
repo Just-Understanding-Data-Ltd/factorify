@@ -64,7 +64,7 @@ const EITHER: ProviderSettings = { takesApiKey: true, takesSignIn: true, takesTo
 const SETTINGS: Readonly<Record<ProviderId, ProviderSettings>> = {
   claude: { ...EITHER, settingsFolder: "~/.claude" },
   codex: { ...EITHER, settingsFolder: "~/.codex" },
-  agy: { ...EITHER, takesTools: false },
+  agy: EITHER,
   pi: { ...EITHER, settingsFolder: "~/.pi/agent" },
   cursor: { ...EITHER, takesTools: false, settingsFolder: "~/.cursor" },
   kiro: { ...EITHER, settingsFolder: "~/.kiro" },

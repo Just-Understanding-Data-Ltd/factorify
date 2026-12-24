@@ -60,7 +60,7 @@ export const lenient = <S extends Schema.Top & { readonly DecodingServices: neve
 export const classifyToolType = (toolName: string): NormalizedStreamEvent["itemType"] => {
   const lower = toolName.toLowerCase();
   // Its name is its author's choice, and says nothing of its kind.
-  if (lower.startsWith("mcp__")) return "mcp_tool_call";
+  if (lower.startsWith("mcp_")) return "mcp_tool_call";
   if (lower.includes("bash") || lower.includes("command") || lower.includes("shell") || lower.includes("exec")) {
     return "command_execution";
   }
