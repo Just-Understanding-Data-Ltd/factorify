@@ -28,8 +28,6 @@ export const LaunchInput = Schema.Struct({
   goesOnFrom: Schema.optionalKey(Schema.NonEmptyString),
   /** How the launch before this one ended, when it did not end by itself. */
   cutShort: Schema.optionalKey(Schema.Struct({ by: Schema.Literals(["person", "failure"]), at: Schema.String, why: Schema.String })),
-  /** A person asked for it, and it is not merely time. */
-  asked: Schema.optionalKey(Schema.Literal(true)),
 });
 export type LaunchInput = typeof LaunchInput.Type;
 
@@ -59,6 +57,10 @@ export const News = Schema.Struct({
   since: Schema.String,
   /** The next news begin here. */
   until: Schema.String,
+  /** The times that a person asked it to look, the first first, with what they wrote to it. */
+  asked: Schema.Array(Schema.Struct({ at: Schema.String, message: Schema.optionalKey(Schema.String) })),
+  /** What came of its last looks, the newest first. */
+  before: Schema.Array(Schema.Struct({ at: Schema.String, found: Schema.String })),
   /** The newest first. `madeInAll` says how many there were when that is more. */
   made: Schema.Array(Made),
   madeInAll: Schema.Int,
@@ -72,6 +74,8 @@ export const News = Schema.Struct({
       by: Schema.Literals(["person", "you"]),
       reason: Schema.String,
       at: Schema.String,
+      /** What was changed in the code since it was stopped. */
+      changed: Schema.optionalKey(Schema.String),
       /** The run that is made again to see whether a change holds, and how that stands. */
       madeAgain: Schema.optionalKey(Schema.Struct({ run: Schema.String, status: Schema.String })),
     }),

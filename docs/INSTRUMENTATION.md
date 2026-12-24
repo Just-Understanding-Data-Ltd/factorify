@@ -51,6 +51,8 @@
         "factory_stopped",
         "factory_started",
         "supervisor_updated",
+        "supervisor_asked",
+        "supervisor_change_loaded",
         "annotation_view_updated",
         "metric_recorded",
         "external_ref_recorded",

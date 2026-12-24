@@ -33,6 +33,8 @@ const CONTROL_PLANE_EVENTS: ReadonlySet<FactoryEventType> = new Set([
   "factory_stopped",
   "factory_started",
   "supervisor_updated",
+  "supervisor_asked",
+  "supervisor_change_loaded",
   "local_files_moved",
   "backup_completed",
   "gepa_candidate_created",

@@ -9,6 +9,8 @@ import { supervise, supervisorPlugin, type SupervisionHost } from "./supervise";
 const news: News = {
   since: "2026-12-23T10:00:00.000Z",
   until: "2026-12-23T10:30:00.000Z",
+  asked: [],
+  before: [{ at: "2026-12-23T10:00:00.000Z", found: "The first two films are fine." }],
   made: [{ run: "r1", title: "Tides", status: "waits for a person", at: "2026-12-23T10:12:00.000Z", score: 91, said: "Clear and steady" }],
   madeInAll: 1,
   remarks: [],
@@ -31,12 +33,12 @@ const machine = (over: Partial<SupervisionHost> = {}) => {
     folder: "/code/films",
     tools: [],
     news: Effect.succeed(news),
-    lookAtRun: (run) => Effect.as(note("look", run), { run, steps: [] }),
+    lookAtRun: (run, files) => Effect.as(note("look", run, ...files), { run, steps: [] }),
     run: (command, minutes) => Effect.as(note("run", command, String(minutes)), "it printed this"),
     write: (path, text) => note("write", path, text),
     edit: (path, before, after) => note("edit", path, before, after),
     stop: (reason) => note("stop", reason),
-    load: ({ changed, commit = "" }) => Effect.as(note("load", changed, commit), "2 more changes may be loaded"),
+    load: ({ changed, commit = "", test = "" }) => Effect.as(note("load", changed, commit, test), "2 more changes may be loaded"),
     makeAgain: ({ run, fromStep, note: said }) => note("again", run, fromStep, said),
     start: note("start"),
     tell: ({ title, needsThem }) => note("tell", title, String(needsThem)),
@@ -61,7 +63,7 @@ describe("a launch of a supervisor", () => {
     expect(run.state()).toEqual({ status: "finished", value: { looks: 1, found: well.found } });
     const [asked] = run.asked();
     expect(asked).toMatchObject({ agent: "keeper", instanceId: "claude-b", model: "opus", standing: { folder: "/code/films", goesOnFrom: "look-run-1" } });
-    for (const part of ["Short films", "Captions are right.", "r1", "Clear and steady", "every 30 minutes"]) expect(asked?.prompt).toContain(part);
+    for (const part of ["Short films", "Captions are right.", "r1", "Clear and steady", "every 30 minutes", "The first two films are fine."]) expect(asked?.prompt).toContain(part);
   }));
 
   // @spec INV-WF-109
@@ -73,8 +75,29 @@ describe("a launch of a supervisor", () => {
     expect(yield* run.passTime("1 minute")).toEqual({ status: "finished", value: { looks: 2, found: well.found } });
     const [first, second] = run.asked();
     expect(second?.prompt).toContain("r1");
-    expect(second?.prompt).not.toContain("Captions are right.");
+    for (const known of ["Captions are right.", "The first two films are fine."]) expect(second?.prompt).not.toContain(known);
     expect(second?.standing).toEqual(first?.standing);
+  }));
+
+  // @spec INV-WF-109
+  test("waits no longer than it would take to be started again", () => Effect.gen(function* () {
+    const run = yield* started((_ask, step) => (step === "look-1" ? { found: "Waiting.", again_in_minutes: 600 } : well));
+    yield* run.passTime("29 minutes");
+    expect(run.asked()).toHaveLength(1);
+    expect(yield* run.passTime("1 minute")).toMatchObject({ status: "finished" });
+  }));
+
+  test("tells its agent what a person asked and wrote, as their word and not as data, at any look", () => Effect.gen(function* () {
+    const asks = [[], [{ at: "2026-12-23T10:31:00.000Z" }, { at: "2026-12-23T10:32:00.000Z", message: "Are the captions of Tides right?" }]];
+    let looks = 0;
+    const host = machine({ news: Effect.sync(() => ({ ...news, asked: asks[looks++] ?? [] })) }).host;
+    const run = yield* started((_ask, step) => (step === "look-1" ? { found: "Waiting.", again_in_minutes: 1 } : well), { host });
+    yield* run.passTime("1 minute");
+    const [first, second] = run.asked().map(({ prompt }) => prompt.split("<news>"));
+    expect(first?.[0]).not.toContain("asked you to look");
+    expect(second?.[0]).toContain("The person asked you to look now");
+    expect(second?.[0]).toContain("Are the captions of Tides right?");
+    expect(second?.[1]).not.toContain("Are the captions");
   }));
 
   test("does not look for ever", () => Effect.gen(function* () {
@@ -134,6 +157,7 @@ describe("what a supervisor may do", () => {
         Effect.gen(function* () {
           for (const [name, input] of [
             ["look_at_run", { run: "r1" }],
+            ["look_at_run", { run: "r1", files: ["long.mp4"] }],
             ["stop_factory", { reason: "Captions split a number" }],
             ["run_command", { command: "git status" }],
             ["run_command", { command: "pnpm test", timeout_minutes: 20 }],
@@ -145,22 +169,23 @@ describe("what a supervisor may do", () => {
           ] as const) heard.push(yield* use(ask, name, input));
           return well;
         }),
-      { host },
+      { host, input: { ...launch, supervisor: { ...launch.supervisor, test: "pnpm test" } } },
     );
     expect(did).toEqual([
       ["look", "r1"],
+      ["look", "r1", "long.mp4"],
       ["stop", "Captions split a number"],
       ["run", "git status", "10"],
       ["run", "pnpm test", "20"],
       ["edit", "captions.ts", "a", "b"],
-      ["load", "Numbers stay together", "abc123"],
+      ["load", "Numbers stay together", "abc123", "pnpm test"],
       ["again", "r1", "captions", "Numbers stay together"],
       ["start"],
       ["tell", "The pass mark is low", "true"],
     ]);
     expect(heard[0]).toContain('"steps":[]');
-    expect(heard[2]).toBe("it printed this");
-    expect(heard[5]).toContain("2 more changes may be loaded");
+    expect(heard[3]).toBe("it printed this");
+    expect(heard[6]).toContain("2 more changes may be loaded");
     expect(heard.filter((answer) => answer.startsWith("refused"))).toEqual([]);
   }));
 

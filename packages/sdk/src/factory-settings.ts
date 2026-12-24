@@ -144,7 +144,7 @@ export const SupervisorSchema = Schema.Struct({
   may: Schema.optionalKey(Schema.Literals(["fix", "stop", "tell"])),
   /** A command that must succeed before changed code is used, such as "pnpm test". It is run in the folder of the code. */
   test: Schema.optionalKey(Schema.NonEmptyString),
-  /** How many times it may start the factory with another fix before it leaves the factory stopped and asks for you. 3 by default. */
+  /** How many changes to the code it may put to use for one problem before it leaves the factory stopped and asks for you. 3 by default. */
   tries: Schema.optionalKey(Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 1, maximum: 20 })))),
 });
 export type SupervisorSettings = typeof SupervisorSchema.Type;

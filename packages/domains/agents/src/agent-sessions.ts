@@ -3,7 +3,7 @@
  * harness session (a Claude UUID, an agy conversation id, a Codex thread id, a pi file) a worker
  * opened for a run's stage.
  */
-import { and, desc, eq, getColumns, gte, max, ne, sql, sum } from "drizzle-orm";
+import { and, desc, eq, getColumns, gte, inArray, max, ne, sql, sum } from "drizzle-orm";
 import type { Effect } from "effect";
 import { currentProtocol } from "@factorify/provider-registry/catalog";
 import { holdsRunLease } from "@domains/factory-runs";
@@ -76,6 +76,17 @@ export const findRunSession = (
         .where(and(eq(agentSessions.session_id, sessionId), eq(agentSessions.run_id, runId)))
         .get()
     : latestRunSession(db, runId);
+
+/** Those of these runs in which an agent has a conversation that it can go on with. Until its provider has named it, it has our own id. */
+export const runsWithConversation = (db: ControlPlaneSqlite, runIds: ReadonlyArray<string>): ReadonlySet<string> =>
+  new Set(
+    db
+      .selectDistinct({ runId: agentSessions.run_id })
+      .from(agentSessions)
+      .where(and(inArray(agentSessions.run_id, [...runIds]), ne(agentSessions.native_session_id, agentSessions.session_id)))
+      .all()
+      .flatMap(({ runId }) => runId ?? []),
+  );
 
 /** Open an active session for a run's stage, optionally forked from another. Joins the caller's transaction. */
 export const openRunSession = (

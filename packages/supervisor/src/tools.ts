@@ -8,11 +8,12 @@ const COMMAND_MINUTES = 10;
 const minutes = Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 1, maximum: 60 })));
 const Run = Schema.NonEmptyString.annotate({ description: "The id of the run" });
 const Path = Schema.NonEmptyString.annotate({ description: "A path in your folder" });
+const Files = Schema.Array(Schema.NonEmptyString).annotate({ description: "Files that an earlier answer listed without a path because they are big, by their names, to fetch them too" });
 
 const NOT_LOADED = new StepError({ signature: "change_not_loaded", message: "You changed files that are not in use yet. Call load_change first, or put them back as they were with run_command and load that" });
 
 /** The tools for one look, by how far its settings let it go. */
-export const toolsFor = (host: SupervisionHost, { may = "fix" }: LaunchInput["supervisor"]): ReadonlyArray<Tool> => {
+export const toolsFor = (host: SupervisionHost, { may = "fix", test }: LaunchInput["supervisor"]): ReadonlyArray<Tool> => {
   /** Files it has changed since it last loaded them. Changes it made with a command are not seen here. */
   let hasUnloaded = false;
   const changes = <A>(done: A) => Effect.sync(() => {
@@ -24,9 +25,9 @@ export const toolsFor = (host: SupervisionHost, { may = "fix" }: LaunchInput["su
   const tell = [
     Tool("look_at_run", {
       description: "What a run was given, what each of its steps made, what its judge and people said of it, and its files, which are fetched into your folder. It answers with their paths.",
-      input: Schema.Struct({ run: Run }),
+      input: Schema.Struct({ run: Run, files: Schema.optionalKey(Files) }),
       output: Schema.Json,
-      run: ({ run }) => host.lookAtRun(run),
+      run: ({ run, files = [] }) => host.lookAtRun(run, files),
     }),
     Tool("tell_person", {
       description: "Tell the person who runs the factory something.",
@@ -79,7 +80,7 @@ export const toolsFor = (host: SupervisionHost, { may = "fix" }: LaunchInput["su
         commit: Schema.optionalKey(Schema.NonEmptyString).annotate({ description: "The commit that holds it, where there is one" }),
       }),
       run: (change) =>
-        Effect.map(host.load(change), (left) => {
+        Effect.map(host.load({ ...change, ...(test === undefined ? {} : { test }) }), (left) => {
           hasUnloaded = false;
           return `It is in use. ${left}`;
         }),

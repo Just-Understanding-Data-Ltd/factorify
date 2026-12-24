@@ -5,6 +5,7 @@
  * the last word on each.
  */
 import { Agent, askAgent, defineFactory, definePlugin, sleep, step, type StepContext, StepError, type Tool, workflow } from "@factorify/sdk";
+import { everyMs } from "@factorify/sdk/factory-settings";
 import { Duration, Effect, type Schema } from "effect";
 import { codeCapability, LaunchInput, Launched, Look, LOOK, LookAnswer, type News, SUPERVISOR_FACTORY_ID } from "./launch";
 import { toolsFor } from "./tools";
@@ -24,15 +25,15 @@ export interface SupervisionHost {
   /** Tools of the factory's own, which its vertical lends the supervisor. */
   readonly tools: ReadonlyArray<Tool>;
   readonly news: Done<News>;
-  /** What a run did, with its files fetched into the folder. */
-  readonly lookAtRun: (run: string) => Done<Schema.Json>;
+  /** What a run did, with its files fetched into the folder: the big ones only when they are named. */
+  readonly lookAtRun: (run: string, files: ReadonlyArray<string>) => Done<Schema.Json>;
   /** What a shell command printed and how it ended, whether or not that was well. */
   readonly run: (command: string, minutes: number) => Done<string>;
   readonly write: (path: string, text: string) => Done<void>;
   readonly edit: (path: string, before: string, after: string) => Done<void>;
   readonly stop: (reason: string) => Done<void>;
-  /** Test the code, check it and use it from now on. Answers how many changes the launch may still load. */
-  readonly load: (change: { readonly changed: string; readonly commit?: string }) => Done<string>;
+  /** Test the code with this command, check it and use it from now on. Answers how many more changes may be loaded. */
+  readonly load: (change: { readonly changed: string; readonly commit?: string; readonly test?: string }) => Done<string>;
   readonly makeAgain: (again: { readonly run: string; readonly fromStep: string; readonly note: string }) => Done<void>;
   readonly start: Done<void>;
   readonly tell: (notice: { readonly title: string; readonly detail: string; readonly needsThem: boolean }) => Done<void>;
@@ -64,6 +65,8 @@ export const supervise = (hostOf: (factoryId: string) => SupervisionHost | undef
   workflow(SUPERVISOR_FACTORY_ID, { version: 1, input: LaunchInput, output: Launched }, (launch) =>
     Effect.gen(function* () {
       const needs = [codeCapability(launch.factoryId)];
+      // No longer than it would be before it is started again.
+      const longestWait = everyMs(launch.supervisor.every) / 60_000;
       for (let looks = 1; ; looks += 1) {
         const { found, againInMinutes } = yield* step(
           `${LOOK}${looks}`,
@@ -74,7 +77,7 @@ export const supervise = (hostOf: (factoryId: string) => SupervisionHost | undef
           }),
         );
         if (againInMinutes === undefined || looks === MOST_LOOKS) return { looks, found };
-        yield* sleep(`wait-${looks}`, Duration.minutes(againInMinutes));
+        yield* sleep(`wait-${looks}`, Duration.minutes(Math.min(againInMinutes, longestWait)));
       }
     }),
   );
