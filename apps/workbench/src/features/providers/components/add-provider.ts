@@ -28,7 +28,7 @@ const Message = UiSchema.TaggedEnum({
 });
 type Message = typeof Message.Type;
 
-export const AddProviderEvents = UiSchema.TaggedEnum({ Closed: {}, Added: { providerId: Schema.String } });
+const AddProviderEvents = UiSchema.TaggedEnum({ Closed: {}, Added: { providerId: Schema.String } });
 
 const slugOf = (name: string) => name.trim().toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "");
 

@@ -88,7 +88,7 @@ export const ApprovalsPage = Html.component({
               SettingsGroup(h).children(
                 held.length > 0 &&
                   SettingsRow(h, {
-                    title: `${counted(heldRuns, "run")} still ${heldRuns === 1 ? "waits" : "wait"} for you`,
+                    title: `${counted(heldRuns, "run still waits", "runs still wait")} for you`,
                     text: "They came to their review before their factory stopped asking. Once they go on, their results join the finished ones on the Review page.",
                     control: Button(h, { size: "sm", props: { disabled: model.busy } }).on("click", Message.LetGo({ factoryIds: held })).children("Let them all go on"),
                   }),

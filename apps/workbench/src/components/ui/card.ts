@@ -10,15 +10,15 @@ export const Card = <Msg>(
   options: ClassOption & { readonly size?: "default" | "sm" | undefined } = {}
 ) =>
   h.div
-    .class(cn("ring-foreground/10 bg-card text-card-foreground gap-(--card-spacing) overflow-hidden rounded-xl py-(--card-spacing) text-sm ring-1 [--card-spacing:--spacing(4)] has-data-[slot=card-footer]:pb-0 has-[>img:first-child]:pt-0 data-[size=sm]:[--card-spacing:--spacing(3)] data-[size=sm]:has-data-[slot=card-footer]:pb-0 *:[img:first-child]:rounded-t-xl *:[img:last-child]:rounded-b-xl group/card flex flex-col", options.class))
+    .class(cn("ring-foreground/10 bg-card text-card-foreground gap-(--card-spacing) overflow-hidden rounded-xl py-(--card-spacing) text-sm ring-1 [--card-spacing:--spacing(4)] data-[size=sm]:[--card-spacing:--spacing(3)] group/card flex flex-col", options.class))
     .attrs({ "data-slot": "card", "data-size": options.size ?? "default" })
 
-/** The title, description and action: `CardHeader(h).children(CardTitle(h).children("Title"), ...)`. */
+/** The title and description: `CardHeader(h).children(CardTitle(h).children("Title"), ...)`. */
 export const CardHeader = <Msg>(h: Html.H<Msg>, options: ClassOption = {}) =>
   h.div
     .class(
       cn(
-        "gap-1 rounded-t-xl px-(--card-spacing) [.border-b]:pb-(--card-spacing) group/card-header @container/card-header grid auto-rows-min items-start has-data-[slot=card-action]:grid-cols-[1fr_auto] has-data-[slot=card-description]:grid-rows-[auto_auto]",
+        "gap-1 rounded-t-xl px-(--card-spacing) grid auto-rows-min items-start has-data-[slot=card-description]:grid-rows-[auto_auto]",
         options.class
       )
     )

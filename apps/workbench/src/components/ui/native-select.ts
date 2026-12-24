@@ -18,12 +18,12 @@ export const NativeSelect = <Msg>(
   h: Html.H<Msg>,
   options: ClassOption & {
     readonly value: string
-    readonly onChange?: ((event: { readonly value: string }) => Msg) | undefined
+    readonly onChange: (event: { readonly value: string }) => Msg
     readonly size?: "sm" | "default" | undefined
     readonly disabled?: boolean | undefined
   }
-) => {
-  const select = h.select
+) =>
+  h.select
     .class(
       cn(
         "border-input placeholder:text-muted-foreground selection:bg-primary selection:text-primary-foreground dark:bg-input/30 dark:hover:bg-input/50 focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 h-8 w-full min-w-0 appearance-none truncate rounded-lg border bg-transparent py-1 pr-8 pl-2.5 text-sm transition-colors select-none focus-visible:ring-3 aria-invalid:ring-3 data-[size=sm]:h-7 data-[size=sm]:rounded-[min(var(--radius-md),10px)] data-[size=sm]:py-0.5 outline-none disabled:pointer-events-none disabled:cursor-not-allowed",
@@ -33,29 +33,22 @@ export const NativeSelect = <Msg>(
     .attrs({ "data-slot": "native-select", "data-size": options.size ?? "default" })
     .value(options.value)
     .disabled(options.disabled === true)
-  const { onChange } = options
-  const fullWidth = options.class?.split(/\s+/).includes("w-full") ?? false
-  return (onChange === undefined ? select : select.on("change", ({ value }) => onChange({ value }))).forward((node) =>
-    h.div
-      .class(
-        cn(
-          "group/native-select relative max-w-full has-[select:disabled]:opacity-50",
-          fullWidth ? "w-full" : "w-fit"
+    .on("change", ({ value }) => options.onChange({ value }))
+    .forward((node) =>
+      h.div
+        .class(cn("relative max-w-full has-[select:disabled]:opacity-50", options.class?.split(/\s+/).includes("w-full") ? "w-full" : "w-fit"))
+        .attr("data-slot", "native-select-wrapper")
+        .children(
+          node,
+          Icon(h, ChevronDownIcon, {
+            class: "text-muted-foreground top-1/2 right-2.5 size-4 -translate-y-1/2 pointer-events-none absolute select-none"
+          })
         )
-      )
-      .attr("data-slot", "native-select-wrapper")
-      .children(
-        node,
-        Icon(h, ChevronDownIcon, {
-          class: "text-muted-foreground top-1/2 right-2.5 size-4 -translate-y-1/2 pointer-events-none absolute select-none"
-        })
-      )
-  )
-}
+    )
 
 /** An `<option>`: `NativeSelectOption(h).attr("value", "todo").children("Todo")`. */
-export const NativeSelectOption = <Msg>(h: Html.H<Msg>, options: ClassOption = {}) =>
-  h.option.class(cn("bg-[Canvas] text-[CanvasText]", options.class)).attr("data-slot", "native-select-option")
+export const NativeSelectOption = <Msg>(h: Html.H<Msg>) =>
+  h.option.class("bg-[Canvas] text-[CanvasText]").attr("data-slot", "native-select-option")
 
 /** An option for each value, which says the value itself unless it has a label. */
 export const nativeSelectOptions = <Msg>(

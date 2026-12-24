@@ -1,4 +1,4 @@
-import { Option, Schema } from "effect";
+import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Component, Head, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
@@ -21,7 +21,7 @@ import { fmtAgo } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
 import { PlusIcon } from "@wb/lib/icons";
 import { FactoriesQuery, refresh } from "@wb/lib/queries";
-import { lastLoaded, loadedOr } from "@wb/lib/results";
+import { lastLoaded, lastRead, loadedOr } from "@wb/lib/results";
 import { navigatePush, navigateReplace, navigateTable, openRun, reviewRun, WorkbenchRoute } from "@wb/lib/routes";
 import { RUN_WAITING_FOR_HUMAN, statusWords } from "@wb/lib/run-status";
 import { mergeUrlSearch, readTableUrlState, TableChange, turnPage } from "@wb/lib/table-url-state";
@@ -150,8 +150,8 @@ export const WorkflowsPage = Html.component({
     const { cursor, factory, q, rootsOnly, status = "" } = h.props;
     const { runs } = h.queries;
     const factories = loadedOr(h.queries.factories, []);
-    /** What was read last, also when it can't be read again: the list stays where it is meanwhile. */
-    const read = AsyncResult.isFailure(runs) ? Option.getOrElse(runs.previousSuccess, () => runs) : runs;
+    /** The list stays where it is while it can't be read again. */
+    const read = lastRead(runs);
     const counts = lastLoaded(runs)?.statusCounts;
 
     /** That the list follows what happens, or from when it is when it can't. */

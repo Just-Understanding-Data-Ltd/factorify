@@ -1,17 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { type StartField, startFieldsOf, startOf, withField, withText, withWay } from "../../lib/start-values";
 import type { WorkflowScheduleRow } from "../../lib/types";
-import { factories, factoryRow } from "../../testing/fixtures";
+import { factories, factoryRow, scheduleRow } from "../../testing/fixtures";
 import { changesIn, freeName, withFactory } from "./run-target";
 import { draftOf, fieldsIn, newDraft, readDraft, restInWords, type ScheduleDraft } from "./schedule-draft";
 import { NEW_TIMING, repeating } from "./timing-choice";
 
-const at = "2026-12-21T07:00:00.000Z";
-const saved: WorkflowScheduleRow = {
-  id: "sch-1", name: "Tides", factory_id: "articles", queue_id: "slow", arm_id: "arm-2", cron_expr: "0 7 * * MON-FRI", timezone: "Europe/London", status: "active",
-  overlap_policy: "buffer_one", batch_size: 3, priority: "high", payload_json: '{"topic": "Tides"}', next_run_at: at, last_run_at: at, last_run_id: "run_1", total_runs: 4,
-  skipped_runs: 1, buffered_pending: 0, last_error: null, created_at: at, updated_at: at, upcomingRuns: [at],
-};
+const saved = scheduleRow({ queue_id: "slow", arm_id: "arm-2", cron_expr: "0 7 * * MON-FRI", overlap_policy: "buffer_one", batch_size: 3, priority: "high", payload_json: '{"topic": "Tides"}' });
 const [articles] = factories;
 const count: StartField = { key: "count", label: "Count", type: "number", isRequired: false };
 const topic: StartField = { key: "topic", label: "Topic", type: "string", isRequired: true };

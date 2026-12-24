@@ -12,6 +12,7 @@ import { BanditsQuery } from "@wb/features/bandits/queries";
 import { PushRunCommand, QueuesQuery } from "@wb/features/queues/queries";
 import { ReviewQuery } from "@wb/features/review/queries";
 import { RunsListQuery } from "@wb/features/runs/queries";
+import { chosenFactory } from "@wb/lib/factory-choice";
 import { Busy, NullableString, optStr } from "@wb/lib/field-schemas";
 import { fmtList } from "@wb/lib/format";
 import { FactoriesQuery } from "@wb/lib/queries";
@@ -45,7 +46,7 @@ const decodeInput = Schema.decodeUnknownOption(Schema.JsonObject);
 
 /** The factories that runs can be started of: one without a workflow has nothing to carry them out. */
 export const startable = (factories: ReadonlyArray<FactoryRow>) => factories.filter(({ workflow_name: workflow }) => workflow !== null);
-const factoryAt = (factories: ReadonlyArray<FactoryRow>, id: string) => startable(factories).find((factory) => factory.id === id) ?? startable(factories)[0];
+const factoryAt = (factories: ReadonlyArray<FactoryRow>, id: string) => chosenFactory(id, startable(factories));
 
 /** What would be sent. As JSON that is what it says, and not what was half typed into a field before. */
 const asSent = (start: StartValues): StartValues => (start.way === "json" ? { ...start, typed: {} } : start);

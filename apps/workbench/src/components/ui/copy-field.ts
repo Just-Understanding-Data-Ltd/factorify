@@ -7,7 +7,6 @@ import { fieldHintClass, fieldLabelClass } from "@wb/components/ui/labelled-fiel
 import { copies } from "@wb/lib/clipboard";
 import { Icon } from "@wb/lib/icon";
 import { CheckIcon, CopyIcon } from "@wb/lib/icons";
-import { cn } from "@wb/lib/utils";
 
 const Message = UiSchema.TaggedEnum({ Pressed: {}, Copied: {}, Refused: {}, Rested: {} });
 
@@ -61,7 +60,7 @@ export const CopyField = Html.component({
             .attr("id", id)
             .class("rounded-lg border border-input bg-input/30 px-2.5 py-2 font-mono text-xs leading-relaxed wrap-anywhere whitespace-pre-wrap text-foreground select-all")
             .children(text),
-          hint === undefined ? null : h.p.class(cn(fieldHintClass)).children(hint),
+          hint === undefined ? null : h.p.class(fieldHintClass).children(hint),
           ...below,
         );
   },

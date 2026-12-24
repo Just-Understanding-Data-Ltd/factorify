@@ -8,15 +8,11 @@ import { Locator } from "effect/ui/testing";
 import { expect, it, vi } from "vitest";
 import { WorkbenchRoute } from "../lib/routes";
 import { button, choice, inWorkbench, stubControlPlane } from "../testing";
-import { armRow, banditsData, entry, factoryRow, frozenRun, notification, runRow, workflowRunData } from "../testing/fixtures";
+import { armRow, banditsData, entry, factoryRow, frozenRun, notification, runRow, webhookView, workflowRunData } from "../testing/fixtures";
 
 const { label, role } = HtmlLocator;
 const suites = [{ ...frozenRun.suite, caseCount: 1, runCount: 0, lastWinnerArmId: null }];
-const at = "2026-12-21T07:00:00.000Z";
-const webhook = {
-  id: "wh-1", name: "Site posts", factoryId: "articles", queueId: "default", armId: "auto", secretHint: "whse", signatureHeader: "x-factorify-signature", idempotencyHeader: "x-delivery-id", filterRules: [], payloadMap: [],
-  enabled: true, totalDeliveries: 0, matchedDeliveries: 0, lastDeliveryAt: null, ingestPath: "/v1/webhooks/wh-1/ingest", createdAt: at, updatedAt: at, obstacle: null,
-};
+const webhook = webhookView({ name: "Site posts" });
 const { workflowRun, ...hierarchy } = workflowRunData([entry("draft", 1, 2)], { run: { status: "running" } });
 const answers: Readonly<Record<string, object>> = {
   "/v1/factories": { factories: [factoryRow("articles", { workflow_name: "article", workflow_version: 1 })], rubrics: [] },

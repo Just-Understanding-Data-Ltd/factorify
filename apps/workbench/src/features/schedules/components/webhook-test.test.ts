@@ -4,17 +4,13 @@ import { describe, it } from "vitest";
 import type { StartField } from "../../../lib/start-values";
 import type { WebhookTriggerView } from "../../../lib/types";
 import { anyAnswer, button } from "../../../testing";
-import { busy } from "../../../testing/fixtures";
+import { busy, webhookView } from "../../../testing/fixtures";
 import { TestWebhookCommand } from "../queries";
 import { WebhookTest, WebhookTestEvents } from "./webhook-test";
 
 const { text } = Locator;
 const { role } = HtmlLocator;
-const at = "2026-12-21T07:00:00.000Z";
-const site: WebhookTriggerView = {
-  id: "wh-1", name: "Site", factoryId: "articles", queueId: "default", armId: "auto", secretHint: "whse••••85bb", signatureHeader: "x-factorify-signature", idempotencyHeader: "x-delivery-id",
-  filterRules: [{ path: "event", op: "eq", value: "post.published" }], payloadMap: [], enabled: true, totalDeliveries: 4, matchedDeliveries: 2, lastDeliveryAt: at, ingestPath: "/v1/webhooks/wh-1/ingest", createdAt: at, updatedAt: at, obstacle: null,
-};
+const site = webhookView({ filterRules: [{ path: "event", op: "eq", value: "post.published" }] });
 const example = '{\n  "event": "post.published",\n  "title": "A test"\n}';
 const body = role("textbox", { name: "What to send" });
 const send = button("Send");

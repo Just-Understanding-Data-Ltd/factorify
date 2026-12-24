@@ -1,3 +1,4 @@
+import { Schema } from "effect";
 import { Html } from "effect/ui/html";
 import { StatusBadge } from "@wb/components/shared/status-badge";
 import { SettingsRow } from "@wb/components/shared/settings-section";
@@ -11,10 +12,8 @@ import { Section } from "@wb/components/shared/section";
 import type { QueueRow } from "@wb/lib/types";
 
 /** What is typed for a new queue. */
-export interface QueueDraft {
-  readonly id: string;
-  readonly atOnce: string;
-}
+export const QueueDraft = Schema.Struct({ id: Schema.String, atOnce: Schema.String });
+type QueueDraft = typeof QueueDraft.Type;
 
 /** What has the focus once the form of a new queue is there, and once it is gone again. */
 export const NameField = Html.ref("NameField", "input");

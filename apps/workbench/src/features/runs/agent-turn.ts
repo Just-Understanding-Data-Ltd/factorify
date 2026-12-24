@@ -16,8 +16,6 @@ export const DraftSchema = Schema.Struct({
 });
 export type Draft = typeof DraftSchema.Type;
 
-export const emptyDraft: Draft = { text: "", files: [], protocol: null, copy: null };
-
 export const isBlank = ({ text, files }: Pick<Draft, "text" | "files">): boolean => text.trim() === "" && files.length === 0;
 
 /** What the control plane is asked to do with a draft. It takes the conversation's own agent when none is named. */

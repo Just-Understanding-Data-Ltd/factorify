@@ -1,7 +1,7 @@
 import type { Html } from "effect/ui/html"
 import { type ClassOption, cn } from "@wb/lib/utils"
 
-/** An empty state: `Empty(h).children(EmptyHeader(h).children(...), EmptyContent(h).children(...))`. */
+/** An empty state: `Empty(h).children(EmptyHeader(h).children(...), Button(h).children(...))`. */
 export const Empty = <Msg>(h: Html.H<Msg>, options: ClassOption = {}) =>
   h.div
     .class(
@@ -12,24 +12,15 @@ export const Empty = <Msg>(h: Html.H<Msg>, options: ClassOption = {}) =>
     )
     .attr("data-slot", "empty")
 
-/** The media, title and description: `EmptyHeader(h).children(EmptyMedia(h), EmptyTitle(h), ...)`. */
-export const EmptyHeader = <Msg>(h: Html.H<Msg>, options: ClassOption = {}) =>
-  h.div.class(cn("gap-2 flex max-w-sm flex-col items-center", options.class)).attr("data-slot", "empty-header")
+/** The title and description: `EmptyHeader(h).children(EmptyTitle(h), EmptyDescription(h))`. */
+export const EmptyHeader = <Msg>(h: Html.H<Msg>) => h.div.class("gap-2 flex max-w-sm flex-col items-center").attr("data-slot", "empty-header")
 
 /** The empty state's heading: `EmptyTitle(h).children("No Projects Yet")`. */
-export const EmptyTitle = <Msg>(h: Html.H<Msg>, options: ClassOption = {}) =>
-  h.div.class(cn("text-sm font-medium tracking-tight", options.class)).attr("data-slot", "empty-title")
+export const EmptyTitle = <Msg>(h: Html.H<Msg>) => h.div.class("text-sm font-medium tracking-tight").attr("data-slot", "empty-title")
 
 /** What's missing and what to do: `EmptyDescription(h).children("...")`. */
-export const EmptyDescription = <Msg>(h: Html.H<Msg>, options: ClassOption = {}) =>
-  h.div
-    .class(
-      cn(
-        "text-sm/relaxed text-muted-foreground [&>a]:underline [&>a]:underline-offset-4 [&>a:hover]:text-primary",
-        options.class
-      )
-    )
-    .attr("data-slot", "empty-description")
+export const EmptyDescription = <Msg>(h: Html.H<Msg>) =>
+  h.div.class("text-sm/relaxed text-muted-foreground [&>a]:underline [&>a]:underline-offset-4 [&>a:hover]:text-primary").attr("data-slot", "empty-description")
 
 /** Why one list or table on a page has nothing in it. */
 export const EmptyNote = <Msg>(h: Html.H<Msg>, text: string) =>

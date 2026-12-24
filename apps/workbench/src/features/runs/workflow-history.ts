@@ -1,6 +1,6 @@
 import type { RunEntry } from "@factorify/sdk/protocol";
 import { rowsMatching } from "../../lib/data-table-utils";
-import { runDurationMs, spanStatus } from "../../lib/run-status";
+import { spanStatus } from "../../lib/run-status";
 import { currentEntries, entryDurationMs, entryKey } from "../../lib/run-entries";
 import type { ChildWorkflowNode, FactoryEventRow, RunActivityRow, WorkflowHierarchyData } from "../../lib/types";
 
@@ -10,7 +10,6 @@ export interface CompactActivityGroup {
   readonly name: string;
   readonly category: "activity" | "agent" | "child_workflow" | "approval" | "timer";
   readonly status: string;
-  readonly attempt: number;
   readonly totalAttempts: number;
   /** One of its attempts failed, and it was tried again. */
   readonly isAfterFailure: boolean;
@@ -84,7 +83,6 @@ export const buildCompactGroups = (data: WorkflowHierarchyData): ReadonlyArray<C
       name: latest.activity_name,
       category: mapCategory(latest.activity_kind),
       status: latest.status,
-      attempt: latest.attempt,
       totalAttempts: attempts.length,
       isAfterFailure: attempts.slice(0, -1).some(hasFailed),
       workerId: latest.worker_id,
@@ -112,7 +110,6 @@ export const buildCompactGroups = (data: WorkflowHierarchyData): ReadonlyArray<C
       name: sp.stage_id,
       category: mapCategory(sp.stage_kind),
       status,
-      attempt: 1,
       totalAttempts: 1,
       isAfterFailure: false,
       workerId: sp.worker_id,
@@ -131,22 +128,20 @@ export const buildCompactGroups = (data: WorkflowHierarchyData): ReadonlyArray<C
   const listedChildIds = new Set(groups.map((g) => g.childRunId));
   for (const child of data.childrenTree) {
     if (listedChildIds.has(child.id)) continue;
-    const attempts = Math.max(1, child.attempts);
     groups.push({
       id: `child_${child.id}`,
       stageId: child.parent_stage_id ?? "sub-workflow",
       name: `subworkflow:${child.factory_id}`,
       category: "child_workflow",
       status: child.status === "passed" ? "completed" : child.status,
-      attempt: attempts,
-      totalAttempts: attempts,
+      totalAttempts: Math.max(1, child.attempts),
       isAfterFailure: false,
       workerId: null,
       sessionId: null,
       childRunId: child.id,
       startedAt: child.created_at,
       completedAt: child.updated_at,
-      durationMs: runDurationMs(child),
+      durationMs: Math.max(0, Date.parse(child.updated_at) - Date.parse(child.created_at)),
       costMillicents: child.cost_millicents,
       inputJson: JSON.stringify({ childRunId: child.id, title: child.title, factoryId: child.factory_id }),
       outputJson: null,

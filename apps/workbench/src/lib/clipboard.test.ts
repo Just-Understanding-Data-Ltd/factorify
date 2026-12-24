@@ -52,7 +52,8 @@ describe("copying a text", () => {
     const { given } = withoutClipboard(true);
     vi.stubGlobal("navigator", { clipboard: { writeText: () => Promise.reject(new Error("NotAllowedError")) } });
     expect(await Effect.runPromise(copies("a secret"))).toBe(true);
-    expect(given).toEqual(["a secret"]);
+    copyText("run_1");
+    await vi.waitFor(() => expect(given).toEqual(["a secret", "run_1"]));
   });
 
   it("says that it could not, and leaves the text selected where it is shown", async () => {

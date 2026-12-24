@@ -4,6 +4,7 @@ import { Command, Query } from "effect/ui";
 import * as api from "@wb/lib/api-client";
 import { comparedDays, DateRange } from "@wb/lib/date-range";
 import { WorkbenchApiError } from "@wb/lib/errors";
+import { asking } from "@wb/lib/queries";
 import { AuditTag, DashboardTag, NotificationsTag, QueueTag, WorkflowsTag } from "@wb/lib/tags";
 import { DashboardSnapshotDataSchema, FactoryShapeSchema } from "@wb/lib/types";
 
@@ -55,21 +56,16 @@ export class FactoryShapeQuery extends Query.Service<FactoryShapeQuery>()("workb
   static readonly layer = this.toLayer(({ factoryId }) => api.getLatestWorkflowRun(factoryId));
 }
 
-export class CreateQueueCommand extends Command.Service<CreateQueueCommand>()("workbench/CreateQueue", {
-  args: cp.queues.createQueue.input.fields,
-  success: cp.queues.createQueue.output,
-  error: WorkbenchApiError,
-  invalidates: () => [DashboardTag, QueueTag],
-}) {
+export class CreateQueueCommand extends Command.Service<CreateQueueCommand>()("workbench/CreateQueue", asking(cp.queues.createQueue, [DashboardTag, QueueTag])) {
   static readonly layer = this.toLayer((queue) => api.ask(cp.queues.createQueue, queue));
 }
 
-const QUEUE_ACTIONS = { pause: cp.queues.pauseQueue, resume: cp.queues.resumeQueue, drain: cp.queues.drainQueue } as const;
+const QUEUE_ACTIONS = { pause: cp.queues.pauseQueue, resume: cp.queues.resumeQueue } as const;
 
 export class QueueActionCommand extends Command.Service<QueueActionCommand>()("workbench/QueueAction", {
   args: {
     queueId: Schema.String,
-    action: Schema.Literals(["pause", "resume", "drain"]),
+    action: Schema.Literals(["pause", "resume"]),
   },
   success: cp.queues.pauseQueue.output,
   error: WorkbenchApiError,
@@ -78,12 +74,7 @@ export class QueueActionCommand extends Command.Service<QueueActionCommand>()("w
   static readonly layer = this.toLayer(({ queueId, action }) => api.ask(QUEUE_ACTIONS[action], { queueId }));
 }
 
-export class DrainWorkerCommand extends Command.Service<DrainWorkerCommand>()("workbench/DrainWorker", {
-  args: cp.workers.drainWorker.input.fields,
-  success: cp.workers.drainWorker.output,
-  error: WorkbenchApiError,
-  invalidates: () => [DashboardTag],
-}) {
+export class DrainWorkerCommand extends Command.Service<DrainWorkerCommand>()("workbench/DrainWorker", asking(cp.workers.drainWorker, [DashboardTag])) {
   static readonly layer = this.toLayer((worker) => api.ask(cp.workers.drainWorker, worker));
 }
 

@@ -2,10 +2,12 @@
  * What an agent did between its messages, in words: one line for each step, what came of it once it is opened, and one
  * line for several of them.
  */
+import { counted } from "@factorify/application/control-plane/schemas";
 import { Schema } from "effect";
 import { openingWords } from "@wb/components/shared/markdown";
 import { parseJsonSafe } from "@wb/lib/format";
 import type { AgentStreamItemRow } from "@wb/lib/types";
+import { sentence } from "@wb/lib/utils";
 
 export type WorkState = "live" | "done" | "failed" | "stopped";
 
@@ -58,7 +60,7 @@ export interface ChangedLine {
 }
 
 /** What there is to see of a step. An answer that was never kept is null. */
-export type WorkDetail =
+type WorkDetail =
   | { readonly kind: "thought"; readonly text: string }
   | { readonly kind: "command"; readonly command: string; readonly output: string | null }
   | { readonly kind: "change"; readonly path: string; readonly lines: ReadonlyArray<ChangedLine>; readonly output: string | null }
@@ -211,7 +213,6 @@ export const detailOf = (item: AgentStreamItemRow): WorkDetail => {
 };
 
 const times = (count: number): string => (count === 1 ? "" : ` ${count} times`);
-const counted = (count: number, one: string, several = `${one}s`): string => `${count} ${count === 1 ? one : several}`;
 
 /** How several steps of one kind are counted. */
 const COUNTS: Readonly<Record<WorkKind, (steps: ReadonlyArray<WorkStep>) => string>> = {
@@ -243,9 +244,10 @@ export const summaryOf = (steps: ReadonlyArray<WorkStep>): string => {
   const kinds = [...new Set(told.map(({ kind }) => kind))];
   const chosen = new Set([...kinds.filter((kind) => SAYS_MOST.has(kind)), ...kinds.filter((kind) => !SAYS_MOST.has(kind))].slice(0, 2));
   const others = told.filter(({ kind }) => !chosen.has(kind)).length;
-  const words = joined([
-    ...kinds.filter((kind) => chosen.has(kind)).map((kind) => COUNTS[kind](told.filter((step) => step.kind === kind))),
-    ...(others > 0 ? [`took ${counted(others, "other step")}`] : []),
-  ]);
-  return `${words.slice(0, 1).toUpperCase()}${words.slice(1)}`;
+  return sentence(
+    joined([
+      ...kinds.filter((kind) => chosen.has(kind)).map((kind) => COUNTS[kind](told.filter((step) => step.kind === kind))),
+      ...(others > 0 ? [`took ${counted(others, "other step")}`] : []),
+    ]),
+  );
 };

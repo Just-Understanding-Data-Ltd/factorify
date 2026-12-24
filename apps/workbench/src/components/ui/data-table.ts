@@ -160,12 +160,11 @@ export const DataTable = <Row, Msg>(
     /** The search box, and the words of a row that it looks in. */
     readonly search?: { readonly placeholder: string; readonly words: (row: Row) => ReadonlyArray<string | null | undefined> };
     readonly cursor?: CursorPages<Msg> | undefined;
-    readonly emptyTitle?: string;
     /** What one of the rows is called, to count them by. */
-    readonly noun?: string;
+    readonly noun: string;
   },
 ) => {
-  const { columns, url, search, onChange, cursor, noun = "row" } = opts;
+  const { columns, url, search, onChange, cursor, noun } = opts;
   const found = search ? rowsMatching(opts.rows, url.q, search.words) : opts.rows;
   const sorted = sortDataTableRows(found, columns, url.sortKey, url.sortDir);
   const paged = paginateOffsetRows(sorted, url.page, url.pageSize);
@@ -243,7 +242,7 @@ export const DataTable = <Row, Msg>(
     h.div.class("rounded-xl border border-border/60 bg-card/40").children(
       shown.length === 0
         ? h.div.class("flex flex-col items-center gap-3 px-4 py-10 text-center text-sm font-medium").children(
-            cursor?.page.hasMore ? "Nothing on this page matches" : (opts.emptyTitle ?? "No records match"),
+            cursor?.page.hasMore ? "Nothing on this page matches" : "No records match",
             search && url.q
               ? Button(h, { variant: "outline", size: "sm" })
                   .on("click", () => onChange({ search: { q: null, page: null }, how: "replace" }))

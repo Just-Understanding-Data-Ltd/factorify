@@ -20,7 +20,9 @@ import { OpenComparisonCommand, ReviewQuery, SubmitReviewCommand } from "@wb/fea
 import { refresh } from "@wb/lib/queries";
 import { answeredBy, lastLoaded } from "@wb/lib/results";
 import { openRun } from "@wb/lib/routes";
+import { VERDICT_WORDS } from "@wb/lib/run-status";
 import { filled } from "@wb/lib/table-url-state";
+import { sentence } from "@wb/lib/utils";
 
 const Message = UiSchema.TaggedEnum({
   /** The run has been read, for the first time or again. */
@@ -53,9 +55,6 @@ export const RunReviewEvents = UiSchema.TaggedEnum({
 const NO_OTHER = toast.info({ id: "review-next", title: "There is no other run to go on to" });
 
 const VERDICTS = { Approved: "good", Rejected: "bad", SentBack: "rewind", Noted: "note" } as const;
-
-/** What the reviewer is told once their answer is in. */
-const TOLD = { Approved: "Approved", Rejected: "Rejected", SentBack: "Sent back", Noted: "Saved" } as const;
 
 export const RunReview = Html.component({
   name: "RunReview",
@@ -120,14 +119,15 @@ export const RunReview = Html.component({
         return entry === undefined ? $.send(ToastProvider, NO_OTHER) : $.run(openRun($.props.runId));
       }
       const { _tag, ...said } = event;
+      const verdict = VERDICTS[_tag];
       const { review, run, settings } = subject;
       // The list is read again before the answer is reported, and then no longer holds this run: the next one is the next one now.
-      const decided = _tag !== "Noted";
+      const decided = verdict !== "note";
       const after = settings.autoAdvance && decided ? next : null;
       return $.evolve({ sending: true }).run(
-        SubmitReviewCommand.make({ runId: run.id, factoryId: run.factoryId, approvalId: review?.approvalId ?? null, verdict: VERDICTS[_tag], ...said }).pipe(
+        SubmitReviewCommand.make({ runId: run.id, factoryId: run.factoryId, approvalId: review?.approvalId ?? null, verdict, ...said }).pipe(
           Command.afterRefetch("5 seconds"),
-          ends(() => Message.Sent({ title: TOLD[_tag], next: after, decided })),
+          ends(() => Message.Sent({ title: decided ? sentence(VERDICT_WORDS[verdict]) : "Saved", next: after, decided })),
         ),
       );
     },

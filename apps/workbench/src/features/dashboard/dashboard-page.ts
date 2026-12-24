@@ -9,7 +9,7 @@ import { FactoriesSection } from "@wb/features/dashboard/components/factories";
 import { Foot } from "@wb/features/dashboard/components/foot";
 import { LatestRuns } from "@wb/features/dashboard/components/latest-runs";
 import { OutcomesLoading, OutcomesView } from "@wb/features/dashboard/components/outcomes-view";
-import { NameField, NewQueueButton, QueuesSection } from "@wb/features/dashboard/components/queues";
+import { NameField, NewQueueButton, QueueDraft, QueuesSection } from "@wb/features/dashboard/components/queues";
 import { Attention, RightNow } from "@wb/features/dashboard/components/right-now";
 import { WorkersSection } from "@wb/features/dashboard/components/workers";
 import { outcomesInWords } from "@wb/features/dashboard/outcomes";
@@ -29,9 +29,6 @@ import { Busy } from "@wb/lib/field-schemas";
 import { answeredBy, lastLoaded, whyNotLoaded } from "@wb/lib/results";
 import { navigatePush, WorkbenchRoute } from "@wb/lib/routes";
 import { mergeUrlSearch } from "@wb/lib/table-url-state";
-
-/** What is typed for a new queue. */
-const QueueDraft = Schema.Struct({ id: Schema.String, atOnce: Schema.String });
 
 const DashboardMsg = UiSchema.TaggedEnum({
   Ticked: { now: Schema.Number, timeZone: Schema.String },

@@ -102,7 +102,7 @@ const Removal = (h: Html.H<PanelMessage>, { provider, model }: Panel) =>
       : null,
   );
 
-export const ProviderPanelEvents = UiSchema.TaggedEnum({ Removed: {} });
+const ProviderPanelEvents = UiSchema.TaggedEnum({ Removed: {} });
 
 const NOTHING_TYPED = { draft: {}, typesModel: false, refusal: null };
 

@@ -57,7 +57,7 @@ export const sessionColumns = <Msg>(
             : h.a.attr("href", conversationHref({ runId, stageId, sessionId })).class(LINK).on("click", plainClick(onOpen(session)), { preventDefault: true }).children(name),
           h.span.class("whitespace-nowrap").children(
             isOriginal(session) ? null : h.span.class("text-muted-foreground").attr("title", "It began as a copy of another conversation").children(" Copy"),
-            CopyIdButton(h, sessionId, "-my-1 ml-0.5 align-middle opacity-60 hover:opacity-100 focus-visible:opacity-100"),
+            CopyIdButton(h, sessionId),
           ),
           stageId === null ? null : h.div.class("whitespace-nowrap text-muted-foreground").children(agentOf(session)),
         ),

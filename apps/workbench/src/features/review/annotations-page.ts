@@ -22,17 +22,8 @@ import { AnnotationsQuery, ContestsQuery } from "@wb/features/review/queries";
 import { FactoriesQuery, refresh } from "@wb/lib/queries";
 import { loadedOr } from "@wb/lib/results";
 import { navigatePush, navigateReplace, navigateTable, openComparisonPage, reviewHref, WorkbenchRoute } from "@wb/lib/routes";
+import { VERDICT_WORDS } from "@wb/lib/run-status";
 import { sentence } from "@wb/lib/utils";
-
-const VERDICTS: Readonly<Record<Annotation["verdict"], string>> = {
-  good: "approved",
-  bad: "rejected",
-  rewind: "sent back",
-  note: "note",
-  better: "better of two",
-  worse: "worse of two",
-  same: "no difference",
-};
 
 const Message = UiSchema.TaggedEnum({
   Filtered: { by: Schema.Literals(["factory", "run", "verdict", "tag"]), value: Schema.String },
@@ -137,7 +128,7 @@ export const AnnotationsPage = Html.component({
           sortValue: (row) => row.verdict,
           render: ({ comparison, review, ...row }) =>
             h.div.class("space-y-0.5").children(
-              StatusBadge(h, VERDICTS[row.verdict]),
+              StatusBadge(h, VERDICT_WORDS[row.verdict]),
               review !== null && h.div.children(quiet(`at ${review}`)),
               comparison !== null && Button(h, { variant: "ghost", size: "xs" }).on("click", Message.OpenedComparison({ comparisonId: comparison })).children("See both"),
             ),
@@ -174,7 +165,7 @@ export const AnnotationsPage = Html.component({
         ChoiceFilter(h, {
           label: "Verdict",
           all: "All verdicts",
-          choices: AnnotationVerdictSchema.literals.map((value) => ({ value, label: sentence(VERDICTS[value]) })),
+          choices: AnnotationVerdictSchema.literals.map((value) => ({ value, label: sentence(VERDICT_WORDS[value]) })),
           value: verdict,
           onChange: ({ value }) => Message.Filtered({ by: "verdict", value }),
           class: "w-36",

@@ -6,7 +6,7 @@ import { Locator } from "effect/ui/testing";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { WebhookCall, WebhookTriggerView, WorkflowScheduleRow } from "../../lib/types";
 import { button, inWorkbench } from "../../testing";
-import { factories, factoryRow } from "../../testing/fixtures";
+import { factories, factoryRow, scheduleRow, webhookView } from "../../testing/fixtures";
 
 const { text } = Locator;
 const { label, role } = HtmlLocator;
@@ -20,20 +20,13 @@ const newSchedule = Schema.decodeSync(Schema.fromJsonString(cp.schedules.createS
 const newWebhook = Schema.decodeSync(Schema.fromJsonString(cp.webhooks.createWebhook.input));
 const changes = Schema.decodeSync(Schema.fromJsonString(Schema.Struct({ name: Schema.optionalKey(Schema.String), status: Schema.optionalKey(Schema.Literals(["active", "paused"])) })));
 
-const scheduleRow = (body: string): WorkflowScheduleRow => {
+const scheduleFrom = (body: string) => {
   const { name, factoryId, cronExpr, timezone = "UTC", payloadJson = "{}" } = newSchedule(body);
-  return {
-    id: "sch-1", name, factory_id: factoryId, queue_id: "default", arm_id: "auto", cron_expr: cronExpr, timezone, status: "active", overlap_policy: "skip", batch_size: 1, priority: "normal",
-    payload_json: payloadJson, next_run_at: next, last_run_at: null, last_run_id: null, total_runs: 0, skipped_runs: 0, buffered_pending: 0, last_error: null, created_at: now, updated_at: now,
-    upcomingRuns: [next], lastRuns: [], openRuns: { count: 0, oldest: null }, obstacle: null,
-  };
+  return scheduleRow({ name, factory_id: factoryId, cron_expr: cronExpr, timezone, payload_json: payloadJson });
 };
-const webhookView = (body: string): WebhookTriggerView => {
+const webhookFrom = (body: string) => {
   const { name, factoryId, filterRules = [], payloadMap = [] } = newWebhook(body);
-  return {
-    id: "wh-1", name, factoryId, queueId: "default", armId: "auto", secretHint: "whse••••once", signatureHeader: "x-factorify-signature", idempotencyHeader: "x-delivery-id", filterRules, payloadMap, enabled: true,
-    totalDeliveries: 0, matchedDeliveries: 0, lastDeliveryAt: null, ingestPath: "/v1/webhooks/wh-1/ingest", createdAt: now, updatedAt: now, obstacle: null,
-  };
+  return webhookView({ name, factoryId, filterRules, payloadMap, secretHint: "whse••••once" });
 };
 
 /** A control plane that keeps one schedule and one webhook. Gives what the page asked it to change, in order. */
@@ -50,7 +43,7 @@ const stubStarters = (rows = factories) => {
       case "GET /v1/schedules":
         return { schedules: schedule === undefined ? [] : [schedule], presets: [] };
       case "POST /v1/schedules":
-        schedule = scheduleRow(body);
+        schedule = scheduleFrom(body);
         return { ok: true, schedule };
       case "PATCH /v1/schedules/sch-1":
         schedule = schedule && { ...schedule, ...changes(body) };
@@ -66,7 +59,7 @@ const stubStarters = (rows = factories) => {
       case "GET /v1/webhooks":
         return { triggers: webhook === undefined ? [] : [webhook] };
       case "POST /v1/webhooks":
-        webhook = webhookView(body);
+        webhook = webhookFrom(body);
         return { trigger: webhook, signingSecretOnce: SECRET };
       case "POST /v1/webhooks/wh-1/test":
         calls = [{ id: "call-1", trigger_id: "wh-1", delivery_key: "test_1", status: "enqueued", enqueued_run_id: "run_2", detail: "Enqueued run run_2", created_at: now, signed_sha256: null }];

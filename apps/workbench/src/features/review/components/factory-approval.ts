@@ -40,7 +40,7 @@ const Message = UiSchema.TaggedEnum({
 
 /** What a person is told once the runs that waited were let go. */
 export const wentOnToast = ({ waiting, wentOn }: { readonly waiting: number; readonly wentOn: number }) => {
-  const still = `${counted(waiting, "run")} still ${waiting === 1 ? "waits" : "wait"} for you.`;
+  const still = `${counted(waiting, "run still waits", "runs still wait")} for you.`;
   return wentOn === 0
     ? toast.info({ id: "approval-went-on", title: "None of them can go on", description: still })
     : toast.success({ id: "approval-went-on", title: `${counted(wentOn, "run")} went on`, description: waiting > 0 ? still : "Their results will be on the Review page, under Finished." });
@@ -142,7 +142,7 @@ export const FactoryApproval = Html.component({
         ),
       waiting > 0 &&
         h.div.class("flex flex-wrap items-center gap-2 text-xs").children(
-          h.span.class("mr-1 text-amber-300").children(`${counted(waiting, "run")} ${waiting === 1 ? "waits" : "wait"} for you`),
+          h.span.class("mr-1 text-amber-300").children(`${counted(waiting, "run waits", "runs wait")} for you`),
           Button(h, { variant: "outline", size: "xs" }).on("click", Message.OpenedReviews()).children("Review them"),
           mode !== "needs_human_approve" &&
             Button(h, { variant: "outline", size: "xs", props: { disabled: model.lettingGo } })

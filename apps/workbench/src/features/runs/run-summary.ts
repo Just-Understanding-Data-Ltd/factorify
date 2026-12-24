@@ -8,7 +8,7 @@ import { RUN_WAITING_FOR_HUMAN, stepWords, workedMs } from "../../lib/run-status
 import type { WorkflowHierarchyData } from "../../lib/types";
 
 /** One thing to know of a run. */
-export interface RunFact {
+interface RunFact {
   readonly label: string;
   readonly value: string;
   /** What else there is to say of it. */

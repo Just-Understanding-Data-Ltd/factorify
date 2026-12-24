@@ -6,7 +6,7 @@ import { toast, ToastProvider } from "../../components/ui/sonner";
 import { refresh } from "../../lib/queries";
 import type { WebhookTriggerView } from "../../lib/types";
 import { anyAnswer, button, escaped } from "../../testing";
-import { busy, factories, factoryRow } from "../../testing/fixtures";
+import { busy, factories, factoryRow, webhookView } from "../../testing/fixtures";
 import { WebhookForm, WebhookFormEvents } from "./components/webhook-form";
 import { WebhookTest, WebhookTestEvents } from "./components/webhook-test";
 import { DeleteWebhookCommand, UpdateWebhookCommand } from "./queries";
@@ -15,12 +15,7 @@ import { WebhooksSection } from "./webhooks-section";
 const { text } = Locator;
 const { role } = HtmlLocator;
 const now = Date.parse("2026-12-21T15:30:00.000Z");
-const at = "2026-12-21T07:00:00.000Z";
-const site: WebhookTriggerView = {
-  id: "wh-1", name: "Site", factoryId: "articles", queueId: "default", armId: "auto", secretHint: "whse••••85bb", signatureHeader: "x-factorify-signature", idempotencyHeader: "x-delivery-id",
-  filterRules: [{ path: "event", op: "eq", value: "post.published" }], payloadMap: [], enabled: true, totalDeliveries: 15, matchedDeliveries: 12, lastDeliveryAt: "2026-12-21T13:30:00.000Z",
-  ingestPath: "/v1/webhooks/wh-1/ingest", createdAt: at, updatedAt: at, obstacle: null,
-};
+const site = webhookView({ filterRules: [{ path: "event", op: "eq", value: "post.published" }], totalDeliveries: 15, matchedDeliveries: 12, lastDeliveryAt: "2026-12-21T13:30:00.000Z" });
 const form: WebhookTriggerView = { ...site, id: "wh-2", name: "Contact form", factoryId: "clips", filterRules: [], enabled: false, totalDeliveries: 0, matchedDeliveries: 0, lastDeliveryAt: null, ingestPath: "/v1/webhooks/wh-2/ingest" };
 
 const open = (webhooks: ReadonlyArray<WebhookTriggerView>, origin = "https://factory.example") =>

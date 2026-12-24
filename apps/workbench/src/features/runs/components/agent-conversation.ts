@@ -14,7 +14,7 @@ import { DraftSchema, lookedAfter, whyClosed } from "@wb/features/runs/agent-tur
 import { AgentThread } from "@wb/features/runs/components/agent-thread";
 import { ClosedConversation, ConversationComposer } from "@wb/features/runs/components/conversation-composer";
 import { ConversationMenu, ConversationTitle } from "@wb/features/runs/components/conversation-head";
-import { PendingReview } from "@wb/features/runs/components/conversation-review";
+import { PendingReview, Verdict } from "@wb/features/runs/components/conversation-review";
 import { contextUsage } from "@wb/features/runs/context-usage";
 import { conversationArgs, ConversationQuery, WorkflowHierarchyQuery } from "@wb/features/runs/queries";
 import { agentInWords, agentName, agentsAsked, conversationAt, conversationsOf, conversationState, type ConversationState } from "@wb/lib/conversations";
@@ -24,10 +24,9 @@ import { XIcon } from "@wb/lib/icons";
 import { refresh } from "@wb/lib/queries";
 import { answeredBy, lastLoaded } from "@wb/lib/results";
 import { factoryPage, navigatePush, WorkbenchRoute } from "@wb/lib/routes";
+import { VERDICT_WORDS } from "@wb/lib/run-status";
 import type { WorkflowHierarchyData } from "@wb/lib/types";
-
-const Verdict = Schema.Literals(["good", "bad", "rewind"]);
-const SAID_OF: Readonly<Record<typeof Verdict.Type, string>> = { good: "Approved", bad: "Rejected", rewind: "Sent back" };
+import { sentence } from "@wb/lib/utils";
 
 const Message = UiSchema.TaggedEnum({
   Ticked: {},
@@ -133,7 +132,7 @@ export const AgentConversation = Html.component({
           ),
         );
       },
-      Told: ({ verdict }) => $.send(ToastProvider, toast.success({ id: "conversation-review", title: SAID_OF[verdict] })).evolve({ isDeciding: false }),
+      Told: ({ verdict }) => $.send(ToastProvider, toast.success({ id: "conversation-review", title: sentence(VERDICT_WORDS[verdict]) })).evolve({ isDeciding: false }),
       NotTold: ({ why }) => $.send(ToastProvider, toast.error({ id: "conversation-review", title: "The review was not taken", description: why })).evolve({ isDeciding: false }),
       WentTo: ({ route }) => $.run(navigatePush(route)),
       AskedToClose: ({ byButton }) => (byButton || !$.model.hasDraft || $.model.isWarned ? $.evolve({ isOpen: false }) : $.evolve({ isWarned: true })),

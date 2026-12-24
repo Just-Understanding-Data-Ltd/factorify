@@ -13,7 +13,7 @@ import { Button } from "@wb/components/ui/button";
 import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { toast, ToastProvider } from "@wb/components/ui/sonner";
 import { Textarea } from "@wb/components/ui/textarea";
-import { type Draft, DraftSchema, emptyDraft, isBlank, messageOf } from "@wb/features/runs/agent-turn";
+import { type Draft, DraftSchema, isBlank, messageOf } from "@wb/features/runs/agent-turn";
 import { ResumeRunCommand, UploadAttachmentsCommand } from "@wb/features/runs/queries";
 import { ContextUseSchema } from "@wb/lib/conversations";
 import { untilAnswered } from "@wb/lib/field-schemas";
@@ -83,10 +83,7 @@ export const ConversationComposer = Html.component({
   message: Message,
   events: ComposerEvents,
 }).make({
-  init: () => {
-    const { text, files, protocol } = emptyDraft;
-    return { draft: { text, files, protocol }, doing: null, problem: null, isOver: false, byTouch: false };
-  },
+  init: () => ({ draft: { text: "", files: [], protocol: null }, doing: null, problem: null, isOver: false, byTouch: false }),
   update: ($, message) => {
     const { draft, doing } = $.model;
     const { runId, stageId, sessionId, isRunning, copy } = $.props;

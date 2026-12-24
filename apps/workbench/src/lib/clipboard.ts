@@ -6,7 +6,7 @@ import { Effect } from "effect";
  * What is copied is the text itself, not how the page shows it. When the browser refuses this as well,
  * the element that shows the text stays selected, for a person to copy.
  */
-export const copyAsSelected = (text: string, shownIn?: string): boolean => {
+const copyAsSelected = (text: string, shownIn?: string): boolean => {
   const shown = shownIn === undefined ? null : document.getElementById(shownIn);
   const selection = getSelection();
   const give = (event: ClipboardEvent) => {

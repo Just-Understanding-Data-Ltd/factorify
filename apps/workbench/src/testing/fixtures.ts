@@ -4,7 +4,7 @@ import type { AnswerOf, controlPlaneContracts as cp } from "@factorify/applicati
 import { defaultWorkflowDetailViewConfig, type Finding } from "@factorify/application/control-plane/schemas";
 import { type RunEntry, RunEntrySchema } from "@factorify/sdk/protocol";
 import { WorkbenchApiError } from "../lib/errors";
-import type { ApprovalRow, BanditArmRow, BanditsPageData, FactoryRow, GepaState, NotificationRow, OutcomesData, ProviderCredentialView, RunActivityRow, RunRow, Supervision, WorkerRow, WorkflowHierarchyData } from "../lib/types";
+import type { ApprovalRow, BanditArmRow, BanditsPageData, FactoryRow, GepaState, NotificationRow, OutcomesData, ProviderCredentialView, RunActivityRow, RunRow, Supervision, WebhookTriggerView, WorkerRow, WorkflowHierarchyData, WorkflowScheduleRow } from "../lib/types";
 
 type EntryJson = typeof RunEntrySchema.Encoded;
 const decodeEntry = Schema.decodeSync(RunEntrySchema);
@@ -128,6 +128,21 @@ export const supervision = (over: Partial<Supervision> = {}): Supervision => ({
   settings: { agent: { name: "supervisor", instanceId: "claude", model: "opus" }, every: "30 minutes", prompt: "Look at the articles made since your last look." },
   isOn: true, nextLookAt: "2026-12-23T03:40:00Z", notStarted: null, doing: null, isEnding: false, stopped: null, launches: [],
   ...over,
+});
+
+/** A schedule for seven each morning, that has not started a run. */
+export const scheduleRow = (over: Partial<WorkflowScheduleRow> = {}): WorkflowScheduleRow => ({
+  id: "sch-1", name: "Tides", factory_id: "articles", queue_id: "default", arm_id: "auto", cron_expr: "0 7 * * *", timezone: "Europe/London", status: "active", overlap_policy: "skip",
+  batch_size: 1, priority: "normal", payload_json: "{}", next_run_at: "2026-12-21T07:00:00.000Z", last_run_at: null, last_run_id: null, total_runs: 0, skipped_runs: 0, buffered_pending: 0,
+  last_error: null, created_at: "2026-12-21T06:00:00.000Z", updated_at: "2026-12-21T06:00:00.000Z", upcomingRuns: ["2026-12-21T07:00:00.000Z"], lastRuns: [], openRuns: { count: 0, oldest: null }, obstacle: null,
+  ...over,
+});
+
+/** A webhook that lets every call through, and was not called yet. */
+export const webhookView = (over: Partial<WebhookTriggerView> = {}): WebhookTriggerView => ({
+  id: "wh-1", name: "Site", factoryId: "articles", queueId: "default", armId: "auto", secretHint: "whse••••85bb", signatureHeader: "x-factorify-signature", idempotencyHeader: "x-delivery-id",
+  filterRules: [], payloadMap: [], enabled: true, totalDeliveries: 0, matchedDeliveries: 0, lastDeliveryAt: null, ingestPath: "/v1/webhooks/wh-1/ingest",
+  createdAt: "2026-12-01T07:00:00Z", updatedAt: "2026-12-01T07:00:00Z", obstacle: null, ...over,
 });
 
 export const nobodySaidAnything: AnswerOf<typeof cp.annotations.listAnnotations> = {

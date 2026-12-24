@@ -44,6 +44,16 @@ export const UnfinishedButton = <Msg>(h: Html.H<Msg>, only: boolean, onToggle: M
 export const OrderButton = <Msg>(h: Html.H<Msg>, newestFirst: boolean, onToggle: Msg) =>
   Button(h, { variant: "outline", size: "xs" }).on("click", onToggle).children(newestFirst ? "Newest first" : "Oldest first");
 
+/** For a column that is not shown where the table has too little room for it. What an open row says has it too. */
+export const ROOMY = "hidden @2xl:table-cell";
+export const WIDE = "hidden @5xl:table-cell";
+
+/** Makes the cells of a row, each with the classes that it has besides. */
+export const cellsOf =
+  <Msg>(h: Html.H<Msg>) =>
+  (...classes: ReadonlyArray<string>) =>
+    TableCell(h, { class: cn("text-xs tabular-nums", ...classes) });
+
 /** What a column is called: nothing for the one with the arrow. Its class is that of its cells, where they do not always show. */
 type Column = string | { readonly name: string; readonly class: string };
 

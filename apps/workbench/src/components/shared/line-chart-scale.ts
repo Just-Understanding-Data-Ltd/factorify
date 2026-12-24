@@ -1,7 +1,7 @@
 /** Where everything in a line chart goes, in hundredths of its width and height, so that it fits a frame of any size. */
 import { fmtNumber } from "@wb/lib/format";
 
-export interface Scale {
+interface Scale {
   readonly min: number;
   readonly max: number;
   /** The numbers that are marked on it, the lowest first. */

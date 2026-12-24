@@ -1,6 +1,5 @@
 import { type WorkflowViewTabId, WorkflowViewTabIdSchema } from "@factorify/application/control-plane/schemas";
-import { Option, Schema } from "effect";
-import { AsyncResult } from "effect/reactivity";
+import { Schema } from "effect";
 import { Head } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { AgentConversation } from "@wb/features/runs/components/agent-conversation";
@@ -31,7 +30,7 @@ import {
   signalDraftFor,
 } from "@wb/features/runs/components/send-signal-modal";
 import { TimelineWaterfall } from "@wb/features/runs/components/timeline-waterfall";
-import { WorkflowDetailTabBar } from "@wb/features/runs/components/workflow-detail-tabs";
+import { WorkflowDetailTabBar, type WorkflowTabItem } from "@wb/features/runs/components/workflow-detail-tabs";
 import { WorkflowInputResultsPanel } from "@wb/features/runs/components/workflow-input-results";
 import { WorkflowSummaryHeader } from "@wb/features/runs/components/workflow-summary-header";
 import { showRow } from "@wb/features/runs/components/history-table";
@@ -47,7 +46,7 @@ import {
   WorkflowHierarchyQuery,
 } from "@wb/features/runs/queries";
 import { refresh } from "@wb/lib/queries";
-import { answeredBy, lastLoaded, whyNotLoaded } from "@wb/lib/results";
+import { answeredBy, lastLoaded, lastRead, whyNotLoaded } from "@wb/lib/results";
 import { NullableString, untilAnswered } from "@wb/lib/field-schemas";
 import { type DetailAction, DetailMsg } from "@wb/features/runs/workflow-detail-message";
 import { navigatePush, openRun, reviewRun, WorkbenchRoute } from "@wb/lib/routes";
@@ -250,10 +249,9 @@ export const WorkflowDetailPage = Html.component({
     });
   },
   view: (h, model) => {
-    const latest = h.queries.hierarchy;
-    /** What was read last, also when it can't be read again: a message or a remark that is being written stays where it is. */
-    const read = AsyncResult.isFailure(latest) ? Option.getOrElse(latest.previousSuccess, () => latest) : latest;
-    return QueryView(h, read, {
+    const why = whyNotLoaded(h.queries.hierarchy);
+    // Also when it can't be read again: a message or a remark that is being written stays where it is.
+    return QueryView(h, lastRead(h.queries.hierarchy), {
       errorTitle: "This run can't be shown",
       onRetry: DetailMsg.Refresh(),
       render: (data) => {
@@ -275,7 +273,7 @@ export const WorkflowDetailPage = Html.component({
         };
 
         const viewCfg = data.workflowViewConfig;
-        const allTabs: ReadonlyArray<{ readonly id: WorkflowViewTabId; readonly label: string; readonly count?: number }> = [
+        const allTabs: ReadonlyArray<WorkflowTabItem> = [
           entries
             ? { id: "compact", label: "Entries", count: currentEntries(entries).length }
             : { id: "compact", label: "Activities", count: groups.length },
@@ -287,7 +285,7 @@ export const WorkflowDetailPage = Html.component({
         const effectiveTab: WorkflowViewTabId = tabs.some((tab) => tab.id === wantedTab) ? wantedTab : (tabs[0]?.id ?? "compact");
 
         return h.div.class("space-y-3").children(
-          AsyncResult.isFailure(latest) ? LoadProblem(h, { title: "This may be out of date", why: whyNotLoaded(latest), onRetry: DetailMsg.Refresh() }) : null,
+          why === null ? null : LoadProblem(h, { title: "This may be out of date", why, onRetry: DetailMsg.Refresh() }),
 
           WorkflowSummaryHeader(h, {
             data,

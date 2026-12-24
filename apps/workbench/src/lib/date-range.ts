@@ -11,7 +11,7 @@ export const dayIn = (at: number | string, timeZone: string): string => DateTime
 
 const RANGE_NAMES = ["today", "yesterday", "this-week", "last-7-days", "last-week", "last-14-days", "this-month", "last-30-days", "last-month", "all-time"] as const;
 const RangeNameSchema = Schema.Literals(RANGE_NAMES);
-export type RangeName = typeof RangeNameSchema.Type;
+type RangeName = typeof RangeNameSchema.Type;
 const isRangeName = Schema.is(RangeNameSchema);
 
 const TITLES: Readonly<Record<RangeName, string>> = {

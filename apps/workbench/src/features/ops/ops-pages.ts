@@ -13,11 +13,14 @@ import { sessionColumns, sessionWords } from "@wb/features/ops/session-rows";
 import { refresh } from "@wb/lib/queries";
 import { navigatePush, navigateTable, openConversation, openRun, runHref, WorkbenchRoute } from "@wb/lib/routes";
 
-const EventsMsg = UiSchema.TaggedEnum({
+/** The events and the audit log are each read a page at a time. */
+const LogMsg = UiSchema.TaggedEnum({
   Refresh: {},
   TableChanged: { change: TableChange },
   PageTurned: { next: Schema.NullOr(Schema.String) },
 });
+/** Where the pages before this one begin. */
+const LogModel = Schema.Struct({ history: Schema.Array(Schema.String) });
 
 /** The id of a run, as a link to it, and under it the step that a row is about. */
 const RunLink = <Msg>(h: Html.H<Msg>, runId: string, stageId: string | null) =>
@@ -29,8 +32,8 @@ const RunLink = <Msg>(h: Html.H<Msg>, runId: string, stageId: string | null) =>
 export const EventsPage = Html.component({
   name: "EventsPage",
   props: WorkbenchRoute.cases.Events.fields.search,
-  model: Schema.Struct({ history: Schema.Array(Schema.String) }),
-  message: EventsMsg,
+  model: LogModel,
+  message: LogMsg,
   queries: {
     page: { query: EventsLogQuery, args: ({ props }) => ({ eventType: props.type, cursor: props.cursor }) },
   },
@@ -38,7 +41,7 @@ export const EventsPage = Html.component({
   init: () => ({ history: [] }),
   head: () => [Head.title("Events · Factorify")],
   update: ($, msg) =>
-    EventsMsg.match(msg, {
+    LogMsg.match(msg, {
       Refresh: () => $.run(refresh("events")),
       TableChanged: ({ change }) => $.run(navigateTable(change, WorkbenchRoute.Events({ search: mergeUrlSearch($.props, change.search) }))),
       PageTurned: ({ next }) => {
@@ -51,14 +54,14 @@ export const EventsPage = Html.component({
       PageHeader(h, {
         title: "Events",
         text: h.props.type ? `Only ${h.props.type}.` : "What the control plane, its workers and people did, the newest first.",
-        onRefresh: EventsMsg.Refresh(),
+        onRefresh: LogMsg.Refresh(),
       }),
       QueryView(h, h.queries.page, {
-        onRetry: EventsMsg.Refresh(),
+        onRetry: LogMsg.Refresh(),
         emptyTitle: "No events logged yet",
         isEmpty: (p) => p.events.length === 0,
         render: (p) => {
-          const columns: ReadonlyArray<DataTableColumn<FactoryEventRow, typeof EventsMsg.Type>> = [
+          const columns: ReadonlyArray<DataTableColumn<FactoryEventRow, typeof LogMsg.Type>> = [
             {
               id: "event_type",
               header: "Event",
@@ -84,8 +87,8 @@ export const EventsPage = Html.component({
             columns,
             search: { placeholder: "Search by event, run or who did it", words: (e) => [e.event_type, e.actor, e.run_id, e.stage_id] },
             url: readTableUrlState(h.props, "ts"),
-            onChange: (change) => EventsMsg.TableChanged({ change }),
-            cursor: { history: model.history, page: p, onTurn: (next) => EventsMsg.PageTurned({ next }) },
+            onChange: (change) => LogMsg.TableChanged({ change }),
+            cursor: { history: model.history, page: p, onTurn: (next) => LogMsg.PageTurned({ next }) },
           });
         },
       }),
@@ -157,17 +160,11 @@ export const SessionsPage = Html.component({
   },
 });
 
-const AuditMsg = UiSchema.TaggedEnum({
-  Refresh: {},
-  TableChanged: { change: TableChange },
-  PageTurned: { next: Schema.NullOr(Schema.String) },
-});
-
 export const AuditPage = Html.component({
   name: "AuditPage",
   props: WorkbenchRoute.cases.Audit.fields.search,
-  model: Schema.Struct({ history: Schema.Array(Schema.String) }),
-  message: AuditMsg,
+  model: LogModel,
+  message: LogMsg,
   queries: {
     page: { query: AuditLogQuery, args: ({ props }) => ({ cursor: props.cursor }) },
   },
@@ -175,7 +172,7 @@ export const AuditPage = Html.component({
   init: () => ({ history: [] }),
   head: () => [Head.title("Audit log · Factorify")],
   update: ($, msg) =>
-    AuditMsg.match(msg, {
+    LogMsg.match(msg, {
       Refresh: () => $.run(refresh("audit")),
       TableChanged: ({ change }) => $.run(navigateTable(change, WorkbenchRoute.Audit({ search: mergeUrlSearch($.props, change.search) }))),
       PageTurned: ({ next }) => {
@@ -185,13 +182,13 @@ export const AuditPage = Html.component({
     }),
   view: (h, model) => {
     return h.div.class("space-y-4").children(
-      PageHeader(h, { title: "Audit log", text: "What was changed and by whom, the newest first. Nothing in it can be changed.", onRefresh: AuditMsg.Refresh() }),
+      PageHeader(h, { title: "Audit log", text: "What was changed and by whom, the newest first. Nothing in it can be changed.", onRefresh: LogMsg.Refresh() }),
       QueryView(h, h.queries.page, {
-        onRetry: AuditMsg.Refresh(),
+        onRetry: LogMsg.Refresh(),
         emptyTitle: "No audit records yet",
         isEmpty: (p) => p.items.length === 0,
         render: (p) => {
-          const columns: ReadonlyArray<DataTableColumn<AuditRow, typeof AuditMsg.Type>> = [
+          const columns: ReadonlyArray<DataTableColumn<AuditRow, typeof LogMsg.Type>> = [
             { id: "action", header: "Action", sortValue: (a) => a.action, cellClass: "font-mono", render: (a) => a.action },
             { id: "actor", header: "By", sortValue: (a) => a.actor, render: (a) => a.actor },
             {
@@ -211,8 +208,8 @@ export const AuditPage = Html.component({
             columns,
             search: { placeholder: "Search by action, id or who did it", words: (a) => [a.action, a.actor, a.resource_id] },
             url: readTableUrlState(h.props, "ts"),
-            onChange: (change) => AuditMsg.TableChanged({ change }),
-            cursor: { history: model.history, page: p, onTurn: (next) => AuditMsg.PageTurned({ next }) },
+            onChange: (change) => LogMsg.TableChanged({ change }),
+            cursor: { history: model.history, page: p, onTurn: (next) => LogMsg.PageTurned({ next }) },
           });
         },
       }),

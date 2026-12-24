@@ -6,17 +6,13 @@ import { describe, it } from "vitest";
 import { toast, ToastProvider } from "../../../components/ui/sonner";
 import type { WebhookTriggerView } from "../../../lib/types";
 import { anyAnswer, button, choice, escaped } from "../../../testing";
-import { armRow, banditsData, busy, factories, factoryRow } from "../../../testing/fixtures";
+import { armRow, banditsData, busy, factories, factoryRow, webhookView } from "../../../testing/fixtures";
 import { CreateWebhookCommand, UpdateWebhookCommand } from "../queries";
 import { WebhookForm, WebhookFormEvents } from "./webhook-form";
 
 const { text } = Locator;
 const { role } = HtmlLocator;
-const at = "2026-12-21T07:00:00.000Z";
-const saved: WebhookTriggerView = {
-  id: "wh-1", name: "Site", factoryId: "articles", queueId: "default", armId: "arm-2", secretHint: "whse••••85bb", signatureHeader: "x-factorify-signature", idempotencyHeader: "x-delivery-id",
-  filterRules: [{ path: "event", op: "eq", value: "post.published" }], payloadMap: [], enabled: true, totalDeliveries: 4, matchedDeliveries: 2, lastDeliveryAt: at, ingestPath: "/v1/webhooks/wh-1/ingest", createdAt: at, updatedAt: at,
-};
+const saved = webhookView({ armId: "arm-2", filterRules: [{ path: "event", op: "eq", value: "post.published" }], totalDeliveries: 4, matchedDeliveries: 2 });
 const arms = [armRow(), armRow({ id: "arm-2", slug: "warm" }), armRow({ id: "arm-4", slug: "sharp", factory_id: "clips" })];
 
 const start = (webhook: WebhookTriggerView | null) => HtmlScene.start(WebhookForm, { saved: webhook });

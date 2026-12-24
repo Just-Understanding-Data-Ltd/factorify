@@ -1,3 +1,5 @@
+import type { Annotation } from "@factorify/sdk/protocol";
+
 export const RUN_WAITING_FOR_HUMAN = "waiting-human-review";
 
 /** The statuses whose own name does not say to a person what it means. */
@@ -9,6 +11,17 @@ const CALLED: Readonly<Record<string, string>> = {
 
 /** A status in words. */
 export const statusWords = (status: string): string => CALLED[status] ?? status.replace(/[_-]/g, " ");
+
+/** What a person said of a run, in words. */
+export const VERDICT_WORDS: Readonly<Record<Annotation["verdict"], string>> = {
+  good: "approved",
+  bad: "rejected",
+  rewind: "sent back",
+  note: "note",
+  better: "better of two",
+  worse: "worse of two",
+  same: "no difference",
+};
 
 /**
  * The step a run is at, or null for one that has not started. Runs made before workflows were code
@@ -46,7 +59,3 @@ export const workedMs = ({ worked_ms: before = null, working_since: since = null
 /** A step's state from its span. The control plane writes "ok" and "error"; older spans hold run words. */
 export const spanStatus = (status: string): "completed" | "failed" | "running" =>
   status === "ok" || status === "passed" ? "completed" : status === "error" || status === "failed" ? "failed" : "running";
-
-/** How long a run took, or has taken so far. */
-export const runDurationMs = ({ created_at: made, updated_at: updated }: { readonly created_at: string; readonly updated_at: string }): number =>
-  Math.max(0, Date.parse(updated) - Date.parse(made));

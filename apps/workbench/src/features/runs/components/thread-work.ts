@@ -32,10 +32,13 @@ const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-inset focus-
 const spent = (ms: number) => (ms >= 10_000 && ms < 59_500 ? `${Math.round(ms / 1000)}s` : fmtDuration(ms));
 
 /** What a person opened of the work, by the keys of its groups and steps. */
-export interface OpenWork<Msg> {
+interface OpenWork<Msg> {
   readonly isOpen: (key: string) => boolean;
   readonly toggle: (key: string) => Msg;
 }
+
+/** An icon in the margin of the steps, and beside it what is said. */
+const Aside = <Msg>(h: Html.H<Msg>, icon: IconData, looks = "opacity-70") => h.span.class("flex size-6 shrink-0 items-center justify-center").children(Icon(h, icon, { class: cn("size-4", looks) }));
 
 /** One line of work. Its words shimmer while it goes on. */
 const Line = <Msg>(
@@ -55,7 +58,7 @@ const Line = <Msg>(
     .class(cn("group/line flex min-h-7 w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-0.5 text-left text-sm leading-relaxed text-muted-foreground transition-colors select-none hover:text-foreground/90", FOCUS))
     .on("click", onToggle)
     .children(
-      h.span.class("flex size-6 shrink-0 items-center justify-center").children(Icon(h, icon, { class: cn("size-4", state === "failed" ? "text-destructive/70" : "opacity-70") })),
+      Aside(h, icon, state === "failed" ? "text-destructive/70" : "opacity-70"),
       h.span.class(cn("min-w-0 truncate", state === "live" && "thread-live")).children(words),
       beside,
       Icon(h, ChevronRightIcon, {
@@ -68,11 +71,12 @@ const Line = <Msg>(
 
 const MONO = "font-mono text-[0.6875rem] leading-relaxed whitespace-pre-wrap wrap-anywhere";
 const SCROLLS = "overflow-auto [scrollbar-width:thin]";
+const FRAME = "ms-7 mt-0.5 mb-2 overflow-hidden rounded-lg border border-border bg-input/15 select-text";
 
 /** What was asked over what came of it. */
 const Panel = <Msg>(h: Html.H<Msg>, { asked, command, output, state }: { readonly asked: View.Content<Msg>; /** The command, which can be copied. */ readonly command?: { readonly id: string; readonly text: string }; readonly output: string | null; readonly state: WorkState }) => {
   const nothing = state === "live" ? "Nothing came out of it yet." : "No output.";
-  return h.div.class("ms-7 mt-0.5 mb-2 overflow-hidden rounded-lg border border-border bg-input/15 select-text").children(
+  return h.div.class(FRAME).children(
     h.div.class("flex items-start gap-2 bg-foreground/[0.04] py-1.5 pr-1.5 pl-3").children(
       h.div.class(cn(SCROLLS, "max-h-40 min-w-0 flex-1 py-0.5")).children(asked),
       command === undefined ? null : CopyButton(h, { key: command.id, props: { text: command.text, label: "Copy command" } }),
@@ -93,7 +97,7 @@ const LINE_LOOKS: Readonly<Record<ChangedLine["sign"], string>> = {
 
 const Changes = <Msg>(h: Html.H<Msg>, { path, lines, output, state }: { readonly path: string; readonly lines: ReadonlyArray<ChangedLine>; readonly output: string | null; readonly state: WorkState }) => {
   const name = path.split("/").at(-1) ?? "";
-  return h.div.class("ms-7 mt-0.5 mb-2 overflow-hidden rounded-lg border border-border bg-input/15 select-text").children(
+  return h.div.class(FRAME).children(
     h.div.class("truncate bg-foreground/[0.04] px-3 py-1.5 font-mono text-[0.6875rem]").attr("title", path).children(
       h.span.class("text-muted-foreground").children(path.slice(0, path.length - name.length)),
       h.span.class("text-foreground/90").children(name),
@@ -196,9 +200,6 @@ export const Work = <Msg>(h: Html.H<Msg>, { id, steps, work }: { readonly id: st
       : null,
   );
 };
-
-/** An icon in the margin of the steps, and beside it what is said. */
-const Aside = <Msg>(h: Html.H<Msg>, icon: IconData, looks = "opacity-70") => h.span.class("flex size-6 shrink-0 items-center justify-center").children(Icon(h, icon, { class: cn("size-4", looks) }));
 
 /** What the agent does while there is no step or text to show for it. */
 export const Thinking = <Msg>(h: Html.H<Msg>) =>

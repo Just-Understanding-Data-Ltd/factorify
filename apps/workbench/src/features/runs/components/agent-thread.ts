@@ -2,8 +2,7 @@
  * A conversation with an agent, from its first message to the newest. It opens at the end and stays there while more
  * comes in, for as long as the reader does, and it draws only what can be seen.
  */
-import { Cause, Clock, Effect, Option, Schedule, Schema, Stream } from "effect";
-import { AsyncResult } from "effect/reactivity";
+import { Effect, Schema, Stream } from "effect";
 import { Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { VirtualList, VirtualListScrollTarget } from "effect/ui/kit";
@@ -14,11 +13,11 @@ import { AgentAnswer, PersonMessage, StepPrompt } from "@wb/features/runs/compon
 import { Compacted, Note, Thinking, TurnError, TurnTime, Work } from "@wb/features/runs/components/thread-work";
 import { conversationArgs, ConversationQuery } from "@wb/features/runs/queries";
 import { type ThreadRow, threadRows } from "@wb/features/runs/thread-rows";
-import type { WorkbenchApiError } from "@wb/lib/errors";
+import { clock } from "@wb/lib/clock";
 import { Icon } from "@wb/lib/icon";
 import { AlertCircleIcon, ChevronDownIcon, RefreshCcwIcon } from "@wb/lib/icons";
 import { refresh } from "@wb/lib/queries";
-import { lastLoaded } from "@wb/lib/results";
+import { lastLoaded, whyNotLoaded } from "@wb/lib/results";
 import { toggled } from "@wb/lib/utils";
 
 /** An answer after which a copy of the conversation goes its own way, and when it was given. */
@@ -39,14 +38,7 @@ export const AgentThreadEvents = UiSchema.TaggedEnum({ AskedToCopy: CopyPoint })
 /** The list needs a moment to draw what a person opened or closed. */
 const settles = Subscription.make("workbench/ThreadSettles", Stream.fromEffect(Effect.sleep("300 millis")).pipe(Stream.map(() => Message.Settled())));
 
-const clock = Subscription.make(
-  "workbench/ThreadClock",
-  Stream.fromEffectSchedule(Clock.currentTimeMillis, Schedule.spaced("1 second")).pipe(Stream.map((now) => Message.Ticked({ now }))),
-);
-
 const LANE = "mx-auto w-full max-w-[46rem]";
-
-const reasonOf = (cause: Cause.Cause<WorkbenchApiError>) => Option.match(Cause.findErrorOption(cause), { onNone: () => Cause.pretty(cause), onSome: ({ message }) => message });
 
 export const AgentThread = Html.component({
   name: "AgentThread",
@@ -83,7 +75,7 @@ export const AgentThread = Html.component({
   },
 }).make({
   init: () => ({ toggled: [], isSettling: false, atEnd: true, jumps: 0, now: null }),
-  subscriptions: ({ props, model }) => [...(props.isLive ? [clock] : []), ...(model.isSettling ? [settles] : [])],
+  subscriptions: ({ props, model }) => [...(props.isLive ? [clock("workbench/ThreadClock", "1 second", (now) => Message.Ticked({ now }))] : []), ...(model.isSettling ? [settles] : [])],
   update: {
     Toggled: ($, { key }) => $.evolve({ toggled: toggled($.model.toggled, key), isSettling: true }),
     Settled: ($) => $.evolve({ isSettling: false }),
@@ -95,14 +87,14 @@ export const AgentThread = Html.component({
   },
   view: (h, model) => {
     const { agent, canCopy, empty, isLive } = h.props;
-    const result = h.queries.conversation;
-    const conversation = lastLoaded(result);
+    const conversation = lastLoaded(h.queries.conversation);
+    const why = whyNotLoaded(h.queries.conversation);
 
     const retry = () =>
       Button(h, { variant: "outline", size: "sm" }).on("click", () => Message.Retried()).children(Icon(h, RefreshCcwIcon), "Try again");
 
     if (conversation === null) {
-      if (!AsyncResult.isFailure(result)) {
+      if (why === null) {
         return h.div.class("flex-1 overflow-hidden px-4 py-5").attrs({ role: "status", "aria-label": "Loading the conversation" }).children(
           h.div.class(`${LANE} space-y-5`).children(
             Skeleton(h, { class: "ml-auto h-16 w-3/5 rounded-2xl" }),
@@ -113,7 +105,7 @@ export const AgentThread = Html.component({
       }
       return h.div.class("flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center").attr("role", "alert").children(
         Icon(h, AlertCircleIcon, { class: "size-5 text-destructive" }),
-        h.div.children(h.p.class("text-sm font-medium").children("The conversation could not be loaded"), h.p.class("mt-1 text-sm text-muted-foreground").children(reasonOf(result.cause))),
+        h.div.children(h.p.class("text-sm font-medium").children("The conversation could not be loaded"), h.p.class("mt-1 text-sm text-muted-foreground").children(why)),
         retry(),
       );
     }
@@ -184,9 +176,9 @@ export const AgentThread = Html.component({
               .on("click", () => Message.WentToEnd())
               .children(Icon(h, ChevronDownIcon), "Scroll to end"),
           ),
-      AsyncResult.isFailure(result)
-        ? h.div.class("flex items-center justify-center gap-3 border-t border-border/60 px-4 py-2 text-sm text-muted-foreground").attr("role", "alert").children(`What is new could not be loaded: ${reasonOf(result.cause)}`, retry())
-        : null,
+      why === null
+        ? null
+        : h.div.class("flex items-center justify-center gap-3 border-t border-border/60 px-4 py-2 text-sm text-muted-foreground").attr("role", "alert").children(`What is new could not be loaded: ${why}`, retry()),
     );
   },
 });

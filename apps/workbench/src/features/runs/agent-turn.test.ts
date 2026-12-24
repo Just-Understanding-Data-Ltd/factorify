@@ -1,9 +1,9 @@
 import { PROPOSAL_FACTORY_ID, SUPERVISOR_FACTORY_ID } from "@factorify/application/control-plane/schemas";
 import { describe, expect, it } from "vitest";
-import { type Draft, emptyDraft, messageOf, whyClosed } from "./agent-turn";
+import { type Draft, messageOf, whyClosed } from "./agent-turn";
 
 const image = { artifactId: "a1", mimeType: "image/png", filename: "tides.png", mediaUrl: "/f.png", bytes: 1, sha256: "ab" };
-const sent = (draft: Partial<Draft>, sessionId: string | null = "s1") => messageOf({ ...emptyDraft, ...draft }, { runId: "run_1", stageId: "draft", sessionId });
+const sent = (draft: Partial<Draft>, sessionId: string | null = "s1") => messageOf({ text: "", files: [], protocol: null, copy: null, ...draft }, { runId: "run_1", stageId: "draft", sessionId });
 
 describe("a message to an agent", () => {
   it("goes on with the conversation, from the step that it belongs to", () => {

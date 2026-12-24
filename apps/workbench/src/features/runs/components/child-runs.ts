@@ -1,15 +1,13 @@
 import type { Html } from "effect/ui/html";
 import { StatusBadge } from "@wb/components/shared/status-badge";
-import { TableCell, TableRow } from "@wb/components/ui/table";
+import { TableRow } from "@wb/components/ui/table";
 import { FoldingPanel } from "@wb/features/runs/components/folding-panel";
-import { HistoryTable } from "@wb/features/runs/components/history-table";
+import { cellsOf, HistoryTable, ROOMY } from "@wb/features/runs/components/history-table";
 import { flattenChildWorkflows } from "@wb/features/runs/workflow-history";
 import { fmtDateTime, fmtUsd } from "@wb/lib/format";
 import type { ChildWorkflowNode } from "@wb/lib/types";
-import { cn } from "@wb/lib/utils";
 
-/** Not shown where the table has too little room for them. The page of the child run has them too. */
-const ROOMY = "hidden @2xl:table-cell";
+/** It has fewer columns than the other tables, so one more of them fits sooner. */
 const WIDE = "hidden @4xl:table-cell";
 
 /** The runs that a run started, each above the ones that it started itself. Nothing for a run that started none. */
@@ -26,7 +24,7 @@ export const ChildRuns = <Msg>(
   const [first] = rows;
   if (first === undefined) return null;
 
-  const cell = (extra = "") => TableCell(h, { class: cn("text-xs tabular-nums", extra) });
+  const cell = cellsOf(h);
   return FoldingPanel(
     h,
     { name: "Child runs", count: rows.length, open: opts.open, onToggle: opts.onToggle },
@@ -48,10 +46,10 @@ export const ChildRuns = <Msg>(
                 .children(run.title || id),
             ),
             cell().children(StatusBadge(h, run.status)),
-            cell(cn(ROOMY, "text-muted-foreground")).children(run.parent_stage_id ?? "-"),
+            cell(ROOMY, "text-muted-foreground").children(run.parent_stage_id ?? "-"),
             cell(ROOMY).children(fmtUsd(run.cost_millicents)),
             cell(ROOMY).children(run.rubric_score === null ? "-" : String(run.rubric_score)),
-            cell(cn(WIDE, "text-muted-foreground")).children(fmtDateTime(run.created_at)),
+            cell(WIDE, "text-muted-foreground").children(fmtDateTime(run.created_at)),
           ),
     }),
   );

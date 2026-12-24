@@ -11,18 +11,16 @@ import { AlertCircleIcon, RefreshCcwIcon } from "@wb/lib/icons";
 import { whyNotLoaded } from "@wb/lib/results";
 
 /** Why something could not be loaded, and the way to try again. */
-export const LoadProblem = <Msg>(h: Html.H<Msg>, { onRetry, title, why }: { readonly title?: string | undefined; readonly why: string | null; readonly onRetry?: Msg | undefined }) =>
+export const LoadProblem = <Msg>(h: Html.H<Msg>, { onRetry, title, why }: { readonly title?: string | undefined; readonly why: string | null; readonly onRetry: Msg }) =>
   Alert(h, { variant: "destructive" }).children(
     Icon(h, AlertCircleIcon),
     AlertTitle(h).children(title ?? "Failed to load data"),
     AlertDescription(h).children(
       h.div.class("flex flex-wrap items-center justify-between gap-2").children(
         h.span.children(why),
-        onRetry
-          ? Button(h, { variant: "outline", size: "xs" })
-              .on("click", () => onRetry)
-              .children(Icon(h, RefreshCcwIcon, { class: "size-3" }), "Retry")
-          : null,
+        Button(h, { variant: "outline", size: "xs" })
+          .on("click", () => onRetry)
+          .children(Icon(h, RefreshCcwIcon, { class: "size-3" }), "Retry"),
       ),
     ),
   );
@@ -35,8 +33,8 @@ export function QueryView<A, Msg, R = never>(
     readonly emptyTitle?: string;
     readonly emptyDescription?: string;
     readonly errorTitle?: string;
-    readonly onRetry?: Msg;
-    readonly render: (value: A, waiting: boolean) => View.Content<Msg, R>;
+    readonly onRetry: Msg;
+    readonly render: (value: A) => View.Content<Msg, R>;
   },
 ): View.Content<Msg, R> {
   if (AsyncResult.isInitial(result)) {
@@ -55,5 +53,5 @@ export function QueryView<A, Msg, R = never>(
       ),
     );
   }
-  return opts.render(result.value, result.waiting);
+  return opts.render(result.value);
 }

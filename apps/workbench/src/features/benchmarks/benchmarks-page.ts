@@ -79,7 +79,7 @@ export const BenchmarksPage = Html.component({
       // One suite's cases must never show under another's name.
       dropPrevious: true,
     },
-    bandits: { query: BanditsQuery, args: () => ({ factoryId: undefined }) },
+    bandits: { query: BanditsQuery, args: () => ({}) },
     factories: { query: FactoriesQuery, args: () => ({}) },
   },
 }).make({

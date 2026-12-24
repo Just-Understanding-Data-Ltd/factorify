@@ -9,6 +9,7 @@ import { Dialog } from "@wb/components/ui/dialog";
 import { LabelledField } from "@wb/components/ui/labelled-field";
 import { Textarea } from "@wb/components/ui/textarea";
 import { actionsId } from "@wb/features/schedules/components/list-row";
+import { FormNotice } from "@wb/features/schedules/components/run-fields";
 import { RunLink } from "@wb/features/schedules/components/run-link";
 import { TestWebhookCommand } from "@wb/features/schedules/queries";
 import { exampleBody, obstacleInWords, verdictOn } from "@wb/features/schedules/webhook-words";
@@ -91,7 +92,7 @@ export const WebhookTest = Html.component({
           ],
         },
         h.div.class("space-y-4").children(
-          refused === undefined ? null : h.p.class("rounded-lg bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-200").children(refused),
+          FormNotice(h, refused),
           LabelledField(
             h,
             { label: "What to send", hint: h.span.class(TONES[verdict.tone]).children(verdict.text) },

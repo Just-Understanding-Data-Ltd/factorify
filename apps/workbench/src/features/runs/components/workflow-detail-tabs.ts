@@ -2,7 +2,7 @@ import type { WorkflowViewTabId } from "@factorify/application/control-plane/sch
 import type { Html } from "effect/ui/html";
 import { cn } from "@wb/lib/utils";
 
-interface WorkflowTabItem {
+export interface WorkflowTabItem {
   readonly id: WorkflowViewTabId;
   readonly label: string;
   readonly count?: number;
