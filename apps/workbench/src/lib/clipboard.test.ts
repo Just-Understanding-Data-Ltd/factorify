@@ -1,5 +1,5 @@
+import { describe, expect, it, vi } from "@effect/vitest";
 import { Effect } from "effect";
-import { describe, expect, it, vi } from "vitest";
 import { copies } from "./clipboard";
 import { copyText } from "./utils";
 
@@ -30,23 +30,23 @@ const withoutClipboard = (lets: boolean) => {
 };
 
 describe("copying a text", () => {
-  it("uses the clipboard of the browser", async () => {
+  it.effect("uses the clipboard of the browser", () => Effect.gen(function* () {
     const writeText = vi.fn(() => Promise.resolve());
     vi.stubGlobal("navigator", { clipboard: { writeText } });
-    expect(await Effect.runPromise(copies("pnpm test"))).toBe(true);
+    expect(yield* copies("pnpm test")).toBe(true);
     copyText("run_1");
     expect(writeText.mock.calls).toEqual([["pnpm test"], ["run_1"]]);
-  });
+  }));
 
   // A page has no clipboard when it was opened over plain http, unless on the computer that serves it.
-  it("goes the old way where there is none, and leaves nothing selected", async () => {
+  it.effect("goes the old way where there is none, and leaves nothing selected", () => Effect.gen(function* () {
     const { given, selection, body } = withoutClipboard(true);
-    expect(await Effect.runPromise(copies("two\nlines"))).toBe(true);
+    expect(yield* copies("two\nlines")).toBe(true);
     copyText("run_1");
     expect(given).toEqual(["two\nlines", "run_1"]);
     expect(selection.selectAllChildren).toHaveBeenCalledWith(body);
     expect(selection.removeAllRanges).toHaveBeenCalledTimes(2);
-  });
+  }));
 
   it("goes the old way when the browser refuses", async () => {
     const { given } = withoutClipboard(true);
@@ -56,12 +56,12 @@ describe("copying a text", () => {
     await vi.waitFor(() => expect(given).toEqual(["a secret", "run_1"]));
   });
 
-  it("says that it could not, and leaves the text selected where it is shown", async () => {
+  it.effect("says that it could not, and leaves the text selected where it is shown", () => Effect.gen(function* () {
     const { selection, shown } = withoutClipboard(false);
-    expect(await Effect.runPromise(copies("a secret", shown.id))).toBe(false);
+    expect(yield* copies("a secret", shown.id)).toBe(false);
     expect(selection.selectAllChildren).toHaveBeenCalledExactlyOnceWith(shown);
     expect(selection.removeAllRanges).not.toHaveBeenCalled();
-    expect(await Effect.runPromise(copies("a text that is not on the page"))).toBe(false);
+    expect(yield* copies("a text that is not on the page")).toBe(false);
     expect(selection.removeAllRanges).toHaveBeenCalledOnce();
-  });
+  }));
 });

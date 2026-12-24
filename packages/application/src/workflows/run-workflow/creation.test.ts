@@ -1,7 +1,7 @@
 import type { SQLOutputValue } from "node:sqlite";
+import { describe, expect, it, vi } from "@effect/vitest";
 import { defaultFactorifyConfig } from "@factorify/config";
 import { Effect, Schema } from "effect";
-import { describe, expect, it, vi } from "vitest";
 import { signWebhookPayload } from "@domains/factories";
 import { pinnedWorkflow, runInput } from "@domains/factory-runs";
 import { acceptedBy } from "@factorify/sdk/protocol";
@@ -20,7 +20,7 @@ const rubricOf = (manifestJson: SQLOutputValue | undefined) =>
   Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ rubric: Schema.Json })))(manifestJson).rubric;
 
 // @spec INV-DUR-006
-it("pins the factory's workflow and rubric on a run however it is created, over anything the caller supplies", () => Effect.runPromise(Effect.gen(function* () {
+it.effect("pins the factory's workflow and rubric on a run however it is created, over anything the caller supplies", () => Effect.gen(function* () {
   const t = yield* openWorkflowTest();
   const forged = { workflow: { name: "forged", version: 9 }, rubric: { passMark: 1, criteriaJson: "[]" } };
   yield* t.push("pushed", "fac", forged);
@@ -49,7 +49,7 @@ it("pins the factory's workflow and rubric on a run however it is created, over 
     if (pin.factoryId === "fac") expect(pin, id).toMatchObject({ workflow: ARTICLE, rubric: { passMark: 80, criteriaJson: '["clear"]' } });
   }
   expect([...pins.keys()].some((id) => id.startsWith("whrun"))).toBe(true);
-})));
+}));
 
 const runs = (t: WorkflowTest) => t.db.raw.prepare(`SELECT id FROM factory_runs ORDER BY id`).all().map((row) => row["id"]);
 /** What a refused call said. */
@@ -58,7 +58,7 @@ const refusal = <A, E extends { readonly code: string; readonly message: string 
 
 // SQLite reads no JSON of more than 1000 levels, and looks for the next run in what all queued runs were given.
 // @spec INV-DISPATCH-104
-it("refuses an input nested too deep to be read back, whoever sends it, and the other runs are still taken", () => Effect.runPromise(Effect.gen(function* () {
+it.live("refuses an input nested too deep to be read back, whoever sends it, and the other runs are still taken", () => Effect.gen(function* () {
   const t = yield* openWorkflowTest();
   yield* t.push("parent");
   const parent = yield* t.take("parent");
@@ -80,12 +80,12 @@ it("refuses an input nested too deep to be read back, whoever sends it, and the 
   // One that is only deep is a run like any other.
   expect(yield* deliver(nested(499))).toMatchObject({ status: "enqueued" });
   expect(yield* t.claim()).toMatchObject({ title: "Deep" });
-})));
+}));
 
 describe("a factory that cannot run", () => {
   const cannotRun = ["old", "no-such-factory"];
 
-  it("has every way of queueing a run refused as a bad request that names it", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("has every way of queueing a run refused as a bad request that names it", () => Effect.gen(function* () {
     const t = yield* openWorkflowTest();
     addStagesFactory(t.db, "old");
     yield* t.push("parent");
@@ -107,9 +107,9 @@ describe("a factory that cannot run", () => {
       }
     }
     expect(runs(t)).toEqual(["parent"]);
-  })));
+  }));
 
-  it("has a workflow that waits on a child of it told so", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("has a workflow that waits on a child of it told so", () => Effect.gen(function* () {
     const t = yield* openWorkflowTest();
     addStagesFactory(t.db, "old");
     yield* t.push("parent");
@@ -117,9 +117,9 @@ describe("a factory that cannot run", () => {
     const asked = yield* run.ask({ kind: "child", name: "part", factoryId: "old", title: "Part", input: {} });
     expect(asked).toMatchObject({ state: "ready", outcome: { ok: false, error: { signature: "child_refused" } } });
     expect(runs(t)).toEqual(["parent"]);
-  })));
+  }));
 
-  it("has a due schedule skipped, which says why, and a delivery refused without being remembered", () => Effect.runPromise(Effect.gen(function* () {
+  it.live("has a due schedule skipped, which says why, and a delivery refused without being remembered", () => Effect.gen(function* () {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(T0);
     const t = yield* openWorkflowTest();
@@ -144,7 +144,7 @@ describe("a factory that cannot run", () => {
     yield* registerVerticalPlugin(t.db, { id: "test", name: "Test", version: "2", rubrics: [], arms: [], factories: [factory("fac")] });
     expect(yield* deliver).toMatchObject({ status: "enqueued" });
     vi.useRealTimers();
-  })));
+  }));
 });
 
 describe("an input that its factory's workflow cannot read", () => {
@@ -169,7 +169,7 @@ describe("an input that its factory's workflow cannot read", () => {
   });
 
   // @spec INV-WF-126
-  it("is refused whichever way a run is asked for, in words that say all that is wrong, and nothing is written", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("is refused whichever way a run is asked for, in words that say all that is wrong, and nothing is written", () => Effect.gen(function* () {
     const t = yield* open;
     yield* t.push("parent");
     const why = `does not fit what "strict" takes: Missing key at ["topic"], Expected number at ["words"]`;
@@ -188,10 +188,10 @@ describe("an input that its factory's workflow cannot read", () => {
       state: "ready",
       outcome: { ok: false, error: { signature: "child_refused", message: `The input does not fit what "strict" takes: Expected object` } },
     });
-  })));
+  }));
 
   // @spec INV-WF-126
-  it("is told from one that fits, from one that was there before, and from what nobody can know", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("is told from one that fits, from one that was there before, and from what nobody can know", () => Effect.gen(function* () {
     const t = yield* open;
     // What the workflow does not name is no mistake: it takes no notice of it.
     const first = yield* t.items({ topic: "Tea", words: 3, extra: "more" });
@@ -204,10 +204,10 @@ describe("an input that its factory's workflow cannot read", () => {
     expect(yield* refusal(t.items({ topic: "Cake" }))).toContain(`Missing key at ["audience"]`);
     // The factory "fac" says nothing of what it takes.
     expect((yield* t.push("anything", "fac", { words: "many" })).enqueued).toEqual(["anything"]);
-  })));
+  }));
 
   // Every cell of a CSV is a text, so no CSV could start a run of a workflow that takes a number. Excel writes TRUE.
-  it("is not what stands in a CSV for a number, a yes or no or a list, which are taken for that where the workflow takes no text", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("is not what stands in a CSV for a number, a yes or no or a list, which are taken for that where the workflow takes no text", () => Effect.gen(function* () {
     const t = yield* open;
     yield* takes(t, Schema.Struct({ ...Article.fields, urgent: Schema.optionalKey(Schema.Boolean), sources: Schema.optionalKey(Schema.Array(Schema.String)), code: Schema.String, size: Schema.optionalKey(Schema.NullOr(Schema.Number)) }));
     const { enqueued } = yield* t.csv('title,topic,words,urgent,sources,code,size,extra\nTea,12,120,TRUE,"[""a"",""b""]",007,1.5,3\nMilk,true,,,,,null,\n');
@@ -219,11 +219,11 @@ describe("an input that its factory's workflow cannot read", () => {
     ]);
     expect(yield* refusal(t.csv("topic,code,words\nTea,1,1.5"))).toContain(`Expected an integer at ["words"]`);
     expect(yield* refusal(t.csv("topic,code,urgent\nTea,1,yes"))).toContain(`Expected boolean at ["urgent"]`);
-  })));
+  }));
 
   // A field that may be left out was left out without a word when its heading had a capital.
   // @spec INV-DISPATCH-100
-  it("is not what stands under a heading that is a field of the workflow but for its case", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("is not what stands under a heading that is a field of the workflow but for its case", () => Effect.gen(function* () {
     const t = yield* open;
     const inputOf = Effect.fnUntraced(function* (csv: string) {
       const { enqueued } = yield* t.csv(csv);
@@ -236,10 +236,10 @@ describe("an input that its factory's workflow cannot read", () => {
     expect(yield* inputOf("Topic,topic\nWine,Beer\n")).toEqual([{ topic: "Beer", Topic: "Wine" }]);
     yield* takes(t, Schema.Struct({ topic: Schema.String, Topic: Schema.optionalKey(Schema.String) }));
     expect(yield* inputOf("topic,Topic\nRum,Gin\n")).toEqual([{ topic: "Rum", Topic: "Gin" }]);
-  })));
+  }));
 
   // @spec INV-WF-126
-  it("is refused of a schedule when it is saved, set off or due, and the schedule can still be paused, renamed and mended", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("is refused of a schedule when it is saved, set off or due, and the schedule can still be paused, renamed and mended", () => Effect.gen(function* () {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(T0);
     const t = yield* open;
@@ -263,10 +263,10 @@ describe("an input that its factory's workflow cannot read", () => {
     const elsewhere = yield* createSchedule.run(t.deps, { name: "Other", factoryId: "fac", cronExpr: "0 * * * *" });
     expect(yield* refusal(updateSchedule.run(t.deps, { scheduleId: elsewhere.schedule.id, factoryId: "strict" }))).toContain(`Missing key at ["topic"], Missing key at ["audience"]`);
     vi.useRealTimers();
-  })));
+  }));
 
   // @spec INV-WF-126
-  it("is refused of a webhook when no delivery could fit, and of a delivery that does not, which is taken once it does", () => Effect.runPromise(Effect.gen(function* () {
+  it.live("is refused of a webhook when no delivery could fit, and of a delivery that does not, which is taken once it does", () => Effect.gen(function* () {
     const t = yield* open;
     const hook = (payloadMap: Parameters<typeof createWebhook.run>[1]["payloadMap"], factoryId = "strict") => createWebhook.run(t.deps, { name: "Hook", factoryId, ...(payloadMap ? { payloadMap } : {}) });
     const topic = { targetField: "topic", sourcePath: "title" };
@@ -293,11 +293,11 @@ describe("an input that its factory's workflow cannot read", () => {
     // Nothing was kept of the one that was refused, so that the sender's next try is not taken for a duplicate.
     expect(yield* deliver({ title: "Cake" }, "d-3")).toMatchObject({ status: "enqueued" });
     expect(t.db.raw.prepare(`SELECT total_deliveries, matched_deliveries FROM webhook_triggers WHERE id = ?`).get(trigger.id)).toEqual({ total_deliveries: 2, matched_deliveries: 2 });
-  })));
+  }));
 });
 
 // @spec INV-DUR-006
-it("keeps a run on the version it was created with when its factory moves on, through a resume too", () => Effect.runPromise(Effect.gen(function* () {
+it.effect("keeps a run on the version it was created with when its factory moves on, through a resume too", () => Effect.gen(function* () {
   const t = yield* openWorkflowTest();
   yield* t.push("r1");
   const { factories, ...plugin } = { id: "test", name: "Test", version: "2", rubrics: [], arms: [], factories: [factory("fac", { workflow: { name: "article", version: 2 } })] };
@@ -310,10 +310,10 @@ it("keeps a run on the version it was created with when its factory moves on, th
   yield* resumeRun.run(t.deps, { runId: "r1" });
   expect(yield* t.claim("w2")).toBeNull();
   expect((yield* t.claim("w1"))?.id).toBe("r1");
-})));
+}));
 
 // @spec INV-DUR-006
-it("keeps the version through a retry and a rewind", () => Effect.runPromise(Effect.gen(function* () {
+it.effect("keeps the version through a retry and a rewind", () => Effect.gen(function* () {
   const t = yield* openWorkflowTest({ ...defaultFactorifyConfig, retry: { ...defaultFactorifyConfig.retry, initialIntervalSec: 0 } });
   yield* t.push("r1");
   yield* registerVerticalPlugin(t.db, { id: "test", name: "Test", version: "2", rubrics: [], arms: [], factories: [factory("fac", { workflow: { name: "article", version: 2 } })] });
@@ -329,7 +329,7 @@ it("keeps the version through a retry and a rewind", () => Effect.runPromise(Eff
   yield* resolveApproval.run(t.deps, { approvalId: yield* t.gate("r1", "ok"), decision: "rewind", reviewer: "alice", rewindToStage: "write" });
   expect(yield* t.claim("w2")).toBeNull();
   expect((yield* (yield* t.take("r1")).open()).workflow).toEqual(ARTICLE);
-})));
+}));
 
 it("takes only the name and version of the workflow a vertical exports, which is code", () => {
   const spec = factory("fac");
@@ -373,7 +373,7 @@ const NEW_COLUMNS = {
   ],
 } as const;
 
-it("adds the workflow columns to a database from before them", () => Effect.runPromise(Effect.gen(function* () {
+it.effect("adds the workflow columns to a database from before them", () => Effect.gen(function* () {
   const db = yield* openTestDb();
   for (const [table, columns] of Object.entries(NEW_COLUMNS)) for (const column of columns) db.raw.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`);
   yield* runMigrations(db);
@@ -381,4 +381,4 @@ it("adds the workflow columns to a database from before them", () => Effect.runP
     const now = (yield* Schema.decodeUnknownEffect(Columns)(db.raw.prepare(`SELECT name FROM pragma_table_info('${table}')`).all())).map((c) => c.name);
     expect(now, table).toEqual(expect.arrayContaining([...columns]));
   }
-})));
+}));

@@ -1,8 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
+import { describe, expect, it } from "@effect/vitest";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
-import { describe, expect, it } from "vitest";
-import { plansOf, run } from "@factorify/testing/testing";
+import { plansOfEffect } from "@factorify/testing/testing";
 import { openAttempt } from "./run-attempts";
 import { requestRunCancel } from "./run-cancellation";
 import { heldRuns, leaseFence, releaseRuns, renewRunLease } from "./run-leases";
@@ -56,13 +56,13 @@ describe("renewing a lease", () => {
   });
 
   // @spec INV-DISPATCH-005
-  it("says that the run is asked to cancel, whether it renews or not", async () => {
+  it.effect("says that the run is asked to cancel, whether it renews or not", () => Effect.gen(function* () {
     const { db } = setup({ id: "r1" });
-    await run(requestRunCancel(db, { runId: "r1", actor: "jo", at: at(1).toISOString() }));
+    yield* requestRunCancel(db, { runId: "r1", actor: "jo", at: at(1).toISOString() });
     const renew = (seconds: number) => renewRunLease(db, "w1", { runId: "r1", attempt: 1, leaseTtlSec: 90, now: at(seconds) });
     expect(renew(2)).toMatchObject({ renewed: true, cancelRequested: true });
     expect(renew(500)).toMatchObject({ renewed: false, cancelRequested: true });
-  });
+  }));
 });
 
 describe("completing an attempt", () => {
@@ -87,9 +87,9 @@ describe("releasing runs", () => {
   // @spec INV-DISPATCH-003
   // @spec INV-DISPATCH-004
   // @spec INV-DISPATCH-009
-  it("requeues, dead-letters or cancels each run of a worker, and closes its attempt", async () => {
+  it.effect("requeues, dead-letters or cancels each run of a worker, and closes its attempt", () => Effect.gen(function* () {
     const { db, raw, find } = setup({ id: "again" }, { id: "spent", attempts: 2 }, { id: "stopped", attempts: 2 }, { id: "other", leased_by_worker: "w2" }, { id: "waits", status: "waiting-human-review" });
-    await run(requestRunCancel(db, { runId: "stopped", actor: "jo", reason: "wrong brief", at: at(1).toISOString() }));
+    yield* requestRunCancel(db, { runId: "stopped", actor: "jo", reason: "wrong brief", at: at(1).toISOString() });
 
     const released = releaseRuns(db, { held: { by: "w1" }, kind: "reclaim", actor: "system:reaper", retry, now: at(10) });
     expect(released).toMatchObject({ requeued: 1, deadLettered: 1, cancelled: 1 });
@@ -115,19 +115,19 @@ describe("releasing runs", () => {
     expect(eventsOf(raw, "stopped")).toContainEqual(
       expect.objectContaining({ type: "run_cancelled", actor: "system:reaper", kind: "reclaim", reason: "cancel_requested", requestedBy: "jo", requestReason: "wrong brief" }),
     );
-  });
+  }));
 
   // @spec INV-DISPATCH-003
   // @spec INV-DISPATCH-009
-  it("queues the runs of a worker that stops at once, whatever number of tries they have used", async () => {
+  it.effect("queues the runs of a worker that stops at once, whatever number of tries they have used", () => Effect.gen(function* () {
     const { db, raw, find } = setup({ id: "spent", attempts: 2 }, { id: "stopped" });
-    await run(requestRunCancel(db, { runId: "stopped", actor: "jo", at: at(1).toISOString() }));
+    yield* requestRunCancel(db, { runId: "stopped", actor: "jo", at: at(1).toISOString() });
     const released = releaseRuns(db, { held: { by: "w1" }, kind: "release", actor: "worker:w1", retry, now: at(10) });
     expect(released).toMatchObject({ requeued: 1, deadLettered: 0, cancelled: 1 });
     expect(find("spent")).toMatchObject({ status: "queued", not_before: null, leased_by_worker: null });
     expect(attemptsOf(raw, "spent")[1]).toMatchObject({ attempt: 2, status: "cancelled", output_json: '{"outcome":"released"}' });
     expect(find("stopped")).toMatchObject({ status: "cancelled" });
-  });
+  }));
 
   it("takes the runs whose lease has expired at an instant, that instant included, and none without a lease", () => {
     const { db, find } = setup({ id: "due" }, { id: "early", lease_expires_at: at(91).toISOString() }, { id: "none", lease_expires_at: null }, { id: "nobody", leased_by_worker: null });
@@ -145,7 +145,7 @@ describe("releasing runs", () => {
 });
 
 describe("the runs that workers hold", () => {
-  it("lists every running run by its worker, newest first, however many there are", async () => {
+  it.effect("lists every running run by its worker, newest first, however many there are", () => Effect.gen(function* () {
     const many = Array.from({ length: 201 }, (_, index) => ({ id: `run_${String(index).padStart(3, "0")}`, title: `Title ${index}`, created_at: at(index).toISOString() }));
     const { db, raw } = setup(
       { id: "oldest", leased_by_worker: "w2", title: "Old", current_stage: "script", created_at: at(-1).toISOString() },
@@ -153,15 +153,15 @@ describe("the runs that workers hold", () => {
       { id: "nobody", leased_by_worker: null },
       ...many,
     );
-    const held = await run(heldRuns(db));
+    const held = yield* heldRuns(db);
     expect([...held.keys()].sort()).toEqual(["w1", "w2"]);
     expect(held.get("w2")).toEqual([{ runId: "oldest", title: "Old", step: "script" }]);
     expect(held.get("w1")).toHaveLength(201);
     expect(held.get("w1")?.[0]).toEqual({ runId: "run_200", title: "Title 200", step: "render" });
-    expect(plansOf(raw, () => Effect.runSync(heldRuns(db)))).toEqual(["SEARCH factory_runs USING INDEX idx_runs_status_keyset (status=?)"]);
-  });
+    expect(yield* plansOfEffect(raw, heldRuns(db))).toEqual(["SEARCH factory_runs USING INDEX idx_runs_status_keyset (status=?)"]);
+  }));
 
-  it("holds nothing when no run is under way", async () => {
-    expect((await run(heldRuns(setup().db))).size).toBe(0);
-  });
+  it.effect("holds nothing when no run is under way", () => Effect.gen(function* () {
+    expect((yield* heldRuns(setup().db)).size).toBe(0);
+  }));
 });

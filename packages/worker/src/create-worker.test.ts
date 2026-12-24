@@ -1,13 +1,13 @@
 /** A whole worker against a fake control plane, with the workflow engine replaced by what each test does. */
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "@effect/vitest";
 import { codeVersion } from "@factorify/config";
 import { fakeMedia, memoryNotes } from "@factorify/media-core/testing";
 import { step, StepContext, workflow } from "@factorify/sdk";
 import { runWorkflow } from "@factorify/sdk/engine";
-import { failureOf, tempDir } from "@factorify/testing/testing";
+import { tempDir } from "@factorify/testing/testing";
 import { Effect, Exit, Fiber, Logger, Schema } from "effect";
-import { afterEach, describe, expect, it, vi } from "vitest";
 import { createWorker, makeWorker, type StartedWorker, type WorkerOptions } from "./create-worker";
 import { mediaFromEnv } from "./media";
 import { makeOwedSpendStore } from "./owed-spend";
@@ -123,9 +123,9 @@ describe("createWorker", () => {
   });
 
   // @spec INV-DISPATCH-050
-  it("does not start under the name of a worker that is there", async () => {
+  it.effect("does not start under the name of a worker that is there", () => Effect.gen(function* () {
     let beat = 0;
-    const { cp, worker, started } = await shift({
+    const { cp, worker, started } = yield* Effect.promise(() => shift({
       options: { heartbeatIntervalMs: 60 },
       answers: (operation) => {
         if (operation === "register") return { status: 409, body: { error: "Another process is running. Give this one another name" } };
@@ -133,14 +133,14 @@ describe("createWorker", () => {
         beat += 1;
         return { body: { workers: [{ worker_id: "worker-desk-kitchen", last_heartbeat_at: `2026-07-01T00:00:0${beat}.000Z` }] } };
       },
-    });
+    }));
     expect(started).toBeUndefined();
-    const { reason, message } = await failureOf(Fiber.join(worker));
+    const { reason, message } = yield* Effect.flip(Fiber.join(worker));
     expect(reason).toBe("refused");
     expect(message).toContain("Give this one another name");
     expect(cp.sent("claim")).toEqual([]);
     expect(cp.sent("deregister")).toEqual([]);
-  });
+  }));
 
   it("registers the version of the code it runs, also when it registers again", async () => {
     let forgotten = false;
@@ -203,48 +203,48 @@ describe("createWorker", () => {
   });
 
   // @spec INV-WF-025
-  it.each([
+  it.effect.each([
     ["the token is refused", { status: 401 }, {}, "token_refused"],
     ["the control plane does not take it", { status: 400, body: { error: "old worker" } }, {}, "refused"],
     ["two workflows share a name and version", undefined, { workflows: [tea, { ...tea }] }, "duplicate_workflow"],
     ["its queues make no sense", undefined, { queues: { agent: 0 } }, "invalid_queues"],
-  ] as const)("does not start when %s", async (_, answer, options, reason) => {
-    const { worker, cp } = await shift({ answers: (operation) => (operation === "register" ? answer : undefined), options });
-    expect(Exit.findErrorOption(await Effect.runPromise(Fiber.await(worker)))).toMatchObject({ value: { reason } });
+  ] as const)("does not start when %s", ([, answer, options, reason]) => Effect.gen(function* () {
+    const { worker, cp } = yield* Effect.promise(() => shift({ answers: (operation) => (operation === "register" ? answer : undefined), options }));
+    expect(Exit.findErrorOption(yield* Fiber.await(worker))).toMatchObject({ value: { reason } });
     expect(cp.sent("claim")).toHaveLength(0);
-  });
+  }));
 
   // It is told apart from an address where nothing answers, which has another remedy.
-  it("does not start at an address where something else answers", async () => {
+  it.effect("does not start at an address where something else answers", () => Effect.gen(function* () {
     vi.stubGlobal("fetch", () => Promise.resolve(new Response("<html>")));
-    const { reason, message } = await failureOf(createWorker({ url: "http://cp.test", workflows: [tea] }).run());
+    const { reason, message } = yield* Effect.flip(createWorker({ url: "http://cp.test", workflows: [tea] }).run());
     expect(reason).toBe("refused");
     expect(message).toBe("The control plane at http://cp.test did not register this worker: workers.register: the answer is not JSON");
-  });
+  }));
 
   // @spec INV-DISPATCH-105
-  it("says why it ended, unless whoever started it says so", async () => {
+  it.effect("says why it ended, unless whoever started it says so", () => Effect.gen(function* () {
     const said: Array<string> = [];
     const loggers = new Set([Logger.make(({ message }) => void said.push(String(message)))]);
     const options = { url: "http://cp.test", workflows: [tea], queues: { agent: 0 } };
-    const { message } = await failureOf(createWorker(options).run().pipe(Effect.provideService(Logger.CurrentLoggers, loggers)));
+    const { message } = yield* Effect.flip(createWorker(options).run().pipe(Effect.provideService(Logger.CurrentLoggers, loggers)));
     expect(said).toEqual([message]);
-    await failureOf(createWorker({ ...options, onStarted: () => undefined }).run().pipe(Effect.provideService(Logger.CurrentLoggers, loggers)));
+    yield* Effect.flip(createWorker({ ...options, onStarted: () => undefined }).run().pipe(Effect.provideService(Logger.CurrentLoggers, loggers)));
     expect(said).toHaveLength(1);
-  });
+  }));
 
   // @spec INV-DISPATCH-075
-  it("ends by itself, as one that is stopped, when its control plane is newer than it can read", async () => {
-    const { cp, worker } = await shift({
+  it.effect("ends by itself, as one that is stopped, when its control plane is newer than it can read", () => Effect.gen(function* () {
+    const { cp, worker } = yield* Effect.promise(() => shift({
       options: { heartbeatIntervalMs: 100 },
       answers: (operation) => (operation === "claim" ? { body: { job: { ...claimedRun("run_a"), title: { en: "Tea" } } } } : undefined),
-    });
-    const { reason, message } = await failureOf(Fiber.join(worker));
+    }));
+    const { reason, message } = yield* Effect.flip(Fiber.join(worker));
     expect(reason).toBe("outdated");
     expect(message).toContain(cp.url);
     expect(cp.sent("claim")).toHaveLength(1);
     expect(cp.sent("deregister")).toHaveLength(1);
-  });
+  }));
 
   it("can be stopped while it is still looking for its control plane", async () => {
     const cp = await fakeControlPlane(() => ({ status: 503 }));

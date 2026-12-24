@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@effect/vitest";
+import { Effect } from "effect";
 import { defaultFactorifyConfig, type FactorifyConfig } from "@factorify/config";
-import { run } from "@factorify/testing/testing";
 import type { SqliteDb } from "../../platform/db/sqlite";
 import { cancelRun, terminateRun } from "./run-control";
 import { spawnChildRun } from "./use-cases";
@@ -8,7 +8,7 @@ import { openQueuedRunTestDeps } from "../../workflows/run-workflow/testing";
 import { failureCode, fixedConfigStore } from "../../platform/testing";
 
 const setup = (runs: Partial<FactorifyConfig["runs"]> = {}) =>
-  run(openQueuedRunTestDeps("run_root", fixedConfigStore({ ...defaultFactorifyConfig, runs: { ...defaultFactorifyConfig.runs, ...runs } })));
+  openQueuedRunTestDeps("run_root", fixedConfigStore({ ...defaultFactorifyConfig, runs: { ...defaultFactorifyConfig.runs, ...runs } }));
 
 const child = (title: string, runId?: string, parentClosePolicy?: "terminate" | "request_cancel" | "abandon") => ({
   parentRunId: "run_root",
@@ -41,55 +41,55 @@ const completion = (runId: string, ok: boolean) => ({ runId, attempt: 1, stageId
 
 describe("runs.spawnChild", () => {
   // @spec INV-DUR-022
-  it("refuses a spawn past the configured [runs] max_children_per_run with bad_request", async () => {
-    const { deps } = await setup({ maxChildrenPerRun: 2 });
-    await run(spawnChildRun.run(deps, child("One")));
-    await run(spawnChildRun.run(deps, child("Two")));
-    expect(await run(failureCode(spawnChildRun.run(deps, child("Three"))))).toBe("bad_request");
-  });
+  it.effect("refuses a spawn past the configured [runs] max_children_per_run with bad_request", () => Effect.gen(function* () {
+    const { deps } = yield* setup({ maxChildrenPerRun: 2 });
+    yield* spawnChildRun.run(deps, child("One"));
+    yield* spawnChildRun.run(deps, child("Two"));
+    expect(yield* failureCode(spawnChildRun.run(deps, child("Three")))).toBe("bad_request");
+  }));
 
   // @spec INV-DUR-023
-  it("refuses a spawn under a finished parent with conflict", async () => {
-    const { db, deps } = await setup();
+  it.effect("refuses a spawn under a finished parent with conflict", () => Effect.gen(function* () {
+    const { db, deps } = yield* setup();
     db.raw.prepare(`UPDATE factory_runs SET status = 'cancelled' WHERE id = 'run_root'`).run();
-    expect(await run(failureCode(spawnChildRun.run(deps, child("One"))))).toBe("conflict");
-  });
+    expect(yield* failureCode(spawnChildRun.run(deps, child("One")))).toBe("conflict");
+  }));
 
   // @spec INV-DUR-024
-  it("returns the existing child for a repeated spawn and announces only the first", async () => {
-    const { deps, events } = await setup();
-    const first = await run(spawnChildRun.run(deps, child("One", "run_child")));
-    const again = await run(spawnChildRun.run(deps, child("One", "run_child")));
+  it.effect("returns the existing child for a repeated spawn and announces only the first", () => Effect.gen(function* () {
+    const { deps, events } = yield* setup();
+    const first = yield* spawnChildRun.run(deps, child("One", "run_child"));
+    const again = yield* spawnChildRun.run(deps, child("One", "run_child"));
     expect(again).toEqual(first);
     expect(events.filter((event) => event.type === "run.child_spawned")).toHaveLength(1);
-    expect(await run(failureCode(spawnChildRun.run(deps, child("Other", "run_child"))))).toBe("conflict");
-  });
+    expect(yield* failureCode(spawnChildRun.run(deps, child("Other", "run_child")))).toBe("conflict");
+  }));
 
   // @spec INV-DUR-026
-  it("stores the spawn's parentClosePolicy, or config [runs] parent_close_policy, and applies it when the parent closes", async () => {
-    const { db, deps } = await setup({ parentClosePolicy: "abandon" });
-    await run(spawnChildRun.run(deps, child("Default", "run_default")));
-    await run(spawnChildRun.run(deps, child("Terminate", "run_terminate", "terminate")));
+  it.effect("stores the spawn's parentClosePolicy, or config [runs] parent_close_policy, and applies it when the parent closes", () => Effect.gen(function* () {
+    const { db, deps } = yield* setup({ parentClosePolicy: "abandon" });
+    yield* spawnChildRun.run(deps, child("Default", "run_default"));
+    yield* spawnChildRun.run(deps, child("Terminate", "run_terminate", "terminate"));
     expect(statusOf(db, "run_default")).toEqual({ status: "queued", parent_close_policy: "abandon" });
     expect(statusOf(db, "run_terminate")).toEqual({ status: "queued", parent_close_policy: "terminate" });
 
-    await run(terminateRun.execute(deps, { runId: "run_root", actor: "bob", reason: "stop" }));
+    yield* terminateRun.execute(deps, { runId: "run_root", actor: "bob", reason: "stop" });
     expect(statusOf(db, "run_default")).toMatchObject({ status: "queued" });
     expect(statusOf(db, "run_terminate")).toMatchObject({ status: "terminated" });
-  });
+  }));
 });
 
 describe("child settlement on worker completion", () => {
   // @spec INV-DUR-025
-  it("settles a cancel-requested child's activity cancelled, whatever the worker reports", async () => {
+  it.effect("settles a cancel-requested child's activity cancelled, whatever the worker reports", () => Effect.gen(function* () {
     for (const ok of [true, false]) {
-      const { db, deps, events } = await setup();
-      await run(spawnChildRun.run(deps, child("One", "run_child")));
+      const { db, deps, events } = yield* setup();
+      yield* spawnChildRun.run(deps, child("One", "run_child"));
       putIn(db, "run_child", "running");
-      const requested = await run(cancelRun.execute(deps, { runId: "run_child", actor: "alice", reason: "stop" }));
+      const requested = yield* cancelRun.execute(deps, { runId: "run_child", actor: "alice", reason: "stop" });
       expect(requested).toMatchObject({ httpStatus: 202 });
 
-      expect((await run(deps.queueAndon.completeWorkerRun("w1", completion("run_child", ok)))).status).toBe(
+      expect((yield* deps.queueAndon.completeWorkerRun("w1", completion("run_child", ok))).status).toBe(
         "cancelled",
       );
       expect(activityOf(db, "run_child")).toEqual({
@@ -103,20 +103,18 @@ describe("child settlement on worker completion", () => {
         "child_workflow_failed",
       ]);
     }
-  });
+  }));
 
   // @spec INV-DUR-025
-  it("settles a passed child's activity completed and a failed one failed, with the worker's result, once", async () => {
-    const { db, deps } = await setup();
-    await run(spawnChildRun.run(deps, child("Passes", "run_passes")));
-    await run(spawnChildRun.run(deps, child("Fails", "run_fails")));
+  it.effect("settles a passed child's activity completed and a failed one failed, with the worker's result, once", () => Effect.gen(function* () {
+    const { db, deps } = yield* setup();
+    yield* spawnChildRun.run(deps, child("Passes", "run_passes"));
+    yield* spawnChildRun.run(deps, child("Fails", "run_fails"));
     putIn(db, "run_passes", "running");
     putIn(db, "run_fails", "running");
 
-    await run(deps.queueAndon.completeWorkerRun("w1", completion("run_passes", true)));
-    await run(
-      deps.queueAndon.completeWorkerRun("w1", { ...completion("run_fails", false), errorSignature: "render_timeout" }),
-    );
+    yield* deps.queueAndon.completeWorkerRun("w1", completion("run_passes", true));
+    yield* deps.queueAndon.completeWorkerRun("w1", { ...completion("run_fails", false), errorSignature: "render_timeout" });
 
     expect(activityOf(db, "run_passes")).toEqual({
       status: "completed",
@@ -138,5 +136,5 @@ describe("child settlement on worker completion", () => {
       { event_type: "child_workflow_completed" },
       { event_type: "child_workflow_failed" },
     ]);
-  });
+  }));
 });

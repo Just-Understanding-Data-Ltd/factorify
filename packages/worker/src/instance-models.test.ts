@@ -1,8 +1,8 @@
 import { join } from "node:path";
+import { describe, expect, it, vi } from "@effect/vitest";
 import { tempDir } from "@factorify/testing/testing";
-import { Effect, type Schema } from "effect";
+import { Effect, Fiber, type Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { describe, expect, it, vi } from "vitest";
 import type { ControlPlaneClient, ProviderCredential } from "./client";
 import { makeModelReporter } from "./instance-models";
 import { fakeProgram, linesOf } from "./testing";
@@ -56,96 +56,82 @@ const machine = ({ hangs = false, knowsLimits = true, authMode = "oauth" }: { ha
 const instance = (providerId: string, protocol: string, revision = "1") => ({ providerId, protocol, revision });
 
 describe("the models a worker reports", () => {
-  it("are those of each instance whose program it has", async () => {
+  it.effect("are those of each instance whose program it has", () => Effect.gen(function* () {
     const { report, reports, models, calls } = machine();
-    await Effect.runPromise(
-      report([instance("codex-b", "codex-app-server"), instance("kiro", "kiro-acp"), instance("later", "of-a-newer-version"), instance("router", "openai-compat")]),
-    );
+    yield* report([instance("codex-b", "codex-app-server"), instance("kiro", "kiro-acp"), instance("later", "of-a-newer-version"), instance("router", "openai-compat")]);
     expect(models()).toMatchObject([{ providerId: "codex-b", models: [{ id: "gpt-a", options: [{ id: "reasoning_effort", role: "reasoning" }] }] }]);
     expect(reports.map(({ workerId }) => workerId)).toEqual(["w1", "w1"]);
     expect(calls("start")).toEqual(["start /srv/codex-b", "start /srv/codex-b"]);
-  });
+  }));
 
-  it("are no longer waited for once the worker stops, and never asked for after", async () => {
+  it.effect("are no longer waited for once the worker stops, and never asked for after", () => Effect.gen(function* () {
     const { report, reports, stop, calls } = machine({ hangs: true });
-    const asking = Effect.runPromise(report([instance("codex", "codex-app-server")]));
-    await vi.waitFor(() => expect(calls("start")).toHaveLength(1), { timeout: 10_000 });
+    const asking = yield* Effect.forkChild(report([instance("codex", "codex-app-server")]), { startImmediately: true });
+    yield* Effect.promise(() => vi.waitFor(() => expect(calls("start")).toHaveLength(1), { timeout: 10_000 }));
     stop.abort();
-    await asking;
-    await Effect.runPromise(report([instance("codex-b", "codex-app-server")]));
+    yield* Fiber.join(asking);
+    yield* report([instance("codex-b", "codex-app-server")]);
     expect(calls("start")).toHaveLength(1);
     expect(reports).toEqual([]);
-  }, 20_000);
+  }), 20_000);
 
-  it("are asked for again after an hour or a change of settings, and not at every poll", async () => {
+  it.effect("are asked for again after an hour or a change of settings, and not at every poll", () => Effect.gen(function* () {
     const { report, models } = machine();
     const poll = (revision: string) => report([instance("codex", "codex-app-server", revision)]);
-    await Effect.runPromise(
-      Effect.gen(function* () {
-        yield* poll("1");
-        yield* poll("1");
-        expect(models()).toHaveLength(1);
-        yield* poll("2");
-        expect(models()).toHaveLength(2);
-        yield* TestClock.adjust("61 minutes");
-        yield* poll("2");
-        expect(models()).toHaveLength(3);
-      }).pipe(Effect.provide(TestClock.layer())),
-    );
-  });
+    yield* poll("1");
+    yield* poll("1");
+    expect(models()).toHaveLength(1);
+    yield* poll("2");
+    expect(models()).toHaveLength(2);
+    yield* TestClock.adjust("61 minutes");
+    yield* poll("2");
+    expect(models()).toHaveLength(3);
+  }));
 });
 
 describe("what a worker reports to be left of the limits", () => {
-  it("is what the agent of each instance says, every ten minutes and when its settings change", async () => {
+  it.effect("is what the agent of each instance says, every ten minutes and when its settings change", () => Effect.gen(function* () {
     const { report, limits, models } = machine();
     const poll = (revision: string) => report([instance("codex", "codex-app-server", revision)]);
     const said = { providerId: "codex", limits: [{ name: "Weekly", periodMinutes: 10_080, remainingPct: 60, resetsAt: "1970-01-08T00:00:00.000Z" }] };
-    await Effect.runPromise(
-      Effect.gen(function* () {
-        yield* poll("1");
-        yield* poll("1");
-        expect(limits()).toEqual([said]);
-        yield* TestClock.adjust("9 minutes");
-        yield* poll("1");
-        expect(limits()).toHaveLength(1);
-        yield* TestClock.adjust("2 minutes");
-        yield* poll("1");
-        expect(limits()).toEqual([said, said]);
-        yield* poll("2");
-        expect(limits()).toHaveLength(3);
-        // The list of models is asked for less often.
-        expect(models()).toHaveLength(2);
-      }).pipe(Effect.provide(TestClock.layer())),
-    );
-  });
+    yield* poll("1");
+    yield* poll("1");
+    expect(limits()).toEqual([said]);
+    yield* TestClock.adjust("9 minutes");
+    yield* poll("1");
+    expect(limits()).toHaveLength(1);
+    yield* TestClock.adjust("2 minutes");
+    yield* poll("1");
+    expect(limits()).toEqual([said, said]);
+    yield* poll("2");
+    expect(limits()).toHaveLength(3);
+    // The list of models is asked for less often.
+    expect(models()).toHaveLength(2);
+  }));
 
-  it("is nothing for a program that cannot say, whose models are still told", async () => {
+  it.effect("is nothing for a program that cannot say, whose models are still told", () => Effect.gen(function* () {
     const { report, limits, models } = machine({ knowsLimits: false });
-    await Effect.runPromise(report([instance("codex", "codex-app-server")]));
+    yield* report([instance("codex", "codex-app-server")]);
     expect(limits()).toEqual([]);
     expect(models()).toHaveLength(1);
-  });
+  }));
 
-  it("is that there are none when a key pays, for which its program is not started", async () => {
+  it.effect("is that there are none when a key pays, for which its program is not started", () => Effect.gen(function* () {
     const { report, limits, calls } = machine({ authMode: "api_key" });
-    await Effect.runPromise(report([instance("codex", "codex-app-server")]));
+    yield* report([instance("codex", "codex-app-server")]);
     expect(limits()).toEqual([{ providerId: "codex", limits: [] }]);
     expect(calls("start")).toHaveLength(1);
     expect(calls("account/rateLimits/read")).toEqual([]);
-  });
+  }));
 
-  it("asks nothing of the control plane for a provider that can never tell", async () => {
+  it.effect("asks nothing of the control plane for a provider that can never tell", () => Effect.gen(function* () {
     const { report, resolved } = machine();
     const poll = report([instance("pi", "pi-rpc")]);
-    await Effect.runPromise(
-      Effect.gen(function* () {
-        yield* poll;
-        expect(resolved).toEqual(["pi"]);
-        // Its models are not due yet.
-        yield* TestClock.adjust("9 minutes");
-        yield* poll;
-        expect(resolved).toEqual(["pi"]);
-      }).pipe(Effect.provide(TestClock.layer())),
-    );
-  });
+    yield* poll;
+    expect(resolved).toEqual(["pi"]);
+    // Its models are not due yet.
+    yield* TestClock.adjust("9 minutes");
+    yield* poll;
+    expect(resolved).toEqual(["pi"]);
+  }));
 });

@@ -1,7 +1,7 @@
 import { pruneClosedRunHistory } from "@domains/factory-runs";
+import { describe, expect, it } from "@effect/vitest";
 import { DAY_MS } from "@factorify/runtime";
 import { Effect } from "effect";
-import { describe, expect, it } from "vitest";
 import { locateRunArtifact } from "../artifacts";
 import { runMigrations } from "../../platform/db/migrations";
 import { failed, later, ok, t, useWorkflowTest } from "./testing";
@@ -23,7 +23,7 @@ const failAfterFilm = Effect.fnUntraced(function* (runId: string) {
 
 describe("a run whose history retention deleted", () => {
   // @spec INV-DUR-050
-  it("is not resumed, for it would do again what it had finished", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("is not resumed, for it would do again what it had finished", () => Effect.gen(function* () {
     yield* failAfterFilm("r1");
     later(91 * DAY_MS);
     yield* prune();
@@ -37,10 +37,10 @@ describe("a run whose history retention deleted", () => {
     }
     expect(row("r1")).toEqual(before);
     expect(yield* t.claim()).toBeNull();
-  })));
+  }));
 
   // @spec INV-DUR-050
-  it("is resumed while its history is there, and after it when no step had finished", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("is resumed while its history is there, and after it when no step had finished", () => Effect.gen(function* () {
     yield* failAfterFilm("kept");
     yield* t.push("r2");
     yield* (yield* t.take("r2")).finish(failed("bad_input"));
@@ -51,10 +51,10 @@ describe("a run whose history retention deleted", () => {
     yield* runMigrations(t.db);
     yield* t.resume("r2");
     expect([t.runRow("kept").status, t.runRow("r2").status]).toEqual(["queued", "queued"]);
-  })));
+  }));
 
   // @spec INV-DUR-050
-  it("is known as such when its history was deleted before that was noted with the run", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("is known as such when its history was deleted before that was noted with the run", () => Effect.gen(function* () {
     yield* failAfterFilm("pruned");
     yield* failAfterFilm("kept");
     yield* t.push("never-started");
@@ -63,10 +63,10 @@ describe("a run whose history retention deleted", () => {
     expect(yield* t.code(t.resume("pruned"))).toBe("conflict");
     expect(yield* t.code(t.resume("kept"))).toBe("succeeded");
     expect(row("never-started")["history_pruned_at"]).toBeNull();
-  })));
+  }));
 
   // @spec INV-DISPATCH-024, INV-WF-043
-  it("keeps the files it made and what was decided on it", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("keeps the files it made and what was decided on it", () => Effect.gen(function* () {
     yield* t.push("r1");
     const run = yield* t.take("r1");
     yield* run.ask({ kind: "review", name: "approve" });
@@ -79,10 +79,10 @@ describe("a run whose history retention deleted", () => {
     expect(names).toHaveLength(1);
     expect((yield* locateRunArtifact(t.deps, "r1", names[0] ?? "")).source).toMatchObject({ kind: "local", size: 8 });
     expect(t.db.raw.prepare(`SELECT gate_id, status FROM approval_gates WHERE run_id = 'r1'`).all().map((each) => ({ ...each }))).toEqual([{ gate_id: "approve", status: "resolved" }]);
-  })));
+  }));
 
   // @spec INV-DISPATCH-024
-  it("still gives its result to the parent that waits for a review", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("still gives its result to the parent that waits for a review", () => Effect.gen(function* () {
     yield* t.push("r1");
     const parent = yield* t.take("r1");
     yield* parent.ask({ kind: "child", name: "clip", factoryId: "fac", title: "Clip", input: {} });
@@ -100,5 +100,5 @@ describe("a run whose history retention deleted", () => {
     const { finished } = yield* last.open();
     expect(finished.find(({ name }) => name === "clip")).toMatchObject({ outcome: ok("clip.mp4") });
     expect(t.db.raw.prepare(`SELECT COUNT(*) AS n FROM factory_runs`).get()).toEqual({ n: 2 });
-  })));
+  }));
 });

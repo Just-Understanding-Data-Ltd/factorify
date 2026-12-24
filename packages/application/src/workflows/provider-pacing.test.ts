@@ -1,9 +1,9 @@
 import { ArmPacingSchema } from "@domains/bandit-arms/api";
 import { signWebhookPayload } from "@domains/factories";
+import { describe, expect, it, vi } from "@effect/vitest";
 import { defaultFactorifyConfig } from "@factorify/config";
 import type { ProviderLimit } from "@factorify/provider-core/model";
 import { Effect, Schema } from "effect";
-import { describe, expect, it, vi } from "vitest";
 import { spawnChildRun } from "../features/runs/use-cases";
 import type { ControlPlaneError } from "../platform/schemas";
 import { registerVerticalPlugin } from "./plugins";
@@ -120,7 +120,7 @@ describe.each(Object.entries(WAYS))("runs that are started by %s", (_, start) =>
   });
 
   // @spec INV-DISPATCH-088
-  it("get no arm whose agent has only its reserve left while pacing is on, and say what it did", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("get no arm whose agent has only its reserve left while pacing is on, and say what it did", () => Effect.gen(function* () {
     const left = { claude: 3, codex: 52.5 };
     const usual = yield* chosenWith({ pacing: "off", left });
     expect(new Set(armsOf(usual))).toEqual(new Set(["claude", "codex"]));
@@ -130,32 +130,32 @@ describe.each(Object.entries(WAYS))("runs that are started by %s", (_, start) =>
     expect(new Set(armsOf(paced))).toEqual(new Set(["codex"]));
     for (const { armPacing } of paced) expect(armPacing).toMatchObject({ multiplier: 1, leftOut: ["claude"] });
     expect(paced.some(({ armPacing }) => armPacing?.insteadOf === "claude")).toBe(true);
-  })));
+  }));
 
   // @spec INV-DISPATCH-089
-  it("still start when every agent has only its reserve left, with the arms that they get without pacing", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("still start when every agent has only its reserve left, with the arms that they get without pacing", () => Effect.gen(function* () {
     const usual = yield* chosenWith({ pacing: "off" });
     const paced = yield* chosenWith({ pacing: "on", left: { claude: 3, codex: 4 } });
     expect(armsOf(paced)).toEqual(armsOf(usual));
     for (const { armPacing } of paced) expect(armPacing).toEqual({ multiplier: 1, leftOut: [], allAtReserve: true });
-  })));
+  }));
 
   // @spec INV-DISPATCH-090
-  it("get the arms that they get without pacing when nothing is known of the limits, or nothing new", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("get the arms that they get without pacing when nothing is known of the limits, or nothing new", () => Effect.gen(function* () {
     const usual = yield* chosenWith({ pacing: "off" });
     expect(armsOf(yield* chosenWith({ pacing: "on" }))).toEqual(armsOf(usual));
     const late = yield* chosenWith({ pacing: "off", toldMsAgo: HOUR_MS });
     const paced = yield* chosenWith({ pacing: "on", left: { claude: 3, codex: 52.5 }, toldMsAgo: HOUR_MS });
     expect(armsOf(paced)).toEqual(armsOf(late));
     for (const { armPacing } of paced) expect(armPacing).toEqual({ multiplier: 1, leftOut: [] });
-  })));
+  }));
 
   // @spec INV-DISPATCH-091
-  it("keep the arm that is named, and get the same one again when all is as it was", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("keep the arm that is named, and get the same one again when all is as it was", () => Effect.gen(function* () {
     const named = yield* chosenWith({ pacing: "on", left: { claude: 3, codex: 52.5 }, armId: "with-claude" });
     for (const { armId, armSelectionReason, armPacing } of named) expect([armId, armSelectionReason, armPacing]).toEqual(["claude", "pinned", undefined]);
 
     const asItWas = { pacing: "on", left: { claude: 30, codex: 80 } } as const;
     expect(yield* chosenWith(asItWas)).toEqual(yield* chosenWith(asItWas));
-  })));
+  }));
 });

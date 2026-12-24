@@ -1,6 +1,6 @@
+import { expect, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
-import { expect, it } from "vitest";
-import { plansOf, run } from "@factorify/testing/testing";
+import { plansOfEffect } from "@factorify/testing/testing";
 import { later, T0, t, useWorkflowTest } from "../../workflows/run-workflow/testing";
 import { WaitingReviewsSchema } from "../../platform/schemas-diagnosis";
 import { execute } from "../../platform/testing";
@@ -10,7 +10,7 @@ useWorkflowTest();
 const reviews = (input: { readonly factoryId?: string } = {}) =>
   execute(t.deps, "runs.reviews", input).pipe(Effect.map(({ output }) => Schema.decodeUnknownSync(WaitingReviewsSchema)(output).reviews));
 
-it("lists what waits for a person, the longest first, with the steps it may be sent back to", () => Effect.runPromise(Effect.gen(function* () {
+it.effect("lists what waits for a person, the longest first, with the steps it may be sent back to", () => Effect.gen(function* () {
   expect(yield* reviews()).toEqual([]);
   const first = yield* t.begin("r1");
   yield* first.judge("judge", 72, 2);
@@ -54,30 +54,30 @@ it("lists what waits for a person, the longest first, with the steps it may be s
   expect((yield* reviews({ factoryId: "auto" })).map(({ runId }) => runId)).toEqual(["r2"]);
   yield* t.decide("r1", "approve", "approved");
   expect((yield* reviews()).map(({ runId }) => runId)).toEqual(["r2"]);
-})));
+}));
 
-it("sends a run back to where its workflow says, unless the reviewer names a step", () => Effect.runPromise(Effect.gen(function* () {
+it.effect("sends a run back to where its workflow says, unless the reviewer names a step", () => Effect.gen(function* () {
   const attempt = yield* t.begin("r1");
   yield* attempt.step("draw");
   yield* attempt.ask({ kind: "review", name: "approve", rewindTo: "write" });
   yield* attempt.waitFor("approve");
   expect((yield* reviews())[0]).toMatchObject({ steps: ["write", "draw"], goesBackTo: "write" });
-})));
+}));
 
 // @spec INV-DISPATCH-107
-it("reads the runs of all the reviews at once, and nothing of what their steps gave", async () => {
-  const plans = () => plansOf(t.db.raw, () => Effect.runSync(reviews()));
+it.effect("reads the runs of all the reviews at once, and nothing of what their steps gave", () => Effect.gen(function* () {
+  const plans = Effect.suspend(() => plansOfEffect(t.db.raw, reviews()));
   const hold = Effect.fnUntraced(function* (runId: string) {
     const attempt = yield* t.begin(runId);
     yield* attempt.ask({ kind: "review", name: "approve" });
     yield* attempt.waitFor("approve");
   });
-  await run(hold("r1"));
-  const ofOne = plans();
-  await run(hold("r2"));
-  await run(hold("r3"));
-  expect(plans()).toEqual(ofOne);
+  yield* hold("r1");
+  const ofOne = yield* plans;
+  yield* hold("r2");
+  yield* hold("r3");
+  expect(yield* plans).toEqual(ofOne);
   // What a step gave can be megabytes, and nobody is shown it in the list.
   t.db.raw.exec("UPDATE workflow_journal SET result_json = 'nothing that can be read' WHERE kind = 'step'");
-  expect((await run(reviews())).map(({ runId, steps, goesBackTo }) => [runId, steps, goesBackTo])).toEqual(["r1", "r2", "r3"].map((runId) => [runId, ["write"], "write"]));
-});
+  expect((yield* reviews()).map(({ runId, steps, goesBackTo }) => [runId, steps, goesBackTo])).toEqual(["r1", "r2", "r3"].map((runId) => [runId, ["write"], "write"]));
+}));

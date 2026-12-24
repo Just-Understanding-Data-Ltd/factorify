@@ -1,9 +1,8 @@
 import { findSupervisor, openStop } from "@domains/factories";
 import { recordExternalRef } from "@domains/factory-runs";
+import { describe, expect, it } from "@effect/vitest";
 import type { SupervisorSettings } from "@factorify/sdk/factory-settings";
 import { Effect } from "effect";
-import { test } from "@factorify/testing/testing";
-import { describe, expect } from "vitest";
 import { failureCode } from "../../platform/testing";
 import { later, t, useWorkflowTest } from "../../workflows/run-workflow/testing";
 import { addKeeper, begin, carryOut, film, inputOf, launches, loadFilms, looked, MINUTE, newest, openFilms, SUPERVISOR, sweep, sweepAfter, withoutSupervisor } from "../../workflows/supervision/testing";
@@ -33,7 +32,7 @@ const working = (supervisor: SupervisorSettings = SUPERVISOR) =>
   });
 
 describe("what a person does about a supervisor", () => {
-  test("they see its settings, when it looks next, and what it found", () => Effect.gen(function* () {
+  it.effect("they see its settings, when it looks next, and what it found", () => Effect.gen(function* () {
     expect(yield* failureCode(getSupervisor.run(t.deps, { factoryId: "nobody" }))).toBe("not_found");
     expect(yield* getSupervisor.run(t.deps, { factoryId: "fac" })).toMatchObject({ settings: null, nextLookAt: null, launches: [] });
     yield* openFilms();
@@ -50,7 +49,7 @@ describe("what a person does about a supervisor", () => {
     });
   }));
 
-  test("they see when it goes on while it waits between two looks", () => Effect.gen(function* () {
+  it.effect("they see when it goes on while it waits between two looks", () => Effect.gen(function* () {
     yield* openFilms();
     yield* film("one");
     yield* sweepAfter(30);
@@ -64,7 +63,7 @@ describe("what a person does about a supervisor", () => {
   }));
 
   // @spec INV-WF-115
-  test("they end it whatever it is doing, and from then on it can do nothing more", () => Effect.gen(function* () {
+  it.effect("they end it whatever it is doing, and from then on it can do nothing more", () => Effect.gen(function* () {
     const { attempt, claimed } = yield* working();
     yield* stopSupervised.run(t.deps, { ...claimed, reason: "The captions run into each other" });
     expect(yield* endLaunch.run(t.deps, { ...films, reason: "Not now" })).toMatchObject({ isEnding: true });
@@ -81,7 +80,7 @@ describe("what a person does about a supervisor", () => {
     expect(yield* failureCode(endLaunch.run(t.deps, films))).toBe("conflict");
   }));
 
-  test("they end one that waits for a worker or between two looks at once", () => Effect.gen(function* () {
+  it.effect("they end one that waits for a worker or between two looks at once", () => Effect.gen(function* () {
     yield* openFilms();
     yield* film("one");
     yield* sweepAfter(30);
@@ -89,7 +88,7 @@ describe("what a person does about a supervisor", () => {
     expect(findSupervisor(t.db.orm, "films")?.launch_id).toBeNull();
   }));
 
-  test("they have it look now and tell it something, which it is given as their word", () => Effect.gen(function* () {
+  it.effect("they have it look now and tell it something, which it is given as their word", () => Effect.gen(function* () {
     yield* openFilms();
     expect(yield* lookNow.run(t.deps, { ...films, message: "  Look at Tides  " })).toMatchObject({ launches: [{ status: "queued" }] });
     const attempt = yield* begin();
@@ -97,7 +96,7 @@ describe("what a person does about a supervisor", () => {
     expect(yield* refusal(lookNow.run(t.deps, { factoryId: "fac" }))).toBe('Nobody looks after "fac". Add `supervisor: { agent, every, prompt }` to its definition and load it again');
   }));
 
-  test("they turn it off, which ends what it does and keeps it away, and on again", () => Effect.gen(function* () {
+  it.effect("they turn it off, which ends what it does and keeps it away, and on again", () => Effect.gen(function* () {
     yield* openFilms();
     yield* film("one");
     yield* sweepAfter(30);
@@ -114,7 +113,7 @@ describe("what a person does about a supervisor", () => {
     expect(inputOf(newest())).toMatchObject({ payload: { cutShort: { by: "person", why: "The supervisor was turned off" } } });
   }));
 
-  test("one that was never seen can be turned off before it is started once", () => Effect.gen(function* () {
+  it.effect("one that was never seen can be turned off before it is started once", () => Effect.gen(function* () {
     yield* loadFilms();
     expect(yield* turnSupervisor.run(t.deps, { ...films, on: false })).toMatchObject({ isOn: false });
     yield* film("one");
@@ -127,7 +126,7 @@ describe("what a person does about a supervisor", () => {
 
 describe("what a supervisor does through its worker", () => {
   // @spec INV-WF-117
-  test("needs the launch it is asked for, and stays with its factory", () => Effect.gen(function* () {
+  it.effect("needs the launch it is asked for, and stays with its factory", () => Effect.gen(function* () {
     const { claimed } = yield* working();
     yield* t.push("theirs");
     yield* t.push("elsewhere", "fac");
@@ -142,7 +141,7 @@ describe("what a supervisor does through its worker", () => {
   }));
 
   // @spec INV-WF-117
-  test("is refused when its settings do not let it", () => Effect.gen(function* () {
+  it.effect("is refused when its settings do not let it", () => Effect.gen(function* () {
     const { claimed } = yield* working({ ...SUPERVISOR, may: "tell" });
     expect(yield* refusal(stopSupervised.run(t.deps, { ...claimed, reason: "Bad" }))).toBe('The supervisor of "films" may not stop the factory or start it: its settings say may: "tell"');
     expect(yield* failureCode(recordChange.run(t.deps, { ...claimed, changeId: "a", changed: "x" }))).toBe("bad_request");
@@ -152,7 +151,7 @@ describe("what a supervisor does through its worker", () => {
     expect(yield* titles()).toEqual([["The captions are wrong", true]]);
   }));
 
-  test("it stops the factory, changes it, has a film made again and starts it once that is right", () => Effect.gen(function* () {
+  it.effect("it stops the factory, changes it, has a film made again and starts it once that is right", () => Effect.gen(function* () {
     const { attempt, claimed } = yield* working();
     yield* t.push("two", "films");
     expect(yield* stopSupervised.run(t.deps, { ...claimed, reason: "The captions run into each other" })).toEqual({ ok: true, byPerson: false });
@@ -186,7 +185,7 @@ describe("what a supervisor does through its worker", () => {
     expect(yield* titles()).toHaveLength(2);
   }));
 
-  test("leaves alone what is under way, also while it waits for something", () => Effect.gen(function* () {
+  it.effect("leaves alone what is under way, also while it waits for something", () => Effect.gen(function* () {
     const { claimed } = yield* working();
     yield* t.push("two", "films");
     const two = yield* t.take("two");
@@ -198,7 +197,7 @@ describe("what a supervisor does through its worker", () => {
   }));
 
   // @spec INV-DISPATCH-098
-  test("can have a film made again once more when it changes the code before that one is done", () => Effect.gen(function* () {
+  it.effect("can have a film made again once more when it changes the code before that one is done", () => Effect.gen(function* () {
     const { claimed } = yield* working();
     yield* stopSupervised.run(t.deps, { ...claimed, reason: "The captions run into each other" });
     const change = (changeId: string) => recordChange.run(t.deps, { ...claimed, changeId, changed: `Change ${changeId}` });
@@ -214,7 +213,7 @@ describe("what a supervisor does through its worker", () => {
   }));
 
   // @spec INV-WF-134
-  test("has the film made again only by a worker that has the change, and hears why while there is none", () => Effect.gen(function* () {
+  it.effect("has the film made again only by a worker that has the change, and hears why while there is none", () => Effect.gen(function* () {
     yield* openFilms();
     yield* film("one", { score: 40 });
     const worker = (workerId: string, instanceId: string) => registerWorker.run(t.deps, { workerId, instanceId, hostSlug: "host", name: workerId, capabilities: [], workflows: ["article@1"] });
@@ -246,7 +245,7 @@ describe("what a supervisor does through its worker", () => {
   }));
 
   // @spec INV-WF-134
-  test("has it made again only by a worker that has the change also when it never stopped the factory, or stopped it afterwards", () => Effect.gen(function* () {
+  it.effect("has it made again only by a worker that has the change also when it never stopped the factory, or stopped it afterwards", () => Effect.gen(function* () {
     yield* openFilms();
     yield* film("one", { score: 40 });
     const worker = (workerId: string) => registerWorker.run(t.deps, { workerId, instanceId: `${workerId}-1`, hostSlug: "host", name: workerId, capabilities: [], workflows: ["article@1"] });
@@ -267,7 +266,7 @@ describe("what a supervisor does through its worker", () => {
   }));
 
   // @spec INV-DISPATCH-097
-  test("starts the factory only once its change is shown to hold also when it stopped it after the change", () => Effect.gen(function* () {
+  it.effect("starts the factory only once its change is shown to hold also when it stopped it after the change", () => Effect.gen(function* () {
     const { claimed } = yield* working();
     const start = () => startSupervised.run(t.deps, claimed);
     yield* recordChange.run(t.deps, { ...claimed, changeId: "a", changed: "Numbers stay together", commit: "0123456789abcdef" });
@@ -278,7 +277,7 @@ describe("what a supervisor does through its worker", () => {
   }));
 
   // @spec INV-WF-118
-  test("has so many tries for one problem, and all of them again when a person asks for a look", () => Effect.gen(function* () {
+  it.effect("has so many tries for one problem, and all of them again when a person asks for a look", () => Effect.gen(function* () {
     const { claimed } = yield* working({ ...SUPERVISOR, tries: 2 });
     const change = (changeId: string) => recordChange.run(t.deps, { ...claimed, changeId, changed: `Change ${changeId}` });
     expect(yield* change("a")).toMatchObject({ left: 1 });
@@ -292,7 +291,7 @@ describe("what a supervisor does through its worker", () => {
   }));
 
   // @spec INV-WF-118
-  test("has no more tries for a launch, nor for a wish of a person, that a clock dated a day ahead", () => Effect.gen(function* () {
+  it.effect("has no more tries for a launch, nor for a wish of a person, that a clock dated a day ahead", () => Effect.gen(function* () {
     const DAY = 24 * 3600_000;
     later(DAY);
     const { claimed } = yield* working({ ...SUPERVISOR, tries: 2 });
@@ -309,7 +308,7 @@ describe("what a supervisor does through its worker", () => {
     expect(yield* refusal(change("e"))).toContain("You have loaded 2 changes for this problem");
   }));
 
-  test("leaves alone what a person stopped, found good or what is published", () => Effect.gen(function* () {
+  it.effect("leaves alone what a person stopped, found good or what is published", () => Effect.gen(function* () {
     const { claimed } = yield* working();
     const again = () => refusal(makeRunAgain.run(t.deps, { ...claimed, run: "one", fromStep: "write", note: "Again" }));
     yield* stopFactory.run(t.deps, { ...films, reason: "Mine" });

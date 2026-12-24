@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { run } from "@factorify/testing/testing";
+import { describe, expect, it } from "@effect/vitest";
+import { Effect } from "effect";
 import { lastSentBackBy, madeWithin, runsByStatus, runsUnderWay } from "./run-news";
 import { terminateRun } from "./run-cancellation";
 import { startEntry } from "./run-entries";
@@ -34,7 +34,7 @@ describe("what was made within a time", () => {
     expect(madeWithin(db, "films", { since: at("10:29"), until: at("10:30") })).toEqual([{ id: "b", title: "Film b", status: "failed", score: null, error: "No captions", at: at("10:30") }]);
   });
 
-  it("has a run that came to a person, and not one that was sent back since", async () => {
+  it.effect("has a run that came to a person, and not one that was sent back since", () => Effect.gen(function* () {
     const { db, add, end, made } = setup();
     for (const id of ["held", "again"]) add(id);
     holdAtReview(db, { runId: "held", gateId: "look", factoryId: "films", at: at("10:10") });
@@ -44,10 +44,10 @@ describe("what was made within a time", () => {
     if (planned.ok) applyRunReset(db, planned.plan, { mode: "resume", actor: "supervisor", at: at("10:25") });
     expect(made("10:00", "11:00")).toEqual(["held"]);
     // It ends later, but the look at its review is told of once.
-    await run(terminateRun(db, { runId: "held", actor: "operator", reason: "No", at: at("11:30") }));
+    yield* terminateRun(db, { runId: "held", actor: "operator", reason: "No", at: at("11:30") });
     expect(made("10:00", "11:00")).toEqual([]);
     expect(made("11:00", "12:00")).toEqual(["held"]);
-  });
+  }));
 });
 
 it("tells which step each run under way is at and since when, and how many wait", () => {

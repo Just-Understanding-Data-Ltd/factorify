@@ -1,6 +1,6 @@
+import { expect, it } from "@effect/vitest";
 import type { RewardFormula } from "@factorify/sdk/factory-settings";
 import { Effect } from "effect";
-import { expect, it } from "vitest";
 import { cancelRun } from "../../features/runs/run-control";
 import { recordRunMetric } from "../../features/run-telemetry/use-cases";
 import { resumeRun } from "../../features/runs/use-cases";
@@ -54,7 +54,7 @@ const writtenForReview = Effect.gen(function* () {
 });
 
 // @spec INV-WF-045
-it("corrects a passed run's reward as the metrics of its factory's formula come in, also twice and out of order", () => Effect.runPromise(Effect.gen(function* () {
+it.effect("corrects a passed run's reward as the metrics of its factory's formula come in, also twice and out of order", () => Effect.gen(function* () {
   yield* useFormula(HALF);
   yield* judged("other", 100);
   yield* judged("r1", 80);
@@ -71,19 +71,19 @@ it("corrects a passed run's reward as the metrics of its factory's formula come 
   yield* metric("r1", "views", 9_000);
   expect(t.arm()).toMatchObject({ trials: 2, successes: 2 });
   expect(armReward()).toBeCloseTo(earnedByAll());
-})));
+}));
 
 // @spec INV-WF-045
-it("counts a metric that came while the run was still going, once it passes", () => Effect.runPromise(Effect.gen(function* () {
+it.effect("counts a metric that came while the run was still going, once it passes", () => Effect.gen(function* () {
   yield* useFormula(HALF);
   yield* t.push("r1");
   expect(yield* finish("r1", 80, metric("r1", "hold", 0.2))).toBe("passed");
   expect(t.arm()).toMatchObject({ trials: 1, successes: 1 });
   expect(armReward()).toBeCloseTo(0.5);
-})));
+}));
 
 // @spec INV-WF-041, INV-WF-045
-it("leaves a failed run at 0 and a cancelled one out, and takes back what a run earned that is done again", () => Effect.runPromise(Effect.gen(function* () {
+it.effect("leaves a failed run at 0 and a cancelled one out, and takes back what a run earned that is done again", () => Effect.gen(function* () {
   yield* useFormula(HALF);
   expect(yield* judged("bad", 30)).toBe("failed");
   yield* metric("bad", "hold", 1);
@@ -99,10 +99,10 @@ it("leaves a failed run at 0 and a cancelled one out, and takes back what a run 
   yield* cancelRun.run(t.deps, { runId: "r1" });
   yield* metric("r1", "hold", 0.8);
   expect(t.arm()).toEqual({ trials: 1, successes: 0, reward_sum: 0 });
-})));
+}));
 
 // @spec INV-WF-045
-it("goes by the factory's formula of the moment, and corrects by what the run had earned under another", () => Effect.runPromise(Effect.gen(function* () {
+it.effect("goes by the factory's formula of the moment, and corrects by what the run had earned under another", () => Effect.gen(function* () {
   yield* judged("r1", 80);
   yield* useFormula(HALF);
   // Nothing new is known of the run, so it keeps what it earned.
@@ -120,19 +120,19 @@ it("goes by the factory's formula of the moment, and corrects by what the run ha
   yield* metric("r1", "score", 60);
   expect(armReward()).toBeCloseTo(1.5);
   expect(armReward()).toBeCloseTo(earnedByAll());
-})));
+}));
 
 // @spec INV-WF-045
-it("lets no measurement touch the arm of a factory without a formula, but its score", () => Effect.runPromise(Effect.gen(function* () {
+it.effect("lets no measurement touch the arm of a factory without a formula, but its score", () => Effect.gen(function* () {
   yield* judged("r1", 80);
   yield* metric("r1", "hold", 0.2);
   expect(earned("r1")).toBeCloseTo(0.8);
   yield* metric("r1", "score", 40);
   expect(t.arm()).toEqual({ trials: 1, successes: 1, reward_sum: 0.4 });
-})));
+}));
 
 // @spec INV-WF-045
-it("leaves out what was measured of work that was replaced since", () => Effect.runPromise(Effect.gen(function* () {
+it.effect("leaves out what was measured of work that was replaced since", () => Effect.gen(function* () {
   yield* useFormula({ scoreWeight: 0, metrics: [{ metric: "hold", weight: 1 }, { metric: "day", weight: 1, afterHours: { from: 20, to: 30 } }] });
   yield* judged("r1", 90);
   yield* hourLater;
@@ -156,10 +156,10 @@ it("leaves out what was measured of work that was replaced since", () => Effect.
   yield* metric("r1", "hold", 0, measuredAt);
   expect(armReward()).toBeCloseTo(0.6);
   expect(armReward()).toBeCloseTo(earnedByAll());
-})));
+}));
 
 // @spec INV-WF-045
-it("leaves out what was measured before a reviewer sent the work back", () => Effect.runPromise(Effect.gen(function* () {
+it.effect("leaves out what was measured before a reviewer sent the work back", () => Effect.gen(function* () {
   yield* useFormula(HALF);
   yield* writtenForReview;
   yield* metric("r1", "hold", 0);
@@ -169,10 +169,10 @@ it("leaves out what was measured before a reviewer sent the work back", () => Ef
   expect(armReward()).toBeCloseTo(0.8);
   yield* metric("r1", "hold", 0.4);
   expect(armReward()).toBeCloseTo(0.6);
-})));
+}));
 
 // @spec INV-WF-045
-it("still counts what was measured of work that stands when only what failed is tried again", () => Effect.runPromise(Effect.gen(function* () {
+it.effect("still counts what was measured of work that stands when only what failed is tried again", () => Effect.gen(function* () {
   yield* useFormula(HALF);
   yield* t.push("r1");
   const first = yield* t.take("r1");
@@ -188,10 +188,10 @@ it("still counts what was measured of work that stands when only what failed is 
   yield* second.step("announce");
   expect(yield* second.finish()).toBe("passed");
   expect(armReward()).toBeCloseTo(0.6);
-})));
+}));
 
 // @spec INV-WF-045
-it("still counts what was measured of work that stands when only a signal nobody could read is asked for again", () => Effect.runPromise(Effect.gen(function* () {
+it.effect("still counts what was measured of work that stands when only a signal nobody could read is asked for again", () => Effect.gen(function* () {
   yield* useFormula(HALF);
   yield* t.push("r1");
   const first = yield* t.take("r1");
@@ -208,10 +208,10 @@ it("still counts what was measured of work that stands when only a signal nobody
   yield* second.ask({ kind: "signal", name: "reply" });
   expect(yield* second.finish()).toBe("passed");
   expect(armReward()).toBeCloseTo(0.6);
-})));
+}));
 
 // @spec INV-WF-106
-it("gives an arm nothing for a run that a person turns down once it is done, until they change their mind", () => Effect.runPromise(Effect.gen(function* () {
+it.effect("gives an arm nothing for a run that a person turns down once it is done, until they change their mind", () => Effect.gen(function* () {
   yield* useFormula(HALF);
   yield* judged("other", 100);
   yield* judged("r1", 80);
@@ -226,17 +226,17 @@ it("gives an arm nothing for a run that a person turns down once it is done, unt
   yield* say("r1", "good");
   expect(earned("r1")).toBeCloseTo(0.95);
   expect(armReward()).toBeCloseTo(earnedByAll());
-})));
+}));
 
 // @spec INV-WF-106
-it("leaves a run that did not pass at nothing, whatever a person says of it", () => Effect.runPromise(Effect.gen(function* () {
+it.effect("leaves a run that did not pass at nothing, whatever a person says of it", () => Effect.gen(function* () {
   expect(yield* judged("r1", 30)).toBe("failed");
   yield* say("r1", "good");
   expect(t.arm()).toEqual({ trials: 1, successes: 0, reward_sum: 0 });
-})));
+}));
 
 // @spec INV-WF-106
-it("has a run judged anew that does its work again", () => Effect.runPromise(Effect.gen(function* () {
+it.effect("has a run judged anew that does its work again", () => Effect.gen(function* () {
   yield* judged("r1", 80);
   expect(yield* unjudged()).toEqual(["r1"]);
   yield* say("r1", "bad");
@@ -246,19 +246,19 @@ it("has a run judged anew that does its work again", () => Effect.runPromise(Eff
   yield* finish("r1", 90);
   expect(yield* unjudged()).toEqual(["r1"]);
   expect(t.arm()).toEqual({ trials: 1, successes: 1, reward_sum: 0.9 });
-})));
+}));
 
 // @spec INV-WF-106
-it("has a run judged that a reviewer had sent back, once it passes without being asked for again", () => Effect.runPromise(Effect.gen(function* () {
+it.effect("has a run judged that a reviewer had sent back, once it passes without being asked for again", () => Effect.gen(function* () {
   yield* writtenForReview;
   yield* t.decide("r1", "review", "rewind", { rewindToStage: "write" });
   expect(t.runRow("r1").human_verdict).toBe("rewind");
   yield* finish("r1", 80);
   expect(yield* unjudged()).toEqual(["r1"]);
-})));
+}));
 
 // @spec INV-WF-106
-it("keeps the approval of a review that still stands when a run goes on, and no other", () => Effect.runPromise(Effect.gen(function* () {
+it.effect("keeps the approval of a review that still stands when a run goes on, and no other", () => Effect.gen(function* () {
   yield* writtenForReview;
   yield* t.decide("r1", "review", "approved");
   const second = yield* t.take("r1");
@@ -274,10 +274,10 @@ it("keeps the approval of a review that still stands when a run goes on, and no 
   expect(yield* unjudged()).toEqual([]);
   yield* again("r1");
   expect(t.runRow("r1").human_verdict).toBeNull();
-})));
+}));
 
 // @spec INV-WF-041, INV-WF-045, INV-WF-106
-it("keeps the arm at the sum of what its runs earned through any order of events", () => Effect.runPromise(Effect.gen(function* () {
+it.effect("keeps the arm at the sum of what its runs earned through any order of events", () => Effect.gen(function* () {
   let seed = 7;
   const pick = <A>(options: readonly [A, ...ReadonlyArray<A>]): A => {
     seed = (seed * 48_271) % 2_147_483_647;
@@ -301,4 +301,4 @@ it("keeps the arm at the sum of what its runs earned through any order of events
     expect(armReward()).toBeCloseTo(earnedByAll(), 9);
     expect(t.arm()["trials"]).toBe(4);
   }
-})));
+}));

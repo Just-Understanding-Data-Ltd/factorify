@@ -1,5 +1,5 @@
+import { describe, expect, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
-import { describe, expect, it } from "vitest";
 import {
   controlPlaneCatalog,
   controlPlaneContracts as cp,
@@ -92,21 +92,19 @@ describe("control-plane client against the HTTP adapter", () => {
     expect(registered.status).toBeLessThan(300);
   });
 
-  it("refuses input the server would refuse, without sending it", async () => {
+  it.effect("refuses input the server would refuse, without sending it", () => Effect.gen(function* () {
     const { sent, fetchImpl } = recordingFetch();
     const client = makeControlPlaneClient({ baseUrl: "http://127.0.0.1:9", fetch: fetchImpl });
     const entry = must(findCatalogEntry("schedules.create"), "schedules.create");
-    const missingCron = await failureOf(client.call(entry, { name: "Nightly", factoryId: "f" }));
+    const missingCron = yield* Effect.flip(client.call(entry, { name: "Nightly", factoryId: "f" }));
     expect(missingCron.reason).toBe("input");
     expect(missingCron.message).toContain("schedules.create");
-    const missingPath = await failureOf(client.call(cp.schedules.getSchedule, { scheduleId: "" }));
+    const missingPath = yield* Effect.flip(client.call(cp.schedules.getSchedule, { scheduleId: "" }));
     expect(missingPath.reason).toBe("input");
-    const nestedQuery = await Effect.runPromise(
-      Effect.flip(client.call(must(findCatalogEntry("runs.list"), "runs.list"), { factoryId: ["a", "b"] })),
-    );
+    const nestedQuery = yield* Effect.flip(client.call(must(findCatalogEntry("runs.list"), "runs.list"), { factoryId: ["a", "b"] }));
     expect(nestedQuery.reason).toBe("input");
     expect(sent).toEqual([]);
-  });
+  }));
 
   it("leaves out a field without a value, also inside another, as JSON does", async () => {
     const { base } = await boot();
@@ -117,7 +115,7 @@ describe("control-plane client against the HTTP adapter", () => {
   });
 
   // A URL leaves out "." and "..", so `DELETE /v1/providers/./key` would delete a provider called "key".
-  it.each(["", ".", ".."])("refuses the path value %j, which would lead to another operation", async (value) => {
+  it.effect.each(["", ".", ".."])("refuses the path value %j, which would lead to another operation", (value) => Effect.gen(function* () {
     const { sent, fetchImpl } = recordingFetch();
     const client = makeControlPlaneClient({ baseUrl: "http://127.0.0.1:9", fetch: fetchImpl });
     const entries = controlPlaneCatalog.filter(({ http }) => http.path.includes("/:"));
@@ -125,12 +123,12 @@ describe("control-plane client against the HTTP adapter", () => {
     for (const entry of entries) {
       const names = pathParameters(entry.http.path);
       for (const unsafe of names) {
-        const error = await failureOf(client.call(entry, Object.fromEntries(names.map((name) => [name, name === unsafe ? value : "x"]))));
+        const error = yield* Effect.flip(client.call(entry, Object.fromEntries(names.map((name) => [name, name === unsafe ? value : "x"]))));
         expect(error, entry.id).toMatchObject({ reason: "input", message: `${entry.id}: path parameter ${unsafe} needs a value, and not "." or ".."` });
       }
     }
     expect(sent).toEqual([]);
-  });
+  }));
 
   it("asks at the path an operation had before when it can, since an older control plane knows no other", async () => {
     const { base } = await boot();

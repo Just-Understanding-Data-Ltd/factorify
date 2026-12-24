@@ -2,14 +2,15 @@ import { createHash } from "node:crypto";
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { afterEach, describe, expect, it } from "@effect/vitest";
 import { getTableColumns, getTableName, is } from "drizzle-orm";
 import { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { Effect } from "effect";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, vi } from "vitest";
 import { storedRowWriter } from "@domains/factory-runs";
 import { defaultFactorifyConfig } from "@factorify/config";
 import { type DiskWork, keptIn } from "@factorify/testing/disk/testing";
-import { closeWithTest, failureOf, fakeR2Config, must, openFakeR2, run, tempDir } from "@factorify/testing/testing";
+import { closeWithTest, fakeR2Config, must, openFakeR2, tempDir } from "@factorify/testing/testing";
 import { locateRunArtifact } from "../artifacts";
 import { newestBackup } from "../backup";
 import { SCHEMA_VERSION } from "../../platform/db/migrations";
@@ -42,10 +43,10 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const openAt = async (folder: string) => {
+const openAt = (folder: string) => Effect.gen(function* () {
   const dbPath = join(folder, "factorify.db");
-  return { t: await run(openWorkflowTest(undefined, dbPath)), dbPath };
-};
+  return { t: yield* openWorkflowTest(undefined, dbPath), dbPath };
+});
 
 /** A worker sends a file for the attempt that it holds. */
 const sendFile = (t: { readonly deps: Parameters<typeof receiveRunFile>[0] }, runId: string, name: string, text: string) =>
@@ -78,15 +79,15 @@ const fill = (t: WorkflowTest, name: string) =>
   });
 
 /** Two control planes that have both been used, and both been stopped for an hour. */
-const twoControlPlanes = async <A, E>(alsoThere?: (t: WorkflowTest) => Effect.Effect<A, E>) => {
+const twoControlPlanes = <A = void, E = never>(alsoThere?: (t: WorkflowTest) => Effect.Effect<A, E>) => Effect.gen(function* () {
   const root = tempDir();
-  const other = await openAt(join(root, "other"));
-  await run(fill(other.t, "theirs"));
-  if (alsoThere) await run(alsoThere(other.t));
+  const other = yield* openAt(join(root, "other"));
+  yield* fill(other.t, "theirs");
+  if (alsoThere) yield* alsoThere(other.t);
   const files = other.t.deps.artifactsRoot;
   other.t.db.raw.close();
-  const ours = await openAt(join(root, "ours"));
-  await run(fill(ours.t, "ours"));
+  const ours = yield* openAt(join(root, "ours"));
+  yield* fill(ours.t, "ours");
   const { artifactsRoot } = ours.t.deps;
   ours.t.db.raw.close();
   later(HOUR);
@@ -94,15 +95,15 @@ const twoControlPlanes = async <A, E>(alsoThere?: (t: WorkflowTest) => Effect.Ef
   const input: ImportInput = { from: other.dbPath, files, dbPath: ours.dbPath, artifactsRoot, apply: false };
   return {
     input,
-    look: () => run(importControlPlane(input)),
+    look: () => importControlPlane(input),
     bring: (more: Partial<ImportInput> = {}) => importControlPlane({ ...input, apply: true, ...more }),
     /** The control plane that stays, started again with its folder of files. */
-    start: async () => {
-      const { t } = await openAt(join(root, "ours"));
+    start: () => Effect.gen(function* () {
+      const { t } = yield* openAt(join(root, "ours"));
       return { ...t, deps: { ...t.deps, artifactsRoot } };
-    },
+    }),
   };
-};
+});
 
 /** Runs SQL on a database that nobody has open. */
 const change = (path: string, sql: string): void => {
@@ -147,11 +148,11 @@ describe("what becomes of each table", () => {
   });
 
   // @spec INV-DUR-043
-  it("holds for a row of each: it arrives as it was, or it is one of those that stay behind", async () => {
+  it.effect("holds for a row of each: it arrives as it was, or it is one of those that stay behind", () => Effect.gen(function* () {
     const root = tempDir();
     const [from, dbPath] = [join(root, "other.db"), join(root, "ours.db")];
-    await run(openTestDb(dbPath).pipe(Effect.flatMap((db) => db.close())));
-    const db = await run(openTestDb(from));
+    yield* openTestDb(dbPath).pipe(Effect.flatMap((db) => db.close()));
+    const db = yield* openTestDb(from);
     for (const { table } of TABLES) {
       const value = ({ name, dataType }: { readonly name: string; readonly dataType: string }) => {
         if (name === "lease_expires_at") return null;
@@ -163,10 +164,10 @@ describe("what becomes of each table", () => {
       const columns = Object.values(getTableColumns(table));
       storedRowWriter(db.orm, table)(Object.fromEntries(columns.map((column) => [column.name, column.primary ? `a row of ${getTableName(table)}` : value(column)])));
     }
-    await run(db.close());
+    yield* db.close();
     const theirs = rowsOf(from);
     const input = { from, dbPath, artifactsRoot: root, apply: true };
-    expect(await run(importControlPlane(input))).toMatchObject({ problems: [], done: true });
+    expect(yield* importControlPlane(input)).toMatchObject({ problems: [], done: true });
     const [ours, left] = [rowsOf(dbPath), new Array<string>()];
     for (const [table, [row]] of theirs) {
       const paused = table === "workflow_schedules" ? { status: "paused" } : table === "webhook_triggers" ? { enabled: 0 } : {};
@@ -175,32 +176,32 @@ describe("what becomes of each table", () => {
       else left.push(table);
     }
     expect(left.sort()).toEqual(["agents", "alerts", "provider_credentials", "provider_oauth_flows", "service_accounts", "workers"]);
-    expect(await run(importControlPlane(input))).toMatchObject({ problems: [], done: false });
+    expect(yield* importControlPlane(input)).toMatchObject({ problems: [], done: false });
     expect(rowsOf(dbPath)).toEqual(ours);
-  });
+  }));
 });
 
 describe("bringing the work of another control plane into this one", () => {
-  it("says what it would take, and changes nothing", async () => {
-    const { input, look } = await twoControlPlanes();
+  it.effect("says what it would take, and changes nothing", () => Effect.gen(function* () {
+    const { input, look } = yield* twoControlPlanes();
     const [before, files] = [rowsOf(input.dbPath), filesUnder(input.artifactsRoot)];
-    const said = await look();
+    const said = yield* look();
     expect(said).toMatchObject({ problems: [], runsHere: 0, done: false });
     expect(taken(said)).toMatchObject({ factory_runs: 4, workflow_journal: 7, approval_gates: 1 });
     expect(said.files.copy.map(({ path }) => path).sort()).toEqual(THEIR_FILES);
     expect(rowsOf(input.dbPath)).toEqual(before);
     expect(filesUnder(input.artifactsRoot)).toEqual(files);
     expect(existsSync(join(dirname(input.dbPath), "backups"))).toBe(false);
-  });
+  }));
 
   // @spec INV-DUR-041, INV-DUR-042
-  it("takes every run with all that hangs on it, and leaves the other and the runs that are here as they are", async () => {
-    const { input, bring } = await twoControlPlanes();
+  it.effect("takes every run with all that hangs on it, and leaves the other and the runs that are here as they are", () => Effect.gen(function* () {
+    const { input, bring } = yield* twoControlPlanes();
     const from = rowsOf(input.from);
     const before = rowsOf(input.dbPath);
     const otherFiles = [readFileSync(input.from), filesUnder(input.files ?? "")];
     const told: Array<string> = [];
-    expect(await run(bring({ tell: (line) => told.push(line) }))).toMatchObject({ problems: [], done: true });
+    expect(yield* bring({ tell: (line) => told.push(line) })).toMatchObject({ problems: [], done: true });
     expect([readFileSync(input.from), filesUnder(input.files ?? "")]).toEqual(otherFiles);
     expect(readdirSync(dirname(input.from))).toEqual(["factorify.db"]);
 
@@ -216,142 +217,138 @@ describe("bringing the work of another control plane into this one", () => {
     const backup = must(/: (\/.*\.db)$/.exec(told[0] ?? "")?.[1], "where the backup is");
     expect(dirname(backup)).toBe(join(dirname(input.dbPath), "backups"));
     expect(rows(backup, "factory_runs")).toEqual(before.get("factory_runs"));
-  });
+  }));
 
   // @spec INV-DUR-043
-  it("does nothing the second time", async () => {
-    const { input, bring } = await twoControlPlanes();
-    await run(bring());
+  it.effect("does nothing the second time", () => Effect.gen(function* () {
+    const { input, bring } = yield* twoControlPlanes();
+    yield* bring();
     const [once, files] = [rowsOf(input.dbPath), filesUnder(input.artifactsRoot)];
     // The other went on with a run, and made a file for an attempt that the run here has yet to make.
     const later = join(input.files ?? "", "theirs-passed", "attempt-2");
     mkdirSync(later);
     writeFileSync(join(later, "film.mp4"), "another film");
-    const again = await run(bring());
+    const again = yield* bring();
     expect(again).toMatchObject({ problems: [], runsHere: 4, evidence: [], done: false, files: { copy: [], missing: [] } });
     expect(taken(again)).toEqual({});
     expect(rowsOf(input.dbPath)).toEqual(once);
     expect(filesUnder(input.artifactsRoot)).toEqual(files);
-  });
+  }));
 
   // @spec INV-DUR-044
-  it("lets every run go on here from its last finished step, with its files", async () => {
-    const { input, bring, start } = await twoControlPlanes();
-    await run(bring());
+  it.effect("lets every run go on here from its last finished step, with its files", () => Effect.gen(function* () {
+    const { input, bring, start } = yield* twoControlPlanes();
+    yield* bring();
     rmSync(input.files ?? "", { recursive: true });
-    const t = await start();
-    await run(
-      Effect.gen(function* () {
-        const { source } = yield* locateRunArtifact(t.deps, "theirs-passed", "film.mp4");
-        expect(source.kind === "local" && readFileSync(source.path, "utf8")).toBe("the film of theirs");
+    const t = yield* start();
+    const { source } = yield* locateRunArtifact(t.deps, "theirs-passed", "film.mp4");
+    expect(source.kind === "local" && readFileSync(source.path, "utf8")).toBe("the film of theirs");
 
-        yield* t.decide("theirs-waiting", "ok", "approved", { note: "good" });
-        const waiting = yield* t.take("theirs-waiting");
-        expect(yield* waiting.startStep("write")).toMatchObject({ next: "finished", outcome: ok("draft one") });
-        expect(yield* waiting.ask({ kind: "review", name: "ok" })).toMatchObject({ state: "ready", outcome: { value: { note: "good" } } });
-        yield* waiting.step("publish");
-        expect(yield* waiting.finish()).toBe("passed");
+    yield* t.decide("theirs-waiting", "ok", "approved", { note: "good" });
+    const waiting = yield* t.take("theirs-waiting");
+    expect(yield* waiting.startStep("write")).toMatchObject({ next: "finished", outcome: ok("draft one") });
+    expect(yield* waiting.ask({ kind: "review", name: "ok" })).toMatchObject({ state: "ready", outcome: { value: { note: "good" } } });
+    yield* waiting.step("publish");
+    expect(yield* waiting.finish()).toBe("passed");
 
-        // Nobody has it any more, so the end of its lease queues it again.
-        yield* sweepControlPlane(t.deps, new Date());
-        expect(t.runRow("theirs-under-way")).toMatchObject({ status: "queued", attempts: 1 });
-        expect(t.runRow("theirs-sleeping").status).toBe("sleeping");
-        later(2 * HOUR);
-        yield* sweepControlPlane(t.deps, new Date());
-        expect(t.runRow("theirs-sleeping").status).toBe("queued");
-      }),
-    );
-  });
+    // Nobody has it any more, so the end of its lease queues it again.
+    yield* sweepControlPlane(t.deps, new Date());
+    expect(t.runRow("theirs-under-way")).toMatchObject({ status: "queued", attempts: 1 });
+    expect(t.runRow("theirs-sleeping").status).toBe("sleeping");
+    later(2 * HOUR);
+    yield* sweepControlPlane(t.deps, new Date());
+    expect(t.runRow("theirs-sleeping").status).toBe("queued");
+  }));
 
   // @spec INV-DUR-044
   // The database names them as soon as the import is done, and the other's copies may be deleted then.
   // @spec INV-DUR-034
-  it("writes its files through to the disk before it gives them their names", async () => {
-    const { bring, input } = await twoControlPlanes();
+  it.effect("writes its files through to the disk before it gives them their names", () => Effect.gen(function* () {
+    const { bring, input } = yield* twoControlPlanes();
     did.length = 0;
-    await run(bring());
+    yield* bring();
     const kept = new Map(keptIn(did, input.artifactsRoot).map(({ name, isSafe }) => [name, isSafe]));
     expect(kept).toEqual(new Map(THEIR_FILES.map((path) => [basename(path), true])));
-  });
+  }));
 
   // @spec INV-DUR-060
-  it("does not count a backup of the other as one of this database, so that what came in is copied to R2 soon", async () => {
-    const { bring, start } = await twoControlPlanes((t) =>
+  it.effect("does not count a backup of the other as one of this database, so that what came in is copied to R2 soon", () => Effect.gen(function* () {
+    const { bring, start } = yield* twoControlPlanes((t) =>
       t.deps.instrumentation.emit({ eventType: "backup_completed", actor: "system:backup", payload: { r2Key: "backups/sqlite/theirs.db" } }),
     );
-    await run(bring());
-    const { deps } = await start();
-    expect(await run(newestBackup(deps, new Date()))).toMatchObject({ isInR2: false });
-  });
+    yield* bring();
+    const { deps } = yield* start();
+    expect(yield* newestBackup(deps, new Date())).toMatchObject({ isInR2: false });
+  }));
 
-  it("lets its files move on to R2 when this control plane keeps them there", async () => {
-    const { input, bring, start } = await twoControlPlanes();
-    await run(bring({ r2Bucket: fakeR2Config.bucket }));
-    const t = await start();
-    const r2 = await openFakeR2();
+  it.effect("lets its files move on to R2 when this control plane keeps them there", () => Effect.gen(function* () {
+    const { input, bring, start } = yield* twoControlPlanes();
+    yield* bring({ r2Bucket: fakeR2Config.bucket });
+    const t = yield* start();
+    const r2 = yield* Effect.promise(() => openFakeR2());
     vi.stubGlobal("fetch", r2.fetch);
     const storage = { ...defaultFactorifyConfig.storage, moveLocalFilesToR2: true };
     const deps = { ...t.deps, r2Config: fakeR2Config, configStore: fixedConfigStore({ ...defaultFactorifyConfig, storage }) };
-    await run(makeLocalFileMover(deps)(new Date("2036-01-01T00:00:00.000Z")));
+    yield* makeLocalFileMover(deps)(new Date("2036-01-01T00:00:00.000Z"));
     vi.unstubAllGlobals();
     const key = "runs/theirs-passed/attempt-1/film.mp4";
     expect(r2.objects.get(key)?.toString()).toBe("the film of theirs");
-    expect((await run(locateRunArtifact(deps, "theirs-passed", "film.mp4"))).source).toMatchObject({ kind: "r2", key });
+    expect((yield* locateRunArtifact(deps, "theirs-passed", "film.mp4")).source).toMatchObject({ kind: "r2", key });
     t.db.raw.close();
-    expect(await run(bring({ r2Bucket: fakeR2Config.bucket }))).toMatchObject({ done: false, files: { copy: [] } });
+    expect(yield* bring({ r2Bucket: fakeR2Config.bucket })).toMatchObject({ done: false, files: { copy: [] } });
     expect(existsSync(join(input.artifactsRoot, "theirs-passed", "attempt-1", "film.mp4"))).toBe(false);
-  });
+  }));
 
   // @spec INV-DUR-044
-  it("says which files are only in a bucket of the other, and has them here once they came along in the folder", async () => {
+  it.effect("says which files are only in a bucket of the other, and has them here once they came along in the folder", () => Effect.gen(function* () {
     const theirs = { ...fakeR2Config, bucket: "theirs" };
-    const theirR2 = await openFakeR2();
+    const theirR2 = yield* Effect.promise(() => openFakeR2());
     vi.stubGlobal("fetch", theirR2.fetch);
-    const { input, bring, start } = await twoControlPlanes((t) => sendFile({ ...t, deps: { ...t.deps, r2Config: theirs } }, "theirs-under-way", "still.png", "a picture of theirs"));
+    const { input, bring, start } = yield* twoControlPlanes((t) => sendFile({ ...t, deps: { ...t.deps, r2Config: theirs } }, "theirs-under-way", "still.png", "a picture of theirs"));
     vi.unstubAllGlobals();
     const [place, withOurs] = ["theirs-under-way/attempt-1/still.png", { r2Bucket: fakeR2Config.bucket }];
     const address = `r2://theirs/runs/${place}`;
     expect(theirR2.uploads()).toEqual([expect.stringContaining(`runs/${place}`)]);
 
-    expect(await run(bring(withOurs))).toMatchObject({ done: true, files: { inOtherBuckets: [address] } });
-    const before = await start();
-    const unreachable = await failureOf(locateRunArtifact(before.deps, "theirs-under-way", "still.png"));
+    expect(yield* bring(withOurs)).toMatchObject({ done: true, files: { inOtherBuckets: [address] } });
+    const before = yield* start();
+    const unreachable = yield* Effect.flip(locateRunArtifact(before.deps, "theirs-under-way", "still.png"));
     expect(unreachable.message).toContain(address);
     before.db.raw.close();
 
     // Somebody copies what is under runs/ in that bucket into the folder.
     writeFileSync(join(input.files ?? "", place), "a picture of theirs");
-    expect(await run(bring(withOurs))).toMatchObject({ done: true, files: { inOtherBuckets: [], copy: [{ path: place }] } });
-    const t = await start();
+    expect(yield* bring(withOurs)).toMatchObject({ done: true, files: { inOtherBuckets: [], copy: [{ path: place }] } });
+    const t = yield* start();
     const isHere = { kind: "local", path: join(realpathSync(input.artifactsRoot), place) };
-    expect((await run(locateRunArtifact(t.deps, "theirs-under-way", "still.png"))).source).toMatchObject(isHere);
+    expect((yield* locateRunArtifact(t.deps, "theirs-under-way", "still.png")).source).toMatchObject(isHere);
     // A step is given it by the address that the journal kept.
-    await run(t.decide("theirs-waiting", "ok", "approved").pipe(Effect.andThen(t.take("theirs-waiting"))));
+    yield* t.decide("theirs-waiting", "ok", "approved").pipe(Effect.andThen(t.take("theirs-waiting")));
     const { attempts } = t.runRow("theirs-waiting");
-    expect(await run(locateForWorker(t.deps, { workerId: "w1", runId: "theirs-waiting", attempt: attempts, uri: address }))).toMatchObject(isHere);
-  });
+    expect(yield* locateForWorker(t.deps, { workerId: "w1", runId: "theirs-waiting", attempt: attempts, uri: address })).toMatchObject(isHere);
+  }));
 
   // @spec INV-DUR-041
-  it("refuses a run whose id another run has here, names it, and takes nothing", async () => {
-    const { input, bring } = await twoControlPlanes((t) => t.push("ours-passed", "fac", { of: "theirs" }));
+  it.effect("refuses a run whose id another run has here, names it, and takes nothing", () => Effect.gen(function* () {
+    const { input, bring } = yield* twoControlPlanes((t) => t.push("ours-passed", "fac", { of: "theirs" }));
     const before = rowsOf(input.dbPath);
-    expect(await run(bring())).toMatchObject({ problems: ["Another run has the same id here: ours-passed."], done: false });
+    expect(yield* bring()).toMatchObject({ problems: ["Another run has the same id here: ours-passed."], done: false });
     expect(rowsOf(input.dbPath)).toEqual(before);
-  });
+  }));
 
   // @spec INV-DUR-041
-  it("refuses a row of a run it would take when another row has its id here", async () => {
-    const { input, bring } = await twoControlPlanes();
+  it.effect("refuses a row of a run it would take when another row has its id here", () => Effect.gen(function* () {
+    const { input, bring } = yield* twoControlPlanes();
     change(input.dbPath, `UPDATE artifacts SET id = '${String(rows(input.from, "artifacts")[0]?.["id"])}' WHERE id = '${String(rows(input.dbPath, "artifacts")[0]?.["id"])}'`);
     const before = rowsOf(input.dbPath);
-    const { problems, done } = await run(bring());
+    const { problems, done } = yield* bring();
     expect({ problems, done }).toEqual({ problems: [`1 row of artifacts have the id of another row here: ${String(before.get("artifacts")?.[0]?.["id"])}.`], done: false });
     expect(rowsOf(input.dbPath)).toEqual(before);
-  });
+  }));
 
   // @spec INV-DUR-041
-  it("leaves behind what a run says it made elsewhere when a run of ours has the same, and names it", async () => {
-    const { input, bring } = await twoControlPlanes();
+  it.effect("leaves behind what a run says it made elsewhere when a run of ours has the same, and names it", () => Effect.gen(function* () {
+    const { input, bring } = yield* twoControlPlanes();
     const made = (path: string, id: string, runId: string, externalId: string) =>
       change(
         path,
@@ -361,52 +358,52 @@ describe("bringing the work of another control plane into this one", () => {
     made(input.from, "ref-1", "theirs-passed", "a-1");
     made(input.from, "ref-2", "theirs-passed", "a-2");
     made(input.dbPath, "ref-3", "ours-passed", "a-1");
-    const { problems, done, tables } = await run(bring());
+    const { problems, done, tables } = yield* bring();
     expect({ problems, done }).toEqual({ problems: [], done: true });
     expect(tables.flatMap(({ decision, differ }) => differ.map((key) => `${decision.noun[0]} ${key}`))).toEqual(["external ref cms/article/a-1"]);
     expect(rows(input.dbPath, "run_external_refs").map(({ id, run_id }) => [id, run_id])).toEqual([["ref-3", "ours-passed"], ["ref-2", "theirs-passed"]]);
-    expect(await run(bring())).toMatchObject({ problems: [], done: false });
-  });
+    expect(yield* bring()).toMatchObject({ problems: [], done: false });
+  }));
 
   // @spec INV-DUR-041
-  it("refuses while a worker of the other may still hold a run", async () => {
-    const { input, bring } = await twoControlPlanes();
+  it.effect("refuses while a worker of the other may still hold a run", () => Effect.gen(function* () {
+    const { input, bring } = yield* twoControlPlanes();
     const before = rowsOf(input.dbPath);
     vi.setSystemTime(T0 + 1000);
-    const { problems, done } = await run(bring());
+    const { problems, done } = yield* bring();
     expect(done).toBe(false);
     expect(problems.join("\n")).toMatch(/^A worker of the other control plane may still hold theirs-under-way\. Stop it, and try again after 2026-06-01T12:.*Z\.$/);
     expect(rowsOf(input.dbPath)).toEqual(before);
-  });
+  }));
 
   // @spec INV-DUR-041, INV-DUR-043
-  it("takes what belongs to no run once, and gives a run that is here nothing of the other's", async () => {
-    const { input, bring } = await twoControlPlanes();
+  it.effect("takes what belongs to no run once, and gives a run that is here nothing of the other's", () => Effect.gen(function* () {
+    const { input, bring } = yield* twoControlPlanes();
     for (const [id, runId] of [["no-run", "NULL"], ["run-gone", "'gone'"], ["run-of-ours", "'ours-passed'"]]) {
       change(input.from, `INSERT INTO spend_entries (id, run_id, provider_id, cost_kind, millicents, created_at) VALUES ('${id}', ${runId}, 'p', 'billed', 5, '2026-06-01')`);
     }
     for (const once of [true, false]) {
-      expect(await run(bring())).toMatchObject({ problems: [], done: once });
+      expect(yield* bring()).toMatchObject({ problems: [], done: once });
       expect(rows(input.dbPath, "spend_entries").map(({ id }) => id)).toEqual(["no-run", "run-gone"]);
     }
-  });
+  }));
 
-  it("refuses while anything has the database that stays open", async () => {
-    const { input, bring, start } = await twoControlPlanes();
-    const running = await start();
-    expect(await failureOf(bring())).toMatchObject({ code: "conflict", message: `Another program has ${input.dbPath} open. Stop this control plane first.` });
+  it.effect("refuses while anything has the database that stays open", () => Effect.gen(function* () {
+    const { input, bring, start } = yield* twoControlPlanes();
+    const running = yield* start();
+    expect(yield* Effect.flip(bring())).toMatchObject({ code: "conflict", message: `Another program has ${input.dbPath} open. Stop this control plane first.` });
     running.db.raw.close();
-    expect(await run(bring())).toMatchObject({ done: true });
-  });
+    expect(yield* bring()).toMatchObject({ done: true });
+  }));
 
   // @spec INV-DUR-040
-  it("leaves the database as it was when a file is not what was recorded of it, and goes on from the files it had copied", async () => {
-    const { input, bring } = await twoControlPlanes();
+  it.effect("leaves the database as it was when a file is not what was recorded of it, and goes on from the files it had copied", () => Effect.gen(function* () {
+    const { input, bring } = yield* twoControlPlanes();
     const before = rowsOf(input.dbPath);
     const film = join(input.files ?? "", "theirs-passed", "attempt-1", "film.mp4");
     const whole = readFileSync(film, "utf8");
     writeFileSync(film, whole.toUpperCase());
-    const { code, message } = await failureOf(bring());
+    const { code, message } = yield* Effect.flip(bring());
     expect(code).toBe("external_error");
     expect(message).toContain("theirs-passed/attempt-1/film.mp4 could not be copied: it does not hold what was recorded");
     for (const table of ["factory_runs", "workflow_journal", "artifacts", "bandit_arms", "spend_entries"]) expect(rows(input.dbPath, table), table).toEqual(before.get(table));
@@ -417,48 +414,48 @@ describe("bringing the work of another control plane into this one", () => {
     mkdirSync(dirname(part), { recursive: true });
     copyFileSync(join(input.files ?? "", "theirs-under-way", "attempt-1", "part.mp4"), part);
     const copied = statSync(part).ino;
-    const { done, files } = await run(bring());
+    const { done, files } = yield* bring();
     const names = files.copy.map(({ path }) => path);
     expect(done && names.includes("theirs-passed/attempt-1/film.mp4") && !names.includes("theirs-under-way/attempt-1/part.mp4")).toBe(true);
     expect(statSync(part).ino).toBe(copied);
-  });
+  }));
 
   // @spec INV-DUR-040
-  it("leaves the database as it was when a row cannot be written", async () => {
-    const { input, bring } = await twoControlPlanes();
+  it.effect("leaves the database as it was when a row cannot be written", () => Effect.gen(function* () {
+    const { input, bring } = yield* twoControlPlanes();
     // Two entries of a journal cannot have one key, and nothing looks for that before.
     change(input.dbPath, "UPDATE workflow_journal SET idempotency_key = 'theirs-waiting' WHERE run_id = 'ours-waiting' AND activity_name = 'ok'");
     change(input.from, "UPDATE workflow_journal SET idempotency_key = 'theirs-waiting' WHERE run_id = 'theirs-waiting' AND activity_name = 'ok'");
     const before = rowsOf(input.dbPath);
-    expect(await failureOf(bring())).toMatchObject({ code: "conflict" });
+    expect(yield* Effect.flip(bring())).toMatchObject({ code: "conflict" });
     for (const table of ["factory_runs", "workflow_journal", "artifacts", "bandit_arms"]) expect(rows(input.dbPath, table), table).toEqual(before.get(table));
-  });
+  }));
 
   // @spec INV-DUR-040
-  it("refuses a file that has the name of another one here, also when that is as long", async () => {
-    const { input, bring } = await twoControlPlanes();
+  it.effect("refuses a file that has the name of another one here, also when that is as long", () => Effect.gen(function* () {
+    const { input, bring } = yield* twoControlPlanes();
     const before = rowsOf(input.dbPath);
     const filmIn = (folder: string) => join(folder, "theirs-passed", "attempt-1", "film.mp4");
     const path = filmIn(input.artifactsRoot);
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, "something else");
-    expect(await run(bring())).toMatchObject({ problems: ["Another file has the same name here: theirs-passed/attempt-1/film.mp4."], done: false });
+    expect(yield* bring()).toMatchObject({ problems: ["Another file has the same name here: theirs-passed/attempt-1/film.mp4."], done: false });
     expect(readFileSync(path, "utf8")).toBe("something else");
     writeFileSync(path, "x".repeat(statSync(filmIn(input.files ?? "")).size));
-    expect(await failureOf(bring())).toMatchObject({ code: "conflict" });
+    expect(yield* Effect.flip(bring())).toMatchObject({ code: "conflict" });
     expect(rows(input.dbPath, "factory_runs")).toEqual(before.get("factory_runs"));
-  });
+  }));
 
-  it("names the files that are nowhere when it is not told where they are, and brings them when it is", async () => {
-    const { input, bring, start } = await twoControlPlanes();
-    const { done, files } = await run(bring({ files: undefined }));
+  it.effect("names the files that are nowhere when it is not told where they are, and brings them when it is", () => Effect.gen(function* () {
+    const { input, bring, start } = yield* twoControlPlanes();
+    const { done, files } = yield* bring({ files: undefined });
     expect({ done, missing: [...files.missing].sort() }).toEqual({ done: true, missing: THEIR_FILES });
     const before = rowsOf(input.dbPath);
-    expect(await run(bring())).toMatchObject({ done: true, files: { copy: [{}, {}, {}] } });
+    expect(yield* bring()).toMatchObject({ done: true, files: { copy: [{}, {}, {}] } });
     expect(rows(input.dbPath, "factory_runs")).toEqual(before.get("factory_runs"));
-    const t = await start();
-    expect((await run(locateRunArtifact(t.deps, "theirs-passed", "film.mp4"))).source).toMatchObject({ kind: "local", size: 18 });
-  });
+    const t = yield* start();
+    expect((yield* locateRunArtifact(t.deps, "theirs-passed", "film.mp4")).source).toMatchObject({ kind: "local", size: 18 });
+  }));
 });
 
 describe("what has a name", () => {
@@ -481,10 +478,10 @@ describe("what has a name", () => {
       yield* t.deps.webhooks.createTrigger({ name: "Shop", factoryId: "films" });
     });
 
-  it("is taken when there is none here, and else stays as it is here and is named when it differs", async () => {
-    const { input, bring } = await twoControlPlanes(more);
+  it.effect("is taken when there is none here, and else stays as it is here and is named when it differs", () => Effect.gen(function* () {
+    const { input, bring } = yield* twoControlPlanes(more);
     const before = rowsOf(input.dbPath);
-    const { tables } = await run(bring());
+    const { tables } = yield* bring();
     expect(tables.flatMap(({ decision, differ }) => differ.map((key) => `${getTableName(decision.table)} ${key}`))).toEqual(["rubrics rb"]);
     const ids = (table: string, column = "id") => rows(input.dbPath, table).map((row) => row[column]);
     expect(ids("factories")).toEqual(["fac", "auto", "films"]);
@@ -494,93 +491,93 @@ describe("what has a name", () => {
     expect(ids("queues")).toContain("films");
     expect(rows(input.dbPath, "workflow_schedules")).toMatchObject([{ id: "nightly", status: "paused" }]);
     expect(rows(input.dbPath, "webhook_triggers")).toMatchObject([{ name: "Shop", enabled: 0 }]);
-  });
+  }));
 
-  it("stays stopped when it was stopped there, and keeps our stop when it is stopped here too", async () => {
-    const { input, bring } = await twoControlPlanes(more);
+  it.effect("stays stopped when it was stopped there, and keeps our stop when it is stopped here too", () => Effect.gen(function* () {
+    const { input, bring } = yield* twoControlPlanes(more);
     const stop = (path: string, factoryId: string, reason: string) =>
       change(path, `INSERT INTO factory_stops (id, factory_id, reason, stopped_by, stopped_at) VALUES ('${reason}', '${factoryId}', '${reason}', 'operator', 'then')`);
     stop(input.from, "films", "no captions");
     stop(input.from, "fac", "their reason");
     stop(input.dbPath, "fac", "our reason");
-    await run(bring());
+    yield* bring();
     expect(rows(input.dbPath, "factory_stops").map(({ factory_id, reason }) => [factory_id, reason])).toEqual([["fac", "our reason"], ["films", "no captions"]]);
-  });
+  }));
 
-  it("names a factory's review settings only when somebody changed them there", async () => {
-    const { input, look } = await twoControlPlanes();
-    const differAfter = async (sql: string) => {
+  it.effect("names a factory's review settings only when somebody changed them there", () => Effect.gen(function* () {
+    const { input, look } = yield* twoControlPlanes();
+    const differAfter = (sql: string) => Effect.gen(function* () {
       change(input.from, sql);
-      return (await look()).tables.flatMap(({ decision, differ }) => differ.map((key) => `${getTableName(decision.table)} ${key}`));
-    };
+      return (yield* look()).tables.flatMap(({ decision, differ }) => differ.map((key) => `${getTableName(decision.table)} ${key}`));
+    });
     // As an older version wrote them by itself for every factory.
-    expect(await differAfter(`UPDATE annotation_views SET config_json = '{"tableColumns":[]}', plugin_config_json = '{"tableColumns":[]}'`)).toEqual([]);
-    expect(await differAfter(`UPDATE annotation_views SET config_json = '{"autoPlay":false}' WHERE factory_id = 'fac'`)).toEqual(["annotation_views fac"]);
-  });
+    expect(yield* differAfter(`UPDATE annotation_views SET config_json = '{"tableColumns":[]}', plugin_config_json = '{"tableColumns":[]}'`)).toEqual([]);
+    expect(yield* differAfter(`UPDATE annotation_views SET config_json = '{"autoPlay":false}' WHERE factory_id = 'fac'`)).toEqual(["annotation_views fac"]);
+  }));
 
   // @spec INV-DUR-043
-  it("adds what an arm counted there to ours, once", async () => {
-    const both = await twoControlPlanes();
+  it.effect("adds what an arm counted there to ours, once", () => Effect.gen(function* () {
+    const both = yield* twoControlPlanes();
     const arm = () => rows(both.input.dbPath, "bandit_arms").map(({ trials, successes, reward_sum }) => ({ trials, successes, reward_sum }));
     // Its runs name the arm, and drift has taken a fifth of what it had.
     change(both.input.from, "UPDATE bandit_arms SET trials = 4, successes = 3, reward_sum = 2.5; UPDATE factory_runs SET arm_id = 'one' WHERE status = 'passed'");
     change(both.input.dbPath, "UPDATE bandit_arms SET trials = 10, successes = 5, reward_sum = 4.5");
-    expect(await run(both.bring())).toMatchObject({ evidence: [{ armId: "arm-1", evidence: { trials: 4, successes: 3, rewardSum: 2.5 } }] });
+    expect(yield* both.bring()).toMatchObject({ evidence: [{ armId: "arm-1", evidence: { trials: 4, successes: 3, rewardSum: 2.5 } }] });
     expect(arm()).toEqual([{ trials: 14, successes: 8, reward_sum: 7 }]);
-    expect(await run(both.bring())).toMatchObject({ evidence: [], done: false });
+    expect(yield* both.bring()).toMatchObject({ evidence: [], done: false });
     expect(arm()).toEqual([{ trials: 14, successes: 8, reward_sum: 7 }]);
-  });
+  }));
 });
 
 // @spec INV-WF-041
-it("adds what an arm counted there also when a person rejected all that was made with it", async () => {
-  const { input, bring } = await twoControlPlanes((t) => t.decide("theirs-waiting", "ok", "rejected"));
+it.effect("adds what an arm counted there also when a person rejected all that was made with it", () => Effect.gen(function* () {
+  const { input, bring } = yield* twoControlPlanes((t) => t.decide("theirs-waiting", "ok", "rejected"));
   change(input.from, "UPDATE factory_runs SET arm_id = 'default' WHERE status = 'passed'; UPDATE bandit_arms SET trials = 1, successes = 0, reward_sum = 0");
-  expect(await run(bring())).toMatchObject({ evidence: [{ armId: "arm-1", evidence: { trials: 1, successes: 0, rewardSum: 0 } }] });
-});
+  expect(yield* bring()).toMatchObject({ evidence: [{ armId: "arm-1", evidence: { trials: 1, successes: 0, rewardSum: 0 } }] });
+}));
 
 describe("an arm that both have under two ids", () => {
-  it("is one arm here, and what was run with the other's is credited to ours", async () => {
-    const { input, bring, start } = await twoControlPlanes();
+  it.effect("is one arm here, and what was run with the other's is credited to ours", () => Effect.gen(function* () {
+    const { input, bring, start } = yield* twoControlPlanes();
     change(input.from, "UPDATE bandit_arms SET id = 'arm-theirs', trials = 1, successes = 1, reward_sum = 1; UPDATE factory_runs SET arm_id = 'arm-theirs'");
     const [ours] = rows(input.dbPath, "bandit_arms");
-    expect(await run(bring())).toMatchObject({ done: true, evidence: [{ armId: "arm-1", evidence: { trials: 1 } }] });
+    expect(yield* bring()).toMatchObject({ done: true, evidence: [{ armId: "arm-1", evidence: { trials: 1 } }] });
     expect(rows(input.dbPath, "bandit_arms")).toHaveLength(1);
     expect(new Set(rows(input.dbPath, "factory_runs").filter(({ id }) => String(id).startsWith("theirs")).map(({ arm_id }) => arm_id))).toEqual(new Set(["arm-1"]));
 
-    const t = await start();
-    await run(t.decide("theirs-waiting", "ok", "approved"));
-    const waiting = await run(t.take("theirs-waiting"));
-    await run(waiting.finish());
+    const t = yield* start();
+    yield* t.decide("theirs-waiting", "ok", "approved");
+    const waiting = yield* t.take("theirs-waiting");
+    yield* waiting.finish();
     expect(rows(input.dbPath, "bandit_arms")[0]?.["trials"]).toBe(Number(ours?.["trials"]) + 2);
-  });
+  }));
 });
 
 describe("the database of the other", () => {
   // @spec INV-DUR-042
-  it("is read with the last writes that a control plane which was killed left in its log", async () => {
+  it.effect("is read with the last writes that a control plane which was killed left in its log", () => Effect.gen(function* () {
     const root = tempDir();
-    const { t, dbPath } = await openAt(join(root, "running"));
-    await run(fill(t, "theirs"));
+    const { t, dbPath } = yield* openAt(join(root, "running"));
+    yield* fill(t, "theirs");
     const killed = join(root, "killed.db");
     for (const ending of ["", "-wal"]) copyFileSync(`${dbPath}${ending}`, `${killed}${ending}`);
     expect(statSync(`${killed}-wal`).size).toBeGreaterThan(0);
     const ours = join(root, "ours.db");
-    await run(openTestDb(ours).pipe(Effect.flatMap((db) => db.close())));
+    yield* openTestDb(ours).pipe(Effect.flatMap((db) => db.close()));
     later(HOUR);
     const log = readFileSync(`${killed}-wal`);
     const link = join(root, "link.db");
     symlinkSync(killed, link);
     for (const from of [killed, link]) {
-      expect(taken(await run(importControlPlane({ from, dbPath: ours, artifactsRoot: root, apply: false })))).toMatchObject({ factory_runs: 4 });
+      expect(taken(yield* importControlPlane({ from, dbPath: ours, artifactsRoot: root, apply: false }))).toMatchObject({ factory_runs: 4 });
     }
     expect(readFileSync(`${killed}-wal`)).toEqual(log);
     expect(existsSync(`${killed}-shm`)).toBe(false);
-  });
+  }));
 
   // @spec INV-DUR-042
-  it("may be read-only and older than this version, and is brought up to date in the copy alone", async () => {
-    const { input, bring } = await twoControlPlanes();
+  it.effect("may be read-only and older than this version, and is brought up to date in the copy alone", () => Effect.gen(function* () {
+    const { input, bring } = yield* twoControlPlanes();
     // What older versions made stays in a database, also in that of a control plane that was updated since.
     const leftBehind = `ALTER TABLE queues ADD COLUMN cooldown_until TEXT; ALTER TABLE webhook_deliveries ADD COLUMN body_sha256 TEXT;
       ALTER TABLE annotations ADD COLUMN criterion_overrides_json TEXT NOT NULL DEFAULT '{}'`;
@@ -588,48 +585,48 @@ describe("the database of the other", () => {
     change(input.from, `${leftBehind}; ALTER TABLE annotations DROP COLUMN comparison_id; DROP TABLE run_comparisons`);
     const bytes = readFileSync(input.from);
     chmodSync(input.from, 0o400);
-    expect(await run(bring())).toMatchObject({ problems: [], done: true });
+    expect(yield* bring()).toMatchObject({ problems: [], done: true });
     expect(readFileSync(input.from)).toEqual(bytes);
-  });
+  }));
 
   // @spec INV-DUR-042
-  it("is refused when it is damaged, is no control plane's, or comes from a newer version", async () => {
-    const { input } = await twoControlPlanes();
-    const why = async (name: string, make: (path: string) => void) => {
+  it.effect("is refused when it is damaged, is no control plane's, or comes from a newer version", () => Effect.gen(function* () {
+    const { input } = yield* twoControlPlanes();
+    const why = (name: string, make: (path: string) => void) => Effect.gen(function* () {
       const path = join(dirname(input.from), name);
       make(path);
-      return (await failureOf(importControlPlane({ ...input, from: path, apply: true }))).message;
-    };
+      return (yield* Effect.flip(importControlPlane({ ...input, from: path, apply: true }))).message;
+    });
     const changed = (sql: string) => (path: string) => {
       cpSync(input.from, path);
       change(path, sql);
     };
-    expect(await why("notes.txt", (path) => writeFileSync(path, "not a database at all, only some text"))).toMatch(/notes\.txt cannot be read: .*file is not a database/);
-    expect(await why("empty.db", (path) => writeFileSync(path, ""))).toContain("empty.db is not the database of a control plane");
-    expect(await why("damaged.db", (path) => {
+    expect(yield* why("notes.txt", (path) => writeFileSync(path, "not a database at all, only some text"))).toMatch(/notes\.txt cannot be read: .*file is not a database/);
+    expect(yield* why("empty.db", (path) => writeFileSync(path, ""))).toContain("empty.db is not the database of a control plane");
+    expect(yield* why("damaged.db", (path) => {
       const bytes = readFileSync(input.from);
       bytes.fill(0xff, 4096 * 3, 4096 * 12);
       writeFileSync(path, bytes);
     })).toContain("damaged.db is damaged");
-    expect(await why("newer.db", changed(`PRAGMA user_version = ${SCHEMA_VERSION + 1}`))).toContain(`newer.db cannot be read: The database has tables of version ${SCHEMA_VERSION + 1}`);
-    expect(await why("gone.db", () => undefined)).toContain("There is no file");
-    expect((await failureOf(importControlPlane({ ...input, from: input.dbPath }))).message).toContain("the database of this control plane itself");
-  });
+    expect(yield* why("newer.db", changed(`PRAGMA user_version = ${SCHEMA_VERSION + 1}`))).toContain(`newer.db cannot be read: The database has tables of version ${SCHEMA_VERSION + 1}`);
+    expect(yield* why("gone.db", () => undefined)).toContain("There is no file");
+    expect((yield* Effect.flip(importControlPlane({ ...input, from: input.dbPath }))).message).toContain("the database of this control plane itself");
+  }));
 
-  it("is not taken into a database that this version has yet to start on", async () => {
-    const { input, bring } = await twoControlPlanes();
+  it.effect("is not taken into a database that this version has yet to start on", () => Effect.gen(function* () {
+    const { input, bring } = yield* twoControlPlanes();
     change(input.dbPath, "ALTER TABLE annotations DROP COLUMN comparison_id");
-    expect((await failureOf(bring())).message).toContain("it has no annotations.comparison_id. Start this control plane once");
+    expect((yield* Effect.flip(bring())).message).toContain("it has no annotations.comparison_id. Start this control plane once");
     const none = join(tempDir(), "none.db");
-    expect((await failureOf(bring({ dbPath: none }))).message).toContain("has no database yet");
+    expect((yield* Effect.flip(bring({ dbPath: none }))).message).toContain("has no database yet");
     expect(existsSync(none)).toBe(false);
-  });
+  }));
 });
 
-it("keeps every other program out of a database once it is taken alone", async () => {
+it.effect("keeps every other program out of a database once it is taken alone", () => Effect.gen(function* () {
   const path = join(tempDir(), "one.db");
-  const db = await run(openTestDb(path));
-  await run(db.takeAlone());
+  const db = yield* openTestDb(path);
+  yield* db.takeAlone();
   const second = closeWithTest(new DatabaseSync(path));
   expect(() => second.prepare("SELECT * FROM queues").all()).toThrow("locked");
-});
+}));

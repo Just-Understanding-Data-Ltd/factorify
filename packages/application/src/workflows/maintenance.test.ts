@@ -1,8 +1,8 @@
 import { join } from "node:path";
+import { describe, expect, it } from "@effect/vitest";
 import { Effect, Fiber } from "effect";
 import { addFactories, openFactoryTestDeps, registerArticleWorker } from "./run-workflow/testing";
 import { TestClock } from "effect/testing";
-import { describe, expect, it } from "vitest";
 import { factoryEvents, workflowJournal } from "@domains/factory-runs/schema";
 import { createFactoryEventsFactory, createWorkflowJournalFactory, insertRuns } from "@domains/factory-runs/testing";
 import { defaultFactorifyConfig } from "@factorify/config";
@@ -31,7 +31,7 @@ const journalRuns = (db: SqliteDb): ReadonlyArray<string> =>
     .map((row) => String(row.run_id));
 
 describe("control-plane maintenance", () => {
-  it("reads the clock on every schedule tick, so a slot that falls due after boot fires", async () => {
+  it.effect("reads the clock on every schedule tick, so a slot that falls due after boot fires", () => Effect.gen(function* () {
     const program = Effect.gen(function* () {
       const { db, deps } = yield* openFactoryTestDeps();
       yield* deps.schedules.createSchedule({
@@ -55,41 +55,39 @@ describe("control-plane maintenance", () => {
       return { beforeDue, afterDue };
     });
 
-    const { beforeDue, afterDue } = await Effect.runPromise(program.pipe(Effect.provide(TestClock.layer())));
+    const { beforeDue, afterDue } = yield* program;
 
     expect(beforeDue).toBe(0);
     expect(afterDue).toBe(1);
-  });
+  }));
 
   // @spec INV-DISPATCH-042
-  it("fires a slot once and leases its run once when two control planes have one database open", () => {
+  it.effect("fires a slot once and leases its run once when two control planes have one database open", () => Effect.gen(function* () {
     const dbPath = join(tempDir(), "control-plane.db");
-    return Effect.runPromise(Effect.gen(function* () {
-      const open = openUseCaseTestDeps(undefined, { dbPath });
-      const first = yield* open;
-      const servers = [first, yield* open];
-      const { db, deps } = first;
-      yield* addFactories(db, "example-editorial");
-      yield* deps.schedules.createSchedule({ id: "sch", name: "Shared", factoryId: "example-editorial", cronExpr: "0 9 * * *", overlapPolicy: "allow" });
-      db.raw.exec(`UPDATE workflow_schedules SET next_run_at = '2026-12-21T09:00:00.000Z'`);
+    const open = openUseCaseTestDeps(undefined, { dbPath });
+    const first = yield* open;
+    const servers = [first, yield* open];
+    const { db, deps } = first;
+    yield* addFactories(db, "example-editorial");
+    yield* deps.schedules.createSchedule({ id: "sch", name: "Shared", factoryId: "example-editorial", cronExpr: "0 9 * * *", overlapPolicy: "allow" });
+    db.raw.exec(`UPDATE workflow_schedules SET next_run_at = '2026-12-21T09:00:00.000Z'`);
 
-      const ticks = yield* Effect.forEach(servers, (server) => tickSchedules(server.deps, new Date("2026-12-21T09:00:05.000Z")), { concurrency: "unbounded" });
-      expect(ticks.flat().map((fired) => fired.outcome)).toEqual(["triggered"]);
+    const ticks = yield* Effect.forEach(servers, (server) => tickSchedules(server.deps, new Date("2026-12-21T09:00:05.000Z")), { concurrency: "unbounded" });
+    expect(ticks.flat().map((fired) => fired.outcome)).toEqual(["triggered"]);
 
-      const jobs = yield* Effect.forEach(
-        servers,
-        (server, i) => registerArticleWorker(server.deps, `w${i}`).pipe(Effect.andThen(claimRun.run(server.deps, { workerId: `w${i}` }))),
-        { concurrency: "unbounded" },
-      );
-      expect(jobs.filter(({ job }) => job !== null)).toHaveLength(1);
-      expect(db.raw.prepare(`SELECT status, attempts FROM factory_runs`).all()).toEqual([{ status: "running", attempts: 1 }]);
-    }));
-  });
+    const jobs = yield* Effect.forEach(
+      servers,
+      (server, i) => registerArticleWorker(server.deps, `w${i}`).pipe(Effect.andThen(claimRun.run(server.deps, { workerId: `w${i}` }))),
+      { concurrency: "unbounded" },
+    );
+    expect(jobs.filter(({ job }) => job !== null)).toHaveLength(1);
+    expect(db.raw.prepare(`SELECT status, attempts FROM factory_runs`).all()).toEqual([{ status: "running", attempts: 1 }]);
+  }));
 
   // @spec INV-DISPATCH-024
-  it("prunes closed-run history from the sweep once a day, with the configured period", async () => {
+  it.effect("prunes closed-run history from the sweep once a day, with the configured period", () => Effect.gen(function* () {
     const config = { ...defaultFactorifyConfig, retention: { closedRunHistoryDays: 30 } };
-    const { db, deps } = await Effect.runPromise(openFactoryTestDeps(fixedConfigStore(config)));
+    const { db, deps } = yield* openFactoryTestDeps(fixedConfigStore(config));
     const day1 = new Date("2026-06-01T00:00:00.000Z");
     insertEvent(db, "worker_registered", "2026-05-31T12:00:00.000Z");
     insertRun(db, "closed-40d", "passed", "2026-04-22T00:00:00.000Z");
@@ -97,16 +95,16 @@ describe("control-plane maintenance", () => {
     insertRun(db, "open-40d", "waiting-human-review", "2026-04-22T00:00:00.000Z");
     for (const id of ["closed-40d", "closed-20d", "open-40d"]) insertJournal(db, id, "completed");
 
-    await Effect.runPromise(sweepControlPlane(deps, day1));
+    yield* sweepControlPlane(deps, day1);
     expect(journalRuns(db)).toEqual(["closed-20d", "open-40d"]);
 
     // closed-20d now closed long enough ago, but a pass already ran within the last day.
     const sameDay = new Date(day1.getTime() + 23 * 3_600_000);
     db.raw.prepare(`UPDATE factory_runs SET updated_at = '2026-04-01T00:00:00.000Z' WHERE id = 'closed-20d'`).run();
-    await Effect.runPromise(sweepControlPlane(deps, sameDay));
+    yield* sweepControlPlane(deps, sameDay);
     expect(journalRuns(db)).toEqual(["closed-20d", "open-40d"]);
 
-    await Effect.runPromise(sweepControlPlane(deps, new Date(day1.getTime() + 24 * 3_600_000)));
+    yield* sweepControlPlane(deps, new Date(day1.getTime() + 24 * 3_600_000));
     expect(journalRuns(db)).toEqual(["open-40d"]);
     const passes = db.raw
       .prepare(
@@ -119,12 +117,12 @@ describe("control-plane maintenance", () => {
       [1, 30],
       [1, 30],
     ]);
-  });
+  }));
 
   // @spec INV-DISPATCH-057
-  it("prunes nothing for an hour after the clock jumped ahead, and as usual when it was put right", async () => {
-    const { db, deps } = await Effect.runPromise(openFactoryTestDeps());
-    const sweep = (at: string) => Effect.runPromise(sweepControlPlane(deps, new Date(at))).then(() => journalRuns(db));
+  it.effect("prunes nothing for an hour after the clock jumped ahead, and as usual when it was put right", () => Effect.gen(function* () {
+    const { db, deps } = yield* openFactoryTestDeps();
+    const sweep = (at: string) => Effect.map(sweepControlPlane(deps, new Date(at)), () => journalRuns(db));
     insertEvent(db, "worker_registered", "2026-06-01T09:00:00.000Z");
     insertRun(db, "closed-10d", "passed", "2026-05-22T00:00:00.000Z");
     insertRun(db, "closed-100d", "passed", "2026-02-21T00:00:00.000Z");
@@ -132,18 +130,18 @@ describe("control-plane maintenance", () => {
 
     // The machine started ten years ahead, and a schedule fired before the first sweep.
     insertEvent(db, "schedule_missed", "2036-06-01T00:00:00.000Z");
-    expect(await sweep("2036-06-01T00:00:15.000Z")).toEqual(["closed-100d", "closed-10d"]);
-    expect(await sweep("2036-06-01T00:59:59.000Z")).toEqual(["closed-100d", "closed-10d"]);
+    expect(yield* sweep("2036-06-01T00:00:15.000Z")).toEqual(["closed-100d", "closed-10d"]);
+    expect(yield* sweep("2036-06-01T00:59:59.000Z")).toEqual(["closed-100d", "closed-10d"]);
     // A pass from then is not the last one of today.
     insertEvent(db, "run_history_pruned", "2036-06-01T00:59:59.000Z");
-    expect(await sweep("2026-06-01T10:00:00.000Z")).toEqual(["closed-10d"]);
+    expect(yield* sweep("2026-06-01T10:00:00.000Z")).toEqual(["closed-10d"]);
     // A clock that has been so for an hour is believed.
-    expect(await sweep("2036-06-02T01:00:00.000Z")).toEqual([]);
-  });
+    expect(yield* sweep("2036-06-02T01:00:00.000Z")).toEqual([]);
+  }));
 
-  it("keeps the reaper's sweeps and expires sign-ins: stale workers reclaimed, clocks woken, old OAuth flows failed", async () => {
-    const { db, deps, events } = await Effect.runPromise(openFactoryTestDeps());
-    const flow = await Effect.runPromise(deps.providerCredentials.startOAuthFlow("claude", "oauth"));
+  it.effect("keeps the reaper's sweeps and expires sign-ins: stale workers reclaimed, clocks woken, old OAuth flows failed", () => Effect.gen(function* () {
+    const { db, deps, events } = yield* openFactoryTestDeps();
+    const flow = yield* deps.providerCredentials.startOAuthFlow("claude", "oauth");
     db.raw.prepare(`UPDATE provider_oauth_flows SET updated_at = '2026-01-01T00:00:00.000Z'`).run();
     const longAgo = "2026-01-01T00:00:00.000Z";
     db.raw
@@ -158,7 +156,7 @@ describe("control-plane maintenance", () => {
     insertRun(db, "run-asleep", "sleeping", recently);
     insertJournal(db, "run-asleep", "sleeping", longAgo);
 
-    await Effect.runPromise(sweepControlPlane(deps, new Date()));
+    yield* sweepControlPlane(deps, new Date());
 
     const status = (table: string, key: string, id: string) =>
       db.raw.prepare(`SELECT status FROM ${table} WHERE ${key} = ?`).get(id)?.status;
@@ -171,11 +169,11 @@ describe("control-plane maintenance", () => {
     expect(events.filter((e) => e.type === "run.status").map((e) => e.payload)).toContainEqual(
       expect.objectContaining({ runId: "run-asleep", status: "queued" }),
     );
-  });
+  }));
 
   // @spec INV-DUR-010
-  it("times out only runs whose own execution timeout has passed, whatever they are doing, and announces it", async () => {
-    const { db, deps, events } = await Effect.runPromise(openFactoryTestDeps());
+  it.effect("times out only runs whose own execution timeout has passed, whatever they are doing, and announces it", () => Effect.gen(function* () {
+    const { db, deps, events } = yield* openFactoryTestDeps();
     const now = new Date("2027-06-02T12:00:00.000Z");
     const day = 86_400;
     insertRun(db, "timeout-1d-old", "queued", "2027-06-01T06:00:00.000Z");
@@ -186,7 +184,7 @@ describe("control-plane maintenance", () => {
     insertRun(db, "no-timeout-review", "waiting-human-review", "2026-01-01T00:00:00.000Z");
     db.raw.prepare(`UPDATE factory_runs SET execution_timeout_sec = ? WHERE id LIKE '%timeout-1d%'`).run(day);
 
-    await Effect.runPromise(sweepControlPlane(deps, now));
+    yield* sweepControlPlane(deps, now);
 
     const status = (id: string) => db.raw.prepare(`SELECT status FROM factory_runs WHERE id = ?`).get(id)?.status;
     expect(
@@ -196,17 +194,17 @@ describe("control-plane maintenance", () => {
       "review-timeout-1d",
       "timeout-1d-old",
     ]);
-  });
+  }));
 
   // @spec INV-DUR-010
-  it("times out a hundred runs in one sweep, and the rest in the next", async () => {
-    const { db, deps } = await Effect.runPromise(openFactoryTestDeps());
+  it.effect("times out a hundred runs in one sweep, and the rest in the next", () => Effect.gen(function* () {
+    const { db, deps } = yield* openFactoryTestDeps();
     for (let n = 0; n < 101; n += 1) insertRun(db, `run-${n}`, "queued", "2027-06-01T00:00:00.000Z");
     db.raw.prepare(`UPDATE factory_runs SET execution_timeout_sec = 60`).run();
     const timedOut = () => db.raw.prepare(`SELECT COUNT(*) AS n FROM factory_runs WHERE status = 'timed_out'`).get()?.n;
-    await Effect.runPromise(sweepControlPlane(deps, new Date("2027-06-02T12:00:00.000Z")));
+    yield* sweepControlPlane(deps, new Date("2027-06-02T12:00:00.000Z"));
     expect(timedOut()).toBe(100);
-    await Effect.runPromise(sweepControlPlane(deps, new Date("2027-06-02T12:00:30.000Z")));
+    yield* sweepControlPlane(deps, new Date("2027-06-02T12:00:30.000Z"));
     expect(timedOut()).toBe(101);
-  });
+  }));
 });

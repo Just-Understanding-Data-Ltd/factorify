@@ -1,8 +1,7 @@
 import { noteChange, tryAgainWith } from "@domains/factories";
 import { BUILT_IN_FACTORIES } from "@domains/factory-runs/api";
+import { describe, expect, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
-import { test } from "@factorify/testing/testing";
-import { describe, expect } from "vitest";
 import { SystemDiagnosisSchema } from "../../platform/schemas-diagnosis";
 import { execute, failureCode } from "../../platform/testing";
 import { failed, later, t, useWorkflowTest } from "../../workflows/run-workflow/testing";
@@ -20,7 +19,7 @@ const supervisor = { by: "supervisor", runId: "look-1" } as const;
 
 describe("a factory that a person stops", () => {
   // @spec INV-DISPATCH-095
-  test("has none of its queued runs given out until it is started, and holds up no other factory's", () => Effect.gen(function* () {
+  it.effect("has none of its queued runs given out until it is started, and holds up no other factory's", () => Effect.gen(function* () {
     yield* t.push("first");
     yield* t.push("other", "auto");
     yield* stop("The captions are wrong");
@@ -36,7 +35,7 @@ describe("a factory that a person stops", () => {
   }));
 
   // @spec INV-DISPATCH-095
-  test("lets the runs go on that a worker has, and keeps the ones that were put down", () => Effect.gen(function* () {
+  it.effect("lets the runs go on that a worker has, and keeps the ones that were put down", () => Effect.gen(function* () {
     const underWay = yield* t.begin("under-way");
     const asleep = yield* t.begin("asleep");
     yield* asleep.ask({ kind: "timer", name: "nap", durationMs: 1000 });
@@ -52,7 +51,7 @@ describe("a factory that a person stops", () => {
     expect((yield* t.claim())?.id).toBe("asleep");
   }));
 
-  test("says that it is stopped, why and since when, and its queued runs do as well", () => Effect.gen(function* () {
+  it.effect("says that it is stopped, why and since when, and its queued runs do as well", () => Effect.gen(function* () {
     expect(yield* stoppedOf("fac")).toBeNull();
     yield* t.push("r1");
     expect(yield* stop("The captions are wrong")).toMatchObject({ ok: true, factoryId: "fac", stopped: { by: "operator", reason: "The captions are wrong", at: new Date().toISOString() } });
@@ -75,7 +74,7 @@ describe("a factory that a person stops", () => {
     expect(yield* stoppedOf("fac")).toBeNull();
   }));
 
-  test("needs no reason, and is on record with who did what", () => Effect.gen(function* () {
+  it.effect("needs no reason, and is on record with who did what", () => Effect.gen(function* () {
     // Entries of one instant come in any order.
     later(1000);
     yield* stop();
@@ -93,7 +92,7 @@ describe("a factory that a person stops", () => {
     ]);
   }));
 
-  test("is one that people work with, and starting one that runs is a conflict", () => Effect.gen(function* () {
+  it.effect("is one that people work with, and starting one that runs is a conflict", () => Effect.gen(function* () {
     for (const factoryId of ["nobody", ...BUILT_IN_FACTORIES]) {
       expect(yield* failureCode(stopFactory.run(t.deps, { factoryId })), factoryId).toBe("not_found");
       expect(yield* failureCode(startFactory.run(t.deps, { factoryId })), factoryId).toBe("not_found");
@@ -110,7 +109,7 @@ describe("a factory that its supervisor stops", () => {
   const refusal = () => startIt().pipe(Effect.flip, Effect.map(({ code, message }) => `${code}: ${message}`));
 
   // @spec INV-DISPATCH-096
-  test("is started again by it, but not once a person has stopped it", () => Effect.gen(function* () {
+  it.effect("is started again by it, but not once a person has stopped it", () => Effect.gen(function* () {
     yield* t.push("r1");
     yield* stopIt("An answer is given away early");
     expect(yield* t.claim()).toBeNull();
@@ -128,7 +127,7 @@ describe("a factory that its supervisor stops", () => {
 
   // @spec INV-DISPATCH-097
   // @spec INV-DISPATCH-098
-  test("is started again after a change only once a run that was made again with it came out well", () => Effect.gen(function* () {
+  it.effect("is started again after a change only once a run that was made again with it came out well", () => Effect.gen(function* () {
     yield* t.push("faulty");
     yield* t.push("next");
     yield* stopIt("The captions are wrong");
@@ -152,7 +151,7 @@ describe("a factory that its supervisor stops", () => {
     expect(entry?.detail_json).toContain("The captions are split at their pauses");
   }));
 
-  test("stays stopped when the run that was made again went wrong once more", () => Effect.gen(function* () {
+  it.effect("stays stopped when the run that was made again went wrong once more", () => Effect.gen(function* () {
     yield* t.push("faulty");
     yield* stopIt("The captions are wrong");
     change("The captions are split at their pauses");

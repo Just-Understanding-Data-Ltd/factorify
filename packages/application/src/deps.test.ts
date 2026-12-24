@@ -1,6 +1,6 @@
 import { join } from "node:path";
+import { expect, it } from "@effect/vitest";
 import { Effect } from "effect";
-import { expect, it } from "vitest";
 import { fakeR2Config, tempDir } from "@factorify/testing/testing";
 import { makeEventBus } from "./platform/adapters";
 import { createConfigStore } from "./platform/config-store";
@@ -52,22 +52,22 @@ const everyDep = {
   build: true,
 } satisfies Record<keyof ControlPlaneDeps, true>;
 
-const resources = async () => {
+const resources = () => Effect.gen(function* () {
   const dir = tempDir();
-  const db = await Effect.runPromise(openTestDb());
+  const db = yield* openTestDb();
   return {
     db,
     dbPath: ":memory:",
-    configStore: await Effect.runPromise(createConfigStore(join(dir, "config.toml"))),
-    secretsCipher: await Effect.runPromise(createSecretsCipher(":memory:")),
+    configStore: yield* createConfigStore(join(dir, "config.toml")),
+    secretsCipher: yield* createSecretsCipher(":memory:"),
     bus: makeEventBus(),
     artifactsRoot: join(dir, "artifacts"),
     build: { version: "1.4.0+0a1b2c3", pageBuilt: () => true, verticalProblems: [] },
   };
-};
+});
 
-it("builds every control-plane dependency from the host's resources", async () => {
-  const base = await resources();
+it.effect("builds every control-plane dependency from the host's resources", () => Effect.gen(function* () {
+  const base = yield* resources();
   const deps = makeControlPlaneDeps({ ...base, r2Config: fakeR2Config });
 
   expect(Object.keys(deps).sort()).toEqual(Object.keys(everyDep).sort());
@@ -77,11 +77,11 @@ it("builds every control-plane dependency from the host's resources", async () =
   expect(deps.bus).toBe(base.bus);
   expect(deps.artifactsRoot).toBe(base.artifactsRoot);
   expect(deps.r2Config).toBe(fakeR2Config);
-});
+}));
 
-it("leaves R2 out when it is not configured", async () => {
-  const base = await resources();
+it.effect("leaves R2 out when it is not configured", () => Effect.gen(function* () {
+  const base = yield* resources();
   const deps = makeControlPlaneDeps(base);
 
   expect(Object.keys(deps).sort()).toEqual(Object.keys(everyDep).filter((key) => key !== "r2Config").sort());
-});
+}));

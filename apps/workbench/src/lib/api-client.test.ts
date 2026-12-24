@@ -1,9 +1,9 @@
+import { describe, expect, it, onTestFinished, vi } from "@effect/vitest";
 import { controlPlaneContracts } from "@factorify/application/control-plane/catalog";
 import { RunEntrySchema } from "@factorify/sdk/protocol";
 import { Effect, Schema } from "effect";
 import { HtmlLocator } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { inWorkbench } from "../testing";
 import { answered, asked as question, ran } from "../testing/conversation";
 import { article, factoryRow, olderRunData, paused, runRow, waitingRun, workflowRunData } from "../testing/fixtures";
@@ -35,20 +35,20 @@ describe("the control plane client", () => {
     return asked;
   };
 
-  it("reads a run's entries with the run, and what keeps it from starting while it is queued", async () => {
+  it.effect("reads a run's entries with the run, and what keeps it from starting while it is queued", () => Effect.gen(function* () {
     const asked = serve(waitingRun);
-    const data = await Effect.runPromise(getWorkflowHierarchy({ runId: "run_1" }));
+    const data = yield* getWorkflowHierarchy({ runId: "run_1" });
     expect(data.workflowRun).toEqual(waitingRun.workflowRun);
     expect([...asked].sort()).toEqual(["/v1/runs/run_1/entries", "/v1/runs/run_1/hierarchy"]);
-    const { latest } = await Effect.runPromise(getLatestWorkflowRun("articles"));
+    const { latest } = yield* getLatestWorkflowRun("articles");
     expect(latest?.entries).toEqual(article);
 
     const queued = workflowRunData([], { run: { status: "queued" }, findings: [paused] });
     serve(queued);
-    expect((await Effect.runPromise(getWorkflowHierarchy({ runId: "run_1" }))).workflowRun).toEqual(queued.workflowRun);
-  });
+    expect((yield* getWorkflowHierarchy({ runId: "run_1" })).workflowRun).toEqual(queued.workflowRun);
+  }));
 
-  it("reads a run without what its agents said, which is read for each conversation by itself", async () => {
+  it.effect("reads a run without what its agents said, which is read for each conversation by itself", () => Effect.gen(function* () {
     serve(olderRunData());
     const others = fetch;
     const searched: Array<string> = [];
@@ -56,31 +56,31 @@ describe("the control plane client", () => {
       searched.push(new URL(url, "http://workbench").search);
       return others(url);
     });
-    await Effect.runPromise(getWorkflowHierarchy({ runId: "run_1" }));
+    yield* getWorkflowHierarchy({ runId: "run_1" });
     expect(searched).toEqual(["?withoutTranscript=true"]);
-  });
+  }));
 
-  it("reads the answers of a control plane that still sends stages and of one that no longer does", async () => {
+  it.effect("reads the answers of a control plane that still sends stages and of one that no longer does", () => Effect.gen(function* () {
     const run = { ...olderRunData(), stagesJson: '[{"id":"write"}]' };
     const factory = factoryRow("clips");
     for (const [hierarchy, row] of [[run, { ...factory, stages_json: "[]" }], [olderRunData(), factory]] as const) {
       vi.stubGlobal("fetch", (url: string) => Promise.resolve(Response.json(url.includes("/factories") ? { factories: [row], rubrics: [] } : hierarchy)));
-      expect(await Effect.runPromise(getWorkflowHierarchy({ runId: "run_1" }))).toEqual(olderRunData());
-      expect(await Effect.runPromise(listFactories())).toEqual([factory]);
+      expect(yield* getWorkflowHierarchy({ runId: "run_1" })).toEqual(olderRunData());
+      expect(yield* listFactories()).toEqual([factory]);
     }
-  });
+  }));
 
   // A form that is being sent stays open until there is an answer, so there has to be one.
-  it("stops waiting for an answer that does not come, and says what that means", async () => {
+  it.effect("stops waiting for an answer that does not come, and says what that means", () => Effect.gen(function* () {
     const clock = vi.spyOn(AbortSignal, "timeout").mockReturnValue(AbortSignal.abort());
     onTestFinished(() => clock.mockRestore());
     vi.stubGlobal("fetch", (_url: string, { signal }: RequestInit) => (signal?.aborted ? Promise.reject(new DOMException("signal timed out", "TimeoutError")) : Promise.resolve(Response.json({ factories: [], rubrics: [] }))));
-    const asked = <A>(call: Effect.Effect<A, WorkbenchApiError>) => Effect.runPromise(Effect.map(Effect.flip(call), ({ message, status }) => ({ message, status })));
-    expect(await asked(listFactories())).toEqual({ status: 0, message: "The control plane did not answer within a minute" });
+    const asked = <A>(call: Effect.Effect<A, WorkbenchApiError>) => Effect.map(Effect.flip(call), ({ message, status }) => ({ message, status }));
+    expect(yield* asked(listFactories())).toEqual({ status: 0, message: "The control plane did not answer within a minute" });
     // Whether it was done is not known.
     const sent = ask(controlPlaneContracts.factories.setApproval, { factoryId: "articles", mode: "auto_approve" });
-    expect(await asked(sent)).toEqual({ status: 0, message: "The control plane did not answer within a minute. It may have done it all the same, so look before you try again." });
-  });
+    expect(yield* asked(sent)).toEqual({ status: 0, message: "The control plane did not answer within a minute. It may have done it all the same, so look before you try again." });
+  }));
 
   // A header takes only Latin-1, so a file with another name could not be uploaded.
   it("uploads files one after the other, whatever their names are, and stops at the first that is refused", () => {
@@ -109,13 +109,13 @@ describe("the control plane client", () => {
     );
   });
 
-  it("asks for no entries of a run from before workflows were code", async () => {
+  it.effect("asks for no entries of a run from before workflows were code", () => Effect.gen(function* () {
     const asked = serve(olderRunData());
-    const data = await Effect.runPromise(getWorkflowHierarchy({ runId: "run_1" }));
+    const data = yield* getWorkflowHierarchy({ runId: "run_1" });
     expect(data.workflowRun).toBeUndefined();
     expect(asked).toEqual(["/v1/runs/run_1/hierarchy"]);
-    expect(await Effect.runPromise(getLatestWorkflowRun("clips"))).toEqual({ latest: null });
-  });
+    expect(yield* getLatestWorkflowRun("clips")).toEqual({ latest: null });
+  }));
 
   describe("one conversation", () => {
     /** Answers with what is said and done of the whole run, or of the conversation or the step that is asked for. */
@@ -130,24 +130,24 @@ describe("the control plane client", () => {
         return Promise.resolve(Response.json({ runId: "run_1", messages }));
       });
 
-    it("has the work of the one it was copied from, up to where it was copied", async () => {
+    it.effect("has the work of the one it was copied from, up to where it was copied", () => Effect.gen(function* () {
       const agentThread = [
         question("Write", 0, { turn_index: 0 }), answered("Done", 9, { turn_index: 1 }), question("Shorter", 20, { turn_index: 2 }), answered("Done", 29, { turn_index: 3 }),
         question("Longer", 40, { turn_index: 2, session_id: "copy" }),
       ];
       const streamItems = [ran("ls", 1, 2), ran("pnpm test", 21, 22, "", { turn_index: 2 }), ran("wc notes.md", 41, null, "", { turn_index: 2, session_id: "copy" })];
       holds({ agentThread, streamItems });
-      const { messages, items } = await Effect.runPromise(getConversation({ runId: "run_1", sessionId: "copy" }));
+      const { messages, items } = yield* getConversation({ runId: "run_1", sessionId: "copy" });
       expect(messages.map(({ content_text }) => content_text)).toEqual(["Write", "Done", "Longer"]);
       expect(items.map(({ title }) => title)).toEqual(["ls", "wc notes.md"]);
-    });
+    }));
 
-    it("is all that a step said when its conversation is not known, and all of the run when the step said nothing", async () => {
+    it.effect("is all that a step said when its conversation is not known, and all of the run when the step said nothing", () => Effect.gen(function* () {
       holds({ agentThread: [question("Write", 0), question("Judge", 5, { session_id: "s2", stage_id: "judge" })], streamItems: [] });
-      const said = async (stageId: string) => (await Effect.runPromise(getConversation({ runId: "run_1", stageId }))).messages.map(({ content_text }) => content_text);
-      expect(await said("judge")).toEqual(["Judge"]);
-      expect(await said("render")).toEqual(["Write", "Judge"]);
-      expect(await said("")).toEqual(["Write", "Judge"]);
-    });
+      const said = (stageId: string) => Effect.map(getConversation({ runId: "run_1", stageId }), ({ messages }) => messages.map(({ content_text }) => content_text));
+      expect(yield* said("judge")).toEqual(["Judge"]);
+      expect(yield* said("render")).toEqual(["Write", "Judge"]);
+      expect(yield* said("")).toEqual(["Write", "Judge"]);
+    }));
   });
 });

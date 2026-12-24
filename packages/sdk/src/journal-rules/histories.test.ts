@@ -4,11 +4,11 @@
  *
  *     FIRST_SEED=1 HISTORIES=20000 pnpm exec vitest run packages/sdk/src/journal-rules/histories.test.ts
  */
+import { expect, it } from "@effect/vitest";
 import { Effect } from "effect";
-import { expect, it } from "vitest";
 import { openMemoryHistory, searchHistories } from "./histories/testing";
 
 // @spec INV-WF-002, INV-WF-003, INV-WF-010, INV-WF-038, INV-WF-072
-it("a run ends the same whatever goes wrong on the way", { timeout: 86_400_000 }, async () => {
-  expect(await Effect.runPromise(searchHistories(openMemoryHistory, 300, "packages/sdk/src/journal-rules/histories.test.ts"))).toBe("");
-});
+it.effect("a run ends the same whatever goes wrong on the way", () => Effect.gen(function* () {
+  expect(yield* searchHistories(openMemoryHistory, 300, "packages/sdk/src/journal-rules/histories.test.ts")).toBe("");
+}), { timeout: 86_400_000 });

@@ -1,8 +1,9 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "@effect/vitest";
 import { tempDir } from "@factorify/testing/testing";
 import { Effect } from "effect";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach } from "vitest";
 import { output, parseGpuBusy, parseNvidiaSmi, readAmdGpus } from "./gpu-load";
 import { makeHostLoadReader, parseSwapUsedMb } from "./telemetry";
 import { fakeProgram, linesOf } from "./testing";
@@ -115,21 +116,21 @@ describe("a GPU whose program hangs", () => {
 describe("a program that the system cannot start", () => {
   // Node throws then in place of telling of it, as when there is no memory left. Nobody caught that, and the worker ended with all its runs.
   // @spec INV-WF-148
-  it("says nothing, and is asked again the next time", async () => {
+  it.effect("says nothing, and is asked again the next time", () => Effect.gen(function* () {
     const bin = tempDir();
     fakeProgram(bin, "said", ["echo said"]);
     const words = ["x".repeat(8 * 1024 * 1024)];
     const said = output(join(bin, "said"), words);
-    expect(await Effect.runPromise(said)).toBeUndefined();
+    expect(yield* said).toBeUndefined();
     words.pop();
-    expect(await Effect.runPromise(said)).toBe("said\n");
-  });
+    expect(yield* said).toBe("said\n");
+  }));
 });
 
 describe("the free memory on a Mac", () => {
   afterEach(() => void vi.restoreAllMocks());
 
-  it("stays what it last was when vm_stat fails once, and is there also when it never answered", async () => {
+  it.effect("stays what it last was when vm_stat fails once, and is there also when it never answered", () => Effect.gen(function* () {
     const bin = tempDir();
     const answers = join(bin, "answers");
     const free = (gb: number) => writeFileSync(answers, `Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free: 65536.\nPages inactive: ${(gb - 1) * 65_536}.\n`);
@@ -138,12 +139,12 @@ describe("the free memory on a Mac", () => {
     vi.stubEnv("PATH", `${bin}:${process.env["PATH"] ?? ""}`);
     vi.spyOn(process, "platform", "get").mockReturnValue("darwin");
     const read = Effect.map(makeHostLoadReader(), ({ ramFreeGb }) => ramFreeGb);
-    const readings = [await Effect.runPromise(read)];
+    const readings = [yield* read];
     for (const gb of [40, undefined, 30]) {
       if (gb === undefined) rmSync(answers);
       else free(gb);
-      readings.push(await Effect.runPromise(read));
+      readings.push(yield* read);
     }
     expect(readings).toEqual([expect.any(Number), 40, 40, 30]);
-  });
+  }));
 });

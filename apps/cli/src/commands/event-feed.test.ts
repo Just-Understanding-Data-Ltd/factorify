@@ -1,7 +1,7 @@
 /** Reading the event stream of the control plane, and the feed that is made of it and of the event log. `watch.test.ts` follows a real one. */
+import { afterEach, describe, expect, it, vi } from "@effect/vitest";
 import type { ControlPlaneFetch } from "@factorify/application/control-plane/catalog";
 import { Effect, Option, Stream } from "effect";
-import { afterEach, describe, expect, it, vi } from "vitest";
 import { makeControlPlane } from "../control-plane";
 import { makeEventFeed, readEvents } from "./event-feed";
 
@@ -9,18 +9,18 @@ import { makeEventFeed, readEvents } from "./event-feed";
 const NOTE = "é: data: x\u2028y";
 const SENT = `event: connected\ndata: {"ok":true}\n\n: ping\n\nevent: run.passed\ndata: {"type":"run.passed","payload":{"note":"${NOTE}"}}\n\n`;
 
-it.each([
+it.effect.each([
   ["at once", SENT.length * 2],
   ["in pieces, of which one may end in a line or in a letter", 7],
   ["byte by byte", 1],
-])("has the name and the data of each event that came %s, and nothing else", async (_, size) => {
+] as const)("has the name and the data of each event that came %s, and nothing else", ([, size]) => Effect.gen(function* () {
   const bytes = new TextEncoder().encode(SENT);
   const pieces = Array.from({ length: Math.ceil(bytes.length / size) }, (_, i) => bytes.slice(i * size, (i + 1) * size));
-  expect(await Effect.runPromise(Stream.runCollect(readEvents(Stream.fromIterable(pieces))))).toEqual([
+  expect(yield* Stream.runCollect(readEvents(Stream.fromIterable(pieces)))).toEqual([
     { name: "connected", data: '{"ok":true}' },
     { name: "run.passed", data: `{"type":"run.passed","payload":{"note":"${NOTE}"}}` },
   ]);
-});
+}));
 
 describe("the feed", () => {
   afterEach(() => void vi.useRealTimers());

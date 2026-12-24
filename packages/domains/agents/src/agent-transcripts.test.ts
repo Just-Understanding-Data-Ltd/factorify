@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@effect/vitest";
+import { Effect } from "effect";
 import { artifacts, factoryRuns } from "@domains/factory-runs/schema";
 import { insertRuns } from "@domains/factory-runs/testing";
-import { failureOf, openTestDb, run } from "@factorify/testing/testing";
+import { openTestDb } from "@factorify/testing/testing";
 import { makeAgentSessions } from "./agent-sessions";
 import { makeAgentTranscripts } from "./agent-transcripts";
 import { agentMessages, agentSessions, agentStreamItems } from "./schema";
@@ -18,31 +19,31 @@ const answer = { messageId: "msg_1", sessionId: "s1", stageId: "draft", role: "a
 
 describe("a message that a worker sends again", () => {
   // @spec INV-DISPATCH-060
-  it("is stored once, and answered with what was stored", async () => {
+  it.effect("is stored once, and answered with what was stored", () => Effect.gen(function* () {
     const { transcripts } = setup();
-    const first = await run(transcripts.recordMessage("run_a", answer));
+    const first = yield* transcripts.recordMessage("run_a", answer);
     expect(first).toMatchObject({ id: "msg_1", turn_index: 0 });
-    expect(await run(transcripts.recordMessage("run_a", answer))).toEqual(first);
-    expect(await run(transcripts.listMessages("run_a"))).toEqual([first]);
-  });
+    expect(yield* transcripts.recordMessage("run_a", answer)).toEqual(first);
+    expect(yield* transcripts.listMessages("run_a")).toEqual([first]);
+  }));
 
   // @spec INV-DISPATCH-060
-  it("is another message when its id is another, or it has none, though it says the same", async () => {
+  it.effect("is another message when its id is another, or it has none, though it says the same", () => Effect.gen(function* () {
     const { transcripts } = setup();
     const { messageId: _, ...unnamed } = answer;
-    for (const message of [answer, { ...answer, messageId: "msg_2" }, unnamed, unnamed]) await run(transcripts.recordMessage("run_a", message));
-    expect((await run(transcripts.listMessages("run_a"))).map(({ turn_index }) => turn_index)).toEqual([0, 1, 2, 3]);
-  });
+    for (const message of [answer, { ...answer, messageId: "msg_2" }, unnamed, unnamed]) yield* transcripts.recordMessage("run_a", message);
+    expect((yield* transcripts.listMessages("run_a")).map(({ turn_index }) => turn_index)).toEqual([0, 1, 2, 3]);
+  }));
 
   // @spec INV-DISPATCH-060
-  it("is refused when its id is that of a message elsewhere", async () => {
+  it.effect("is refused when its id is that of a message elsewhere", () => Effect.gen(function* () {
     const { transcripts } = setup();
-    await run(transcripts.recordMessage("run_a", answer));
+    yield* transcripts.recordMessage("run_a", answer);
     for (const [runId, sessionId] of [["run_a", "s2"], ["run_b", "s1"]] as const) {
-      expect(await failureOf(transcripts.recordMessage(runId, { ...answer, sessionId }))).toMatchObject({ code: "conflict" });
+      expect(yield* Effect.flip(transcripts.recordMessage(runId, { ...answer, sessionId }))).toMatchObject({ code: "conflict" });
     }
-    expect(await run(transcripts.listMessages("run_b"))).toEqual([]);
-  });
+    expect(yield* transcripts.listMessages("run_b")).toEqual([]);
+  }));
 });
 
 describe("a worker that no longer holds the run", () => {
@@ -50,32 +51,32 @@ describe("a worker that no longer holds the run", () => {
   const item = { itemId: "itm_1", sessionId: "s1", stageId: "draft", itemType: "reasoning" } as const;
 
   // @spec INV-DISPATCH-063
-  it.each([
+  it.effect.each([
     ["another worker", { workerId: "w1", attempt: 2 }],
     ["an earlier attempt", { workerId: "w2", attempt: 1 }],
-  ])("writes no message, item or session: %s", async (_, writer) => {
+  ] as const)("writes no message, item or session: %s", ([, writer]) => Effect.gen(function* () {
     const { transcripts, sessions } = setup();
     for (const write of [
       transcripts.recordMessage("run_a", { ...answer, ...writer }),
       transcripts.upsertStreamItem("run_a", { ...item, ...writer }),
       sessions.upsert({ ...session, ...writer }),
     ]) {
-      expect(await failureOf(write)).toMatchObject({ code: "conflict" });
+      expect(yield* Effect.flip(write)).toMatchObject({ code: "conflict" });
     }
-    expect(await run(transcripts.listMessages("run_a"))).toEqual([]);
-    expect(await run(transcripts.listStreamItems("run_a"))).toEqual([]);
-    expect(await run(sessions.list("run_a"))).toEqual([]);
-  });
+    expect(yield* transcripts.listMessages("run_a")).toEqual([]);
+    expect(yield* transcripts.listStreamItems("run_a")).toEqual([]);
+    expect(yield* sessions.list("run_a")).toEqual([]);
+  }));
 
   // An older worker does not say which attempt it writes for.
   // @spec INV-DISPATCH-063
-  it.each([["the one that holds it", { workerId: "w2", attempt: 2 }], ["one that does not say", {}]])("unlike %s", async (_, writer) => {
+  it.effect.each([["the one that holds it", { workerId: "w2", attempt: 2 }], ["one that does not say", {}]] as const)("unlike %s", ([, writer]) => Effect.gen(function* () {
     const { transcripts, sessions } = setup();
-    await run(transcripts.recordMessage("run_a", { ...answer, ...writer }));
-    await run(transcripts.upsertStreamItem("run_a", { ...item, ...writer }));
-    await run(sessions.upsert({ ...session, ...writer }));
-    expect(await run(transcripts.listMessages("run_a"))).toHaveLength(1);
-    expect(await run(transcripts.listStreamItems("run_a"))).toHaveLength(1);
-    expect(await run(sessions.list("run_a"))).toHaveLength(1);
-  });
+    yield* transcripts.recordMessage("run_a", { ...answer, ...writer });
+    yield* transcripts.upsertStreamItem("run_a", { ...item, ...writer });
+    yield* sessions.upsert({ ...session, ...writer });
+    expect(yield* transcripts.listMessages("run_a")).toHaveLength(1);
+    expect(yield* transcripts.listStreamItems("run_a")).toHaveLength(1);
+    expect(yield* sessions.list("run_a")).toHaveLength(1);
+  }));
 });

@@ -1,8 +1,8 @@
 /** What the diagnosis of the whole system says, over a control plane that is brought into each state. */
+import { expect, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
-import { expect } from "vitest";
 import { defaultFactorifyConfig } from "@factorify/config";
-import { fakeR2Config, test } from "@factorify/testing/testing";
+import { fakeR2Config } from "@factorify/testing/testing";
 import { sweepControlPlane } from "../maintenance";
 import { later, ok, reopen, t, useWorkflowTest } from "../run-workflow/testing";
 import { SystemDiagnosisSchema } from "../../platform/schemas-diagnosis";
@@ -46,7 +46,7 @@ const withR2 = (everyHours = 24): ControlPlaneDeps => ({
   configStore: fixedConfigStore({ ...defaultFactorifyConfig, backups: { ...defaultFactorifyConfig.backups, everyHours } }),
 });
 
-test("says of a system that lacks nothing how each part is, and that nothing needs doing", () => Effect.gen(function* () {
+it.effect("says of a system that lacks nothing how each part is, and that nothing needs doing", () => Effect.gen(function* () {
   yield* register("w1", { workflows: ["article@1", "news@2"] });
   yield* backedUp("local");
   yield* t.push("r1");
@@ -73,7 +73,7 @@ test("says of a system that lacks nothing how each part is, and that nothing nee
   });
 }));
 
-test("says that the page is not built, and that files were changed after the commit", () => Effect.gen(function* () {
+it.effect("says that the page is not built, and that files were changed after the commit", () => Effect.gen(function* () {
   const deps: ControlPlaneDeps = { ...t.deps, build: { ...t.deps.build, version: `${VERSION}.changed`, pageBuilt: () => false } };
   expect(yield* checks(["version", "page"], deps)).toEqual([
     { text: "The control plane runs 1.4.0+0a1b2c3.changed: files were changed after that commit." },
@@ -84,7 +84,7 @@ test("says that the page is not built, and that files were changed after the com
   ]);
 }));
 
-test("lists what config.toml says to no effect, and that it was changed since it was read", () => Effect.gen(function* () {
+it.effect("lists what config.toml says to no effect, and that it was changed since it was read", () => Effect.gen(function* () {
   const warnings = [
     { line: 4, setting: "control_plane.port", message: "control_plane.port does nothing: set FACTORIFY_PORT." },
     { line: 9, setting: "extra", message: "[extra] is read by nothing." },
@@ -104,7 +104,7 @@ test("lists what config.toml says to no effect, and that it was changed since it
   ]);
 }));
 
-test("says what of the verticals could not be used, each on a line", () => Effect.gen(function* () {
+it.effect("says what of the verticals could not be used, each on a line", () => Effect.gen(function* () {
   const deps: ControlPlaneDeps = {
     ...t.deps,
     build: { ...t.deps.build, verticalProblems: ["Failed to load vertical plugin films: Transform failed:\n  1:44: Unexpected }", "verticals/news: arm dry was skipped: it names no agent"] },
@@ -119,7 +119,7 @@ test("says what of the verticals could not be used, each on a line", () => Effec
   expect(yield* checks(["verticals"])).toEqual([]);
 }));
 
-test("says which workers are behind, draining, away or missing", () => Effect.gen(function* () {
+it.effect("says which workers are behind, draining, away or missing", () => Effect.gen(function* () {
   yield* register("w3", { hostSlug: "mini" });
   later(3 * DAY);
   yield* sweepControlPlane(t.deps, new Date());
@@ -141,7 +141,7 @@ test("says which workers are behind, draining, away or missing", () => Effect.ge
   expect(yield* checks(["worker", "no_worker"])).toEqual([{ text: "No worker is registered, so no run is carried out.", todo: "Start one: pnpm factorify worker start" }]);
 }));
 
-test("says which workflows a worker has and cannot carry out, unless it is away", () => Effect.gen(function* () {
+it.effect("says which workflows a worker has and cannot carry out, unless it is away", () => Effect.gen(function* () {
   const unready = { "film@1": "The layer of film@1 could not be built: Refused" };
   for (const workerId of ["w1", "w2"]) {
     yield* register(workerId);
@@ -153,7 +153,7 @@ test("says which workflows a worker has and cannot carry out, unless it is away"
   ]);
 }));
 
-test("groups the queued runs that no online worker can take, by what is missing", () => Effect.gen(function* () {
+it.effect("groups the queued runs that no online worker can take, by what is missing", () => Effect.gen(function* () {
   const film = yield* t.begin("film");
   yield* film.elsewhere("render", ["gpu", "editor"]);
   yield* register("w1", { capabilities: ["gpu"] });
@@ -175,7 +175,7 @@ test("groups the queued runs that no online worker can take, by what is missing"
 }));
 
 // @spec INV-DISPATCH-052
-test("names the workflow versions that runs asleep or in review still need, once no online worker has them", () => Effect.gen(function* () {
+it.effect("names the workflow versions that runs asleep or in review still need, once no online worker has them", () => Effect.gen(function* () {
   const asleep = yield* t.begin("asleep");
   yield* asleep.ask({ kind: "timer", name: "a-week", durationMs: 7 * DAY });
   yield* asleep.waitFor("a-week");
@@ -197,7 +197,7 @@ test("names the workflow versions that runs asleep or in review still need, once
   expect(yield* checks(["workflow_missing"])).toEqual([]);
 }));
 
-test("says which queues are stopped or slowed, and which of that needs doing something", () => Effect.gen(function* () {
+it.effect("says which queues are stopped or slowed, and which of that needs doing something", () => Effect.gen(function* () {
   const codes = ["queues", "queue_paused", "queue_draining", "queue_slowed", "queue_lowered"];
   setQueue("status = 'paused'");
   expect(yield* checks(codes)).toEqual([{ text: 'The queue "default" is paused. No run waits in it.' }]);
@@ -217,7 +217,7 @@ test("says which queues are stopped or slowed, and which of that needs doing som
   expect(yield* checks(codes)).toEqual([{ text: 'The queue "default" lowered its own limit to 2 of 8, last because of a rate limit.' }]);
 }));
 
-test("says that a spend cap stops everything for today, or one queue", () => Effect.gen(function* () {
+it.effect("says that a spend cap stops everything for today, or one queue", () => Effect.gen(function* () {
   yield* reopen({ ...defaultFactorifyConfig, spend: { enforced: true, perRunMaxMillicents: null, dailyUtcMaxMillicents: 500_000, allowedBilledProviders: [] } });
   setQueue("spend_cap_millicents = 200000");
   const first = yield* t.begin("r1");
@@ -230,7 +230,7 @@ test("says that a spend cap stops everything for today, or one queue", () => Eff
   ]);
 }));
 
-test("lists the alerts nobody has acknowledged", () => Effect.gen(function* () {
+it.effect("lists the alerts nobody has acknowledged", () => Effect.gen(function* () {
   const raise = (title: string) =>
     t.deps.alerts.raiseDeduped({ dedupeKey: title, kind: "andon", severity: "warning", title, detail: `More about ${title}.`, fromAddress: "", cooldownMinutes: 1 });
   const first = yield* raise("One");
@@ -252,7 +252,7 @@ test("lists the alerts nobody has acknowledged", () => Effect.gen(function* () {
   expect([many?.text, many?.details?.at(-1)]).toEqual(["121 alerts are open.", "and 116 more"]);
 }));
 
-test("says when the last backup was, or that there is none", () => Effect.gen(function* () {
+it.effect("says when the last backup was, or that there is none", () => Effect.gen(function* () {
   const todo = "Make one now: pnpm factorify cp admin.backupDb. For one every day, set the R2 variables (docs/SETTINGS.md).";
   expect(yield* checks(["backup"])).toEqual([{ text: "The database was never backed up, and without R2 that does not happen by itself.", todo }]);
   yield* backedUp("local");
@@ -262,7 +262,7 @@ test("says when the last backup was, or that there is none", () => Effect.gen(fu
   ]);
 }));
 
-test("expects a copy in R2 as often as the settings say, but gives a new start and one that failed two hours", () => Effect.gen(function* () {
+it.effect("expects a copy in R2 as often as the settings say, but gives a new start and one that failed two hours", () => Effect.gen(function* () {
   const todo = "See in the control plane's log why it fails, or try it now: pnpm factorify cp admin.backupDb";
   expect(yield* checks(["backup"], withR2())).toEqual([{ text: "The database was never backed up. A copy goes to R2 soon." }]);
   yield* backedUp(IN_R2);
@@ -280,7 +280,7 @@ test("expects a copy in R2 as often as the settings say, but gives a new start a
   ]);
 }));
 
-test("does not take a copy on this machine, such as an import leaves, for one in R2", () => Effect.gen(function* () {
+it.effect("does not take a copy on this machine, such as an import leaves, for one in R2", () => Effect.gen(function* () {
   yield* backedUp(IN_R2);
   later(MINUTE);
   yield* backedUp("local");
@@ -291,7 +291,7 @@ test("does not take a copy on this machine, such as an import leaves, for one in
   expect((yield* checks(["backup"], withR2()))[0]?.text).toMatch(/That should happen every day\.$/);
 }));
 
-test("says that nothing backs up by itself when the settings turn it off", () => Effect.gen(function* () {
+it.effect("says that nothing backs up by itself when the settings turn it off", () => Effect.gen(function* () {
   const todo = "Make one now: pnpm factorify cp admin.backupDb. For one every day, set every_hours = 24 under [backups] in config.toml, and restart the control plane.";
   const off = "with every_hours = 0 under [backups] that does not happen by itself.";
   expect(yield* checks(["backup"], withR2(0))).toEqual([{ text: `The database was never backed up, and ${off}`, todo }]);

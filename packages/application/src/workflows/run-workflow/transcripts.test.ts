@@ -1,6 +1,6 @@
 /** What becomes of the conversations of a run's agents when its attempt ends. */
+import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
-import { describe, expect, it } from "vitest";
 import type { AgentStreamItemUpsertInput } from "@domains/agents";
 import { sweepControlPlane } from "../maintenance";
 import type { ControlPlaneError } from "../../platform/schemas";
@@ -61,7 +61,7 @@ const WAYS: ReadonlyArray<{ readonly way: string; readonly status: string; reado
 describe("what an agent still wrote when the attempt ended", () => {
   // The workbench went on showing an answer being written, though nobody wrote it any more.
   // @spec INV-DISPATCH-064
-  it.each(WAYS)("is marked as cut short when $way", ({ status, timeoutSec, end }) => Effect.runPromise(Effect.gen(function* () {
+  it.effect.each(WAYS)("is marked as cut short when $way", ({ status, timeoutSec, end }) => Effect.gen(function* () {
     const run = yield* answering(timeoutSec);
     yield* end(run);
     expect(t.runRow("r1").status).toBe(status);
@@ -69,10 +69,10 @@ describe("what an agent still wrote when the attempt ended", () => {
       items: { tool: "completed: all green", words: `failed: Tea is\n\n${CUT_SHORT}`, silent: `failed: ${CUT_SHORT}` },
       sessions: { plan: "completed", draft: "paused" },
     });
-  })));
+  }));
 
   // @spec INV-DISPATCH-064
-  it("is left alone while the attempt goes on, as is the conversation a person has resumed", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("is left alone while the attempt goes on, as is the conversation a person has resumed", () => Effect.gen(function* () {
     const run = yield* answering();
     yield* run.step("title");
     expect((yield* statuses()).items).toMatchObject({ words: "inProgress: Tea is" });
@@ -80,10 +80,10 @@ describe("what an agent still wrote when the attempt ended", () => {
     yield* resumeRun.run(t.deps, { runId: "r1", prompt: "Shorter", sessionId: "draft" });
     yield* t.take("r1");
     expect((yield* statuses()).sessions).toEqual({ plan: "completed", draft: "active" });
-  })));
+  }));
 
   // A step may give up one of its questions, such as the slower of two, and have the other answered.
-  it("is not what an operator goes on with when the step has a later answer", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("is not what an operator goes on with when the step has a later answer", () => Effect.gen(function* () {
     const run = yield* answering();
     later(1000);
     yield* t.deps.agentSessions.upsert({ sessionId: "second", runId: "r1", stageId: "draft", protocol: "claude-agent-rpc", providerId: "claude", nativeSessionId: "n2", status: "completed" });
@@ -91,16 +91,16 @@ describe("what an agent still wrote when the attempt ended", () => {
     later(1000);
     yield* run.finish(failed("bad_key"));
     expect((yield* resumeRun.run(t.deps, { runId: "r1", prompt: "Shorter", fromStage: "draft" })).sessionId).toBe("second");
-  })));
+  }));
 });
 
 // Its workflow has nothing left to answer with, whatever its score came to.
 // @spec INV-DISPATCH-065
-it("closes an operator's message when the workflow returned and the run missed its pass mark", () => Effect.runPromise(Effect.gen(function* () {
+it.effect("closes an operator's message when the workflow returned and the run missed its pass mark", () => Effect.gen(function* () {
   yield* t.push("r1");
   const run = yield* t.take("r1");
   yield* t.deps.agentTranscripts.recordMessage("r1", { sessionId: "draft", stageId: "draft", role: "user", contentText: "Shorter, please" });
   yield* run.judge("judge", 40);
   expect(yield* run.finish()).toBe("failed");
   expect((yield* t.deps.agentTranscripts.listMessages("r1")).map(({ role }) => role)).toEqual(["user", "system"]);
-})));
+}));

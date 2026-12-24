@@ -1,7 +1,7 @@
+import { describe, expect, it } from "@effect/vitest";
 import { getTableColumns, getTableName } from "drizzle-orm";
 import { getTableConfig, type SQLiteTable } from "drizzle-orm/sqlite-core";
 import { Effect, Schema } from "effect";
-import { describe, expect, it } from "vitest";
 import { controlPlaneSchema } from "./schema";
 import { pacingOff } from "@domains/bandit-arms/testing";
 import { makeWorkflowSchedules } from "@domains/factories";
@@ -54,16 +54,16 @@ const drizzleIndexes = (table: SQLiteTable) =>
 describe("control-plane Drizzle tables", () => {
   const tables = Object.values(controlPlaneSchema);
 
-  it.each(tables.map((table) => [getTableName(table), table] as const))(
+  it.effect.each(tables.map((table) => [getTableName(table), table] as const))(
     "%s matches the hand-written DDL",
-    async (name, table) => {
-      const db = await Effect.runPromise(openTestDb());
-      const columns = Schema.decodeUnknownSync(ColumnInfo)(db.raw.prepare(`PRAGMA table_info(${name})`).all())
+    ([name, table]) => Effect.gen(function* () {
+      const db = yield* openTestDb();
+      const columns = (yield* Schema.decodeUnknownEffect(ColumnInfo)(db.raw.prepare(`PRAGMA table_info(${name})`).all()))
         .map((column) => ({ ...column, notnull: column.notnull || column.pk ? 1 : 0, type: column.type.toUpperCase() }))
         .sort((a, b) => a.name.localeCompare(b.name));
       expect(drizzleColumns(table)).toEqual(columns);
 
-      const indexes = Schema.decodeUnknownSync(IndexList)(db.raw.prepare(`PRAGMA index_list(${name})`).all())
+      const indexes = (yield* Schema.decodeUnknownEffect(IndexList)(db.raw.prepare(`PRAGMA index_list(${name})`).all()))
         .filter((index) => index.origin === "c")
         .map((index) => ({
           name: index.name,
@@ -74,24 +74,24 @@ describe("control-plane Drizzle tables", () => {
         }))
         .sort((a, b) => a.name.localeCompare(b.name));
       expect(drizzleIndexes(table)).toEqual(indexes);
-    },
+    }),
   );
 
-  it("reads a row its test factory writes through the owning domain's service", async () => {
-    const db = await Effect.runPromise(openTestDb());
+  it.effect("reads a row its test factory writes through the owning domain's service", () => Effect.gen(function* () {
+    const db = yield* openTestDb();
     const row = createWorkflowSchedulesFactory({ cron_expr: "0 7 * * *", status: "paused" });
-    await db.orm.insert(controlPlaneSchema.workflowSchedules).values(row);
-    const read = await Effect.runPromise(makeWorkflowSchedules(db.orm, pacingOff).getSchedule(row.id));
+    yield* Effect.promise(() => db.orm.insert(controlPlaneSchema.workflowSchedules).values(row));
+    const read = yield* makeWorkflowSchedules(db.orm, pacingOff).getSchedule(row.id);
     expect(read).toMatchObject({ ...row, upcomingRuns: [] });
-  });
+  }));
 
-  it("reports a duplicate schedule id as a conflict through Drizzle's query error", async () => {
-    const db = await Effect.runPromise(openTestDb());
+  it.effect("reports a duplicate schedule id as a conflict through Drizzle's query error", () => Effect.gen(function* () {
+    const db = yield* openTestDb();
     const schedules = makeWorkflowSchedules(db.orm, pacingOff);
     const input = { id: "sch_dup", name: "Dup", factoryId: "example-editorial", cronExpr: "0 7 * * *" };
-    await Effect.runPromise(schedules.createSchedule(input));
-    const exit = await Effect.runPromiseExit(schedules.createSchedule(input));
+    yield* schedules.createSchedule(input);
+    const exit = yield* Effect.exit(schedules.createSchedule(input));
     expect(JSON.stringify(exit)).toContain('"code":"conflict"');
     expect(JSON.stringify(exit)).toContain("Already exists (workflow_schedules.id)");
-  });
+  }));
 });

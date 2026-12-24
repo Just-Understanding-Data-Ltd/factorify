@@ -5,10 +5,13 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { git, must, parseJson, tempDir, writeFiles } from "@factorify/testing/testing";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { whatDiffers } from "./factory-code";
 import type { Reload } from "./testing";
 import { unloadedIn } from "./unloaded";
+
+// Every test starts several programs that load TypeScript, which takes a while on a busy machine.
+vi.setConfig({ testTimeout: 60_000 });
 
 const PROGRAM = fileURLToPath(new URL("./testing.ts", import.meta.url));
 const REPO = fileURLToPath(new URL("../../../../", import.meta.url));

@@ -1,5 +1,5 @@
+import { describe, expect, it, vi } from "@effect/vitest";
 import { Effect, Logger } from "effect";
-import { describe, expect, it, vi } from "vitest";
 import { defaultFactorifyConfig } from "@factorify/config";
 import { MAX_ENTRY_VALUE_CHARS } from "@factorify/sdk/protocol";
 import { sweepControlPlane } from "../maintenance";
@@ -18,7 +18,7 @@ const pinTo = (runId: string, version: number | null) =>
   t.db.raw.prepare(`UPDATE factory_runs SET manifest_json = ? WHERE id = ?`).run(JSON.stringify(version ? { workflow: { name: "article", version } } : {}), runId);
 
 describe("opening a run", () => {
-  it("gives the worker the input, arm, rubric and pass mark, and every finished entry on a later attempt", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("gives the worker the input, arm, rubric and pass mark, and every finished entry on a later attempt", () => Effect.gen(function* () {
     yield* t.push("r1", "fac", { topic: "tides" });
     const first = yield* t.take("r1");
     expect(yield* first.open()).toEqual({
@@ -38,10 +38,10 @@ describe("opening a run", () => {
       { name: "b", kind: "step", outcome: ok({ words: 3 }) },
       { name: "a", kind: "step", outcome: failed("no_source") },
     ]);
-  })));
+  }));
 
   // @spec INV-WF-006
-  it("refuses a run without a workflow, a missing run and a worker without the lease", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("refuses a run without a workflow, a missing run and a worker without the lease", () => Effect.gen(function* () {
     yield* t.push("r1");
     const run = yield* t.take("r1");
     pinTo("r1", null);
@@ -52,12 +52,12 @@ describe("opening a run", () => {
     yield* t.take("r2");
     expect(yield* open("r2", "w2")).toBe("conflict");
     expect(yield* open("r2", "w1", 2)).toBe("conflict");
-  })));
+  }));
 });
 
 describe("steps", () => {
   // @spec INV-WF-001
-  it("runs a step once: a finished one answers with its outcome, and the first outcome stands", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("runs a step once: a finished one answers with its outcome, and the first outcome stands", () => Effect.gen(function* () {
     yield* t.push("r1");
     const run = yield* t.take("r1");
     expect(yield* run.startStep("write")).toEqual({ next: "run", runSpentMillicents: 0 });
@@ -69,9 +69,9 @@ describe("steps", () => {
     expect(t.spendOf("r1")).toBe(40);
     expect(t.eventsOf("r1", "run_stage_completed")).toHaveLength(1);
     expect(t.runRow("r1").current_stage).toBe("next");
-  })));
+  }));
 
-  it("keeps what a step notes while it is under way, and corrects the estimate a job was charged with", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("keeps what a step notes while it is under way, and corrects the estimate a job was charged with", () => Effect.gen(function* () {
     yield* t.push("r1");
     const run = yield* t.take("r1");
     yield* run.startStep("clip");
@@ -85,9 +85,9 @@ describe("steps", () => {
     expect(t.runRow("r1").cost_millicents).toBe(3500);
     // A step that is not finished does not hide its notes from the next attempt.
     expect((yield* run.open()).finished.map(({ name }) => name)).toEqual(["clip##job-1", "clip##job-1-paid"]);
-  })));
+  }));
 
-  it("numbers starts and finishes with one counter, whatever order parallel steps end in", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("numbers starts and finishes with one counter, whatever order parallel steps end in", () => Effect.gen(function* () {
     yield* t.push("r1");
     const run = yield* t.take("r1");
     yield* run.startStep("a");
@@ -103,10 +103,10 @@ describe("steps", () => {
       ["c", 3, 4],
       ["d", 6, 7],
     ]);
-  })));
+  }));
 
   // @spec INV-WF-005
-  it("records an event pair and a span for each step, with its spend, score and file, and the verdict on the run", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("records an event pair and a span for each step, with its spend, score and file, and the verdict on the run", () => Effect.gen(function* () {
     yield* t.push("r1");
     const run = yield* t.take("r1");
     const artifact = { uri: "/v1/artifacts/r1/a.md", sha256: "ab", mimeType: "text/markdown", bytes: 9 };
@@ -129,10 +129,10 @@ describe("steps", () => {
       { stage_id: "judge", stage_kind: "eval", status: "ok" },
     ]);
     expect(t.runRow("r1")).toMatchObject({ rubric_score: 71, blocker_count: 2, cost_millicents: 120 });
-  })));
+  }));
 
   // @spec INV-WF-005
-  it("saves all of a finished step or nothing of it", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("saves all of a finished step or nothing of it", () => Effect.gen(function* () {
     yield* t.push("r1");
     const run = yield* t.take("r1");
     const refuse = (what: string) => t.db.raw.exec(`CREATE TRIGGER refuse BEFORE ${what} BEGIN SELECT RAISE(ABORT, 'full'); END`);
@@ -156,10 +156,10 @@ describe("steps", () => {
     t.db.raw.exec("DROP TRIGGER refuse");
     yield* judge;
     expect([yield* t.journal("r1"), t.spendOf("r1"), t.runRow("r1").rubric_score]).toEqual([["write:completed", "judge:completed"], 42, 90]);
-  })));
+  }));
 
   // @spec INV-WF-087
-  it("keeps no input, prompt or answer in a step's events and spans", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("keeps no input, prompt or answer in a step's events and spans", () => Effect.gen(function* () {
     const secret = "the moon is cheese";
     yield* t.push("r1", "fac", { topic: secret });
     const run = yield* t.take("r1");
@@ -171,12 +171,12 @@ describe("steps", () => {
     expect([told.length, spans.length]).toEqual([4, 2]);
     expect(JSON.stringify([told, spans])).toContain("refused");
     expect(JSON.stringify([told, spans])).not.toContain(secret);
-  })));
+  }));
 
   // @spec INV-WF-087
-  it("starts a step and keeps its outcome when its events and span cannot be written, and logs that", () => {
+  it.effect("starts a step and keeps its outcome when its events and span cannot be written, and logs that", () => {
     const logged: Array<string> = [];
-    return Effect.runPromise(Effect.gen(function* () {
+    return Effect.gen(function* () {
       yield* t.push("r1");
       const run = yield* t.take("r1");
       for (const table of ["factory_events", "run_spans"]) t.db.raw.exec(`CREATE TRIGGER no_${table} BEFORE INSERT ON ${table} BEGIN SELECT RAISE(ABORT, 'full'); END`);
@@ -188,11 +188,11 @@ describe("steps", () => {
       yield* run.step("title");
       expect(yield* t.journal("r1")).toEqual(["write:completed", "title:completed"]);
       expect(t.db.raw.prepare(`SELECT stage_id FROM run_spans`).all().map((span) => span["stage_id"])).toEqual(["title"]);
-    }).pipe(Effect.provide(Logger.layer([Logger.make(({ message }) => logged.push(String(message)))]))));
+    }).pipe(Effect.provideService(Logger.CurrentLoggers, new Set([Logger.make(({ message }) => logged.push(String(message)))])));
   });
 
   // @spec INV-WF-007, INV-WF-040
-  it("records what a stopped step had cost, once, and keeps no outcome for it", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("records what a stopped step had cost, once, and keeps no outcome for it", () => Effect.gen(function* () {
     yield* t.push("r1");
     const run = yield* t.take("r1");
     yield* run.startStep("draw");
@@ -204,10 +204,10 @@ describe("steps", () => {
     expect(yield* run.startStep("next")).toEqual({ next: "run", runSpentMillicents: 28 });
     expect(yield* t.entries("r1")).toMatchObject([{ name: "draw", status: "running", costMillicents: 25, finishedSeq: null }, { name: "next" }]);
     expect(t.eventsOf("r1", "run_stage_completed")).toEqual([]);
-  })));
+  }));
 
   // @spec INV-WF-005
-  it("refuses a step that was never started, one name for two kinds, and a value too large to keep", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("refuses a step that was never started, one name for two kinds, and a value too large to keep", () => Effect.gen(function* () {
     yield* t.push("r1");
     const run = yield* t.take("r1");
     expect(yield* t.code(run.finishStep("write", ok()))).toBe("bad_request");
@@ -218,7 +218,7 @@ describe("steps", () => {
     expect(yield* t.code(run.finishStep("write", ok("x".repeat(MAX_ENTRY_VALUE_CHARS)), { costMillicents: 7 }))).toBe("payload_too_large");
     expect(t.spendOf("r1")).toBe(7);
     expect(yield* run.finishStep("write", ok("x".repeat(MAX_ENTRY_VALUE_CHARS - 2)))).toMatchObject({ next: "continue" });
-  })));
+  }));
 });
 
 // @spec INV-WF-088
@@ -244,7 +244,7 @@ describe("a call that a worker sends again", () => {
     });
   const busy = { signature: "http_503", message: "busy" };
 
-  it("changes and announces nothing more, and answers with how a step or wait stands, or that the attempt has ended", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("changes and announces nothing more, and answers with how a step or wait stands, or that the attempt has ended", () => Effect.gen(function* () {
     yield* t.push("r1");
     const run = yield* t.take("r1");
     const started = { next: "run", runSpentMillicents: 0 };
@@ -262,9 +262,9 @@ describe("a call that a worker sends again", () => {
     expect(yield* twice(run.waitFor("ok"))).toEqual(["waiting-human-review", "conflict"]);
     yield* t.decide("r1", "ok", "approved");
     expect(yield* twice((yield* t.take("r1")).finish())).toEqual(["passed", "conflict"]);
-  })));
+  }));
 
-  it("announces a try that failed for now once, and the next one again", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("announces a try that failed for now once, and the next one again", () => Effect.gen(function* () {
     yield* t.push("r1");
     const run = yield* t.take("r1");
     yield* run.startStep("write");
@@ -276,12 +276,12 @@ describe("a call that a worker sends again", () => {
     yield* twice(second.startStep("write"));
     yield* twice(second.finishStep("write", { ok: false, error: busy }, { retryable: true, costMillicents: 5 }));
     expect([t.eventsOf("r1", "run_stage_started").length, t.eventsOf("r1", "run_stage_completed").length, t.spendOf("r1")]).toEqual([2, 2, 10]);
-  })));
+  }));
 });
 
 describe("a lease that moved on", () => {
   // @spec INV-WF-007
-  it("counts what a completion reports once on the run and its arm, also after the step did, and after the lease was lost", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("counts what a completion reports once on the run and its arm, also after the step did, and after the lease was lost", () => Effect.gen(function* () {
     const armCost = () => t.db.raw.prepare(`SELECT total_cost_millicents AS cost FROM bandit_arms WHERE id = 'arm-1'`).get()?.["cost"];
     const complete = (runId: string, stageId: string) =>
       t.deps.queueAndon.completeWorkerRun("w1", { runId, attempt: 1, stageId, ok: false, errorSignature: "boom", durationMs: 5, costMillicents: 40 });
@@ -298,10 +298,10 @@ describe("a lease that moved on", () => {
     expect(yield* t.code(complete("r2", "write"))).toBe("conflict");
     expect(yield* t.code(complete("r2", "write"))).toBe("conflict");
     expect([t.spendOf("r2"), t.runRow("r2").cost_millicents, armCost()]).toEqual([40, 40, 80]);
-  })));
+  }));
 
   // @spec INV-WF-006, INV-WF-007
-  it("refuses every call once the lease has run out, also before anything has noticed that, and counts only the money", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("refuses every call once the lease has run out, also before anything has noticed that, and counts only the money", () => Effect.gen(function* () {
     yield* t.push("r1");
     const run = yield* t.take("r1");
     yield* run.startStep("write");
@@ -323,10 +323,10 @@ describe("a lease that moved on", () => {
     for (const _ of [1, 2]) expect(yield* t.code(run.finishStep("write", ok(), { costMillicents: 30 }))).toBe("conflict");
     expect(t.spendOf("r1")).toBe(30);
     expect(kept()).toEqual(before[1]);
-  })));
+  }));
 
   // @spec INV-WF-141
-  it("takes back once what a job cost less than was noted for it, when the attempt that said so had lost the run", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("takes back once what a job cost less than was noted for it, when the attempt that said so had lost the run", () => Effect.gen(function* () {
     yield* t.push("r1");
     const old = yield* t.take("r1");
     yield* old.startStep("clip");
@@ -346,10 +346,10 @@ describe("a lease that moved on", () => {
     yield* now.finishStep("clip##job-1-paid", ok(3500), { costMillicents: -500, providerId: "p" });
     expect(t.spendOf("r1")).toBe(3500);
     expect(t.runRow("r1").cost_millicents).toBe(3500);
-  })));
+  }));
 
   // @spec INV-WF-006, INV-WF-007
-  it("changes nothing for the old attempt except what its step cost, once, while the new one carries on", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("changes nothing for the old attempt except what its step cost, once, while the new one carries on", () => Effect.gen(function* () {
     yield* t.push("r1");
     const old = yield* t.take("r1");
     yield* old.step("plan", "p");
@@ -383,12 +383,12 @@ describe("a lease that moved on", () => {
     expect(yield* now.finishStep("write", ok("new"))).toEqual({ next: "continue", outcome: ok("new") });
     expect(yield* now.finish()).toBe("passed");
     expect(yield* t.journal("r1")).toEqual(["plan:completed", "write:completed"]);
-  })));
+  }));
 });
 
 describe("retries", () => {
   // @spec INV-WF-007, INV-WF-008
-  it("puts a retryable failure off with the configured backoff and runs only that step again", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("puts a retryable failure off with the configured backoff and runs only that step again", () => Effect.gen(function* () {
     yield* t.push("r1");
     const first = yield* t.take("r1");
     yield* first.step("plan");
@@ -407,10 +407,10 @@ describe("retries", () => {
     yield* second.finishStep("write", ok("text"), { costMillicents: 5 });
     const write = (yield* t.entries("r1")).at(-1);
     expect(write).toMatchObject({ name: "write", attempt: 2, costMillicents: 10, status: "completed" });
-  })));
+  }));
 
   // @spec INV-WF-009, INV-WF-028
-  it("saves the failure once the attempts are used up, and a failure that is not retryable at once", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("saves the failure once the attempts are used up, and a failure that is not retryable at once", () => Effect.gen(function* () {
     yield* reopen(NEVER_SLOWS);
     yield* t.push("r1");
     const { maxAttempts } = defaultFactorifyConfig.retry;
@@ -430,11 +430,11 @@ describe("retries", () => {
     expect(yield* last.finishStep("fallback", failed("bad_input"))).toEqual({ next: "continue", outcome: failed("bad_input") });
     expect(yield* last.finish(failed("bad_input", "nothing to write about"))).toBe("failed");
     expect(t.runRow("r1").last_error).toContain("nothing to write about");
-  })));
+  }));
 
   // A subscription has room again after hours. Five tries within eight minutes only fail the run, and every run queued behind it.
   // @spec INV-DISPATCH-086
-  it("keeps a run whose agent has reached its usage limit until there is room again", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("keeps a run whose agent has reached its usage limit until there is room again", () => Effect.gen(function* () {
     yield* reopen(NEVER_SLOWS);
     yield* t.push("r1");
     const until = Date.now() + 5 * 3_600_000;
@@ -447,7 +447,7 @@ describe("retries", () => {
       yield* t.register("w1");
     }
     yield* (yield* t.take("r1")).step("write");
-  })));
+  }));
 
   /** Lose the lease of the run's current attempt, and wait until it may be claimed again. */
   const loseLease = Effect.fnUntraced(function* () {
@@ -459,7 +459,7 @@ describe("retries", () => {
   const { maxAttempts } = defaultFactorifyConfig.retry;
 
   // @spec INV-DISPATCH-009
-  it("leaves a step under way open when its worker is stopped during the last attempt", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("leaves a step under way open when its worker is stopped during the last attempt", () => Effect.gen(function* () {
     yield* t.push("r1");
     for (let n = 1; n < maxAttempts; n += 1) {
       const run = yield* t.take("r1");
@@ -475,10 +475,10 @@ describe("retries", () => {
     expect((yield* again.open()).finished).toEqual([]);
     yield* again.startStep("train");
     expect(yield* again.finishStep("train", { ok: true, value: "trained" })).toMatchObject({ next: "continue", outcome: { ok: true } });
-  })));
+  }));
 
   // @spec INV-DISPATCH-051
-  it("gives the workflow the failure worker_lost of the steps whose last attempt went with its worker", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("gives the workflow the failure worker_lost of the steps whose last attempt went with its worker", () => Effect.gen(function* () {
     yield* t.push("r1");
     const first = yield* t.take("r1");
     yield* first.step("reserve");
@@ -513,14 +513,14 @@ describe("retries", () => {
     // Resumed, it does those steps again.
     yield* t.resume("r1");
     expect(yield* (yield* t.take("r1")).startStep("train")).toMatchObject({ next: "run" });
-  })));
+  }));
 
   // The times of what came before are all later than those of the tries that follow, so times cannot tell their order.
   // @spec INV-DISPATCH-085
-  it.each([
+  it.effect.each([
     ["finished a step", (run: Effect.Success<ReturnType<typeof t.take>>) => Effect.andThen(run.step("write"), run.elsewhere("next", []))],
     ["was resumed", (run: Effect.Success<ReturnType<typeof t.take>>) => Effect.andThen(run.finish(failed("bad_input")), t.resume("r1"))],
-  ])("counts each try of a run that %s while the clock was years ahead", (_, before) => Effect.runPromise(Effect.gen(function* () {
+  ] as const)("counts each try of a run that %s while the clock was years ahead", ([, before]) => Effect.gen(function* () {
     yield* t.push("r1");
     const now = Date.now();
     vi.setSystemTime(new Date("2036-01-01T00:00:00.000Z"));
@@ -537,10 +537,10 @@ describe("retries", () => {
       yield* loseLease();
     }
     expect(t.runRow("r1")).toMatchObject({ status: "failed", last_error: "max_attempts_exceeded" });
-  })));
+  }));
 
   // @spec INV-DISPATCH-051
-  it("fails a run with max_attempts_exceeded when its last attempt is lost with no step under way", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("fails a run with max_attempts_exceeded when its last attempt is lost with no step under way", () => Effect.gen(function* () {
     yield* t.push("r1");
     for (let n = 1; n <= maxAttempts; n += 1) {
       const run = yield* t.take("r1");
@@ -548,9 +548,9 @@ describe("retries", () => {
       yield* loseLease();
     }
     expect(t.runRow("r1")).toMatchObject({ status: "failed", last_error: "max_attempts_exceeded" });
-  })));
+  }));
 
-  it("counts a try that only noted a paid job, so that a job which keeps failing is not paid for without end", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("counts a try that only noted a paid job, so that a job which keeps failing is not paid for without end", () => Effect.gen(function* () {
     yield* reopen(NEVER_SLOWS);
     yield* t.push("r1");
     const { maxAttempts } = defaultFactorifyConfig.retry;
@@ -564,10 +564,10 @@ describe("retries", () => {
       later(defaultFactorifyConfig.retry.maxIntervalSec * 1000);
       yield* t.register("w1");
     }
-  })));
+  }));
 
   // @spec INV-WF-010
-  it("gives each step its own attempts, however many attempts earlier steps and waits took", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("gives each step its own attempts, however many attempts earlier steps and waits took", () => Effect.gen(function* () {
     yield* t.push("r1");
     const { maxAttempts } = defaultFactorifyConfig.retry;
     for (let n = 0; n < maxAttempts + 2; n += 1) {
@@ -584,10 +584,10 @@ describe("retries", () => {
     const run = yield* t.take("r1");
     yield* run.startStep("write");
     expect(yield* run.finishStep("write", failed("http_503"), { retryable: true })).toEqual({ next: "retry" });
-  })));
+  }));
 
   // @spec INV-DISPATCH-009, INV-WF-010
-  it("waits as after a first loss again, once a step was finished since the last one", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("waits as after a first loss again, once a step was finished since the last one", () => Effect.gen(function* () {
     yield* t.push("r1");
     const loseIt = Effect.gen(function* () {
       yield* t.take("r1");
@@ -603,22 +603,22 @@ describe("retries", () => {
     yield* run.step("write");
     yield* run.elsewhere("next", []);
     expect(yield* loseIt).toBe(30);
-  })));
+  }));
 });
 
 describe("claiming", () => {
   // @spec INV-WF-024
-  it("offers a run only to a worker that registered its workflow at that version", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("offers a run only to a worker that registered its workflow at that version", () => Effect.gen(function* () {
     yield* t.register("other", { workflows: ["article@2", "poster@1"] });
     yield* t.register("none", { workflows: [] });
     yield* t.push("r1");
     expect(yield* t.claim("other")).toBeNull();
     expect(yield* t.claim("none")).toBeNull();
     expect((yield* t.claim("w1"))?.id).toBe("r1");
-  })));
+  }));
 
   // @spec INV-WF-024
-  it("skips runs a worker cannot take without holding back the ones after them", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("skips runs a worker cannot take without holding back the ones after them", () => Effect.gen(function* () {
     yield* t.register("next", { workflows: ["article@2"] });
     for (const id of ["none", "r1", "r2", "r3"]) {
       yield* t.push(id);
@@ -632,10 +632,10 @@ describe("claiming", () => {
     expect((yield* t.claim("w1"))?.id).toBe("r3");
     // Nothing could carry out a run without a workflow, so no worker is handed it.
     expect(yield* t.claim("w1")).toBeNull();
-  })));
+  }));
 
   // @spec INV-WF-026
-  it("hands a run on to a worker with the capabilities its next step needs, and with room for them", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("hands a run on to a worker with the capabilities its next step needs, and with room for them", () => Effect.gen(function* () {
     yield* t.register("gpu", { capabilities: ["gpu"] });
     yield* t.push("r1");
     const run = yield* t.take("r1");
@@ -647,10 +647,10 @@ describe("claiming", () => {
     expect((yield* t.claim("gpu", ["gpu"]))?.id).toBe("r1");
     // The need was for that one step: the next worker says afresh what it cannot do.
     expect(t.runRow("r1").required_capabilities).toBeNull();
-  })));
+  }));
 
   // @spec INV-DISPATCH-006, INV-WF-026
-  it("gives a run that needs two capabilities only to a worker that has both, with room in each", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("gives a run that needs two capabilities only to a worker that has both, with room in each", () => Effect.gen(function* () {
     yield* t.register("gpu", { capabilities: ["gpu"] });
     yield* t.register("both", { capabilities: ["gpu", "render"] });
     yield* t.push("r1");
@@ -658,10 +658,10 @@ describe("claiming", () => {
     expect(yield* t.claim("gpu")).toBeNull();
     expect(yield* t.claim("both", ["gpu"])).toBeNull();
     expect((yield* t.claim("both", ["gpu", "render"]))?.id).toBe("r1");
-  })));
+  }));
 
   // @spec INV-DISPATCH-006, INV-DISPATCH-068, INV-WF-062
-  it("tells a worker what the first run in line needs that it had no room for, and gives it the next one", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("tells a worker what the first run in line needs that it had no room for, and gives it the next one", () => Effect.gen(function* () {
     yield* t.register("gpu", { capabilities: ["film", "thumb"] });
     const ask = (workerId: string, available: ReadonlyArray<string>) => claimRun.run(t.deps, { workerId, available });
     for (const [id, needs] of [["r1", "film"], ["r2", "thumb"], ["r3", "render"]] as const) {
@@ -675,10 +675,10 @@ describe("claiming", () => {
     expect(yield* ask("w1", [])).toEqual({ job: null });
     expect((yield* ask("gpu", ["film"])).job?.id).toBe("r1");
     expect(yield* ask("gpu", ["film", "thumb"])).toEqual({ job: null });
-  })));
+  }));
 
   // @spec INV-WF-062, INV-WF-064
-  it("passes over a run that needs all of what a worker has no room for together, and gives it the next one", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("passes over a run that needs all of what a worker has no room for together, and gives it the next one", () => Effect.gen(function* () {
     yield* t.register("gpu", { capabilities: ["film", "render", "agent"] });
     const available = ["film", "render", "agent"];
     const ask = (noRoomFor?: ReadonlyArray<ReadonlyArray<string>>) => claimRun.run(t.deps, { workerId: "gpu", available, noRoomFor });
@@ -693,24 +693,24 @@ describe("claiming", () => {
     expect((yield* ask(together)).job?.id).toBe("r3");
     // A worker that says nothing of it, as an older one, is given the first.
     expect((yield* ask()).job?.id).toBe("r1");
-  })));
+  }));
 
   // @spec INV-DISPATCH-053
-  it("gives one run to one of two workers that ask at once", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("gives one run to one of two workers that ask at once", () => Effect.gen(function* () {
     yield* t.register("w2");
     yield* t.push("r1");
     const jobs = yield* Effect.all([t.claim("w1"), t.claim("w2")], { concurrency: "unbounded" });
     expect(jobs.filter((job) => job !== null)).toHaveLength(1);
-  })));
+  }));
 
-  it("lists what each worker registered", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("lists what each worker registered", () => Effect.gen(function* () {
     const { workers } = yield* listWorkers.run(t.deps, {});
     expect(workers).toMatchObject([{ worker_id: "w1", workflows_json: '["article@1"]' }]);
-  })));
+  }));
 });
 
 describe("finishing", () => {
-  it("records how long the attempt that ended took, whether it passed, failed or is tried again", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("records how long the attempt that ended took, whether it passed, failed or is tried again", () => Effect.gen(function* () {
     const took = (runId: string, eventType: string) => t.eventsOf(runId, eventType).map((event) => ("durationMs" in event ? event.durationMs : undefined));
     yield* t.push("good");
     const good = yield* t.take("good");
@@ -728,9 +728,9 @@ describe("finishing", () => {
     later(5000);
     yield* second.finish(failed("broken"));
     expect(took("bad", "run_failed")).toEqual([5000]);
-  })));
+  }));
 
-  it("never says that an attempt or a child run took less than no time, when the clock was put back meanwhile", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("never says that an attempt or a child run took less than no time, when the clock was put back meanwhile", () => Effect.gen(function* () {
     const parent = yield* t.begin("r1");
     yield* parent.ask({ kind: "child", name: "part", factoryId: "fac", title: "Part", input: {} });
     const childId = (yield* t.entries("r1")).find(({ name }) => name === "part")?.childRunId ?? "";
@@ -740,9 +740,9 @@ describe("finishing", () => {
     yield* child.finish();
     const took = t.db.raw.prepare(`SELECT activity_kind, duration_ms FROM run_activities WHERE ? IN (run_id, child_run_id) ORDER BY activity_kind`).all(childId);
     expect(took.map((row) => ({ ...row }))).toEqual([{ activity_kind: "attempt", duration_ms: 0 }, { activity_kind: "child_workflow", duration_ms: 0 }]);
-  })));
+  }));
 
-  it("keeps a value as the run's file, text as text and anything else as JSON, until the run ends with another", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("keeps a value as the run's file, text as text and anything else as JSON, until the run ends with another", () => Effect.gen(function* () {
     yield* t.push("r1");
     yield* (yield* t.take("r1")).finish(ok("# Tides"));
     expect(t.runRow("r1").status).toBe("passed");
@@ -760,19 +760,19 @@ describe("finishing", () => {
     yield* t.resume("r1");
     yield* (yield* t.take("r1")).finish(failed("no_source"));
     expect(t.runRow("r1")).toMatchObject({ status: "failed", final_artifact_uri: kept });
-  })));
+  }));
 
-  it("keeps the text of a factory that makes tables, pages or drawings as a file of that kind", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("keeps the text of a factory that makes tables, pages or drawings as a file of that kind", () => Effect.gen(function* () {
     t.deps.db.raw.prepare(`UPDATE factories SET output_type = 'text/csv'`).run();
     yield* t.push("r1");
     yield* (yield* t.take("r1")).finish(ok("name,size\n"));
     const uri = t.runRow("r1").final_artifact_uri ?? "";
     expect(uri).toMatch(/\.csv$/);
     expect(yield* t.deps.runArtifacts.listForRun("r1")).toMatchObject([{ uri, mime_type: "text/csv" }]);
-  })));
+  }));
 
   // @spec INV-WF-027
-  it("fails a run whose last verdict is below the pass mark or has blockers, keeping its work", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("fails a run whose last verdict is below the pass mark or has blockers, keeping its work", () => Effect.gen(function* () {
     for (const [runId, score, blockers] of [
       ["low", 79, 0],
       ["blocked", 95, 1],
@@ -792,10 +792,10 @@ describe("finishing", () => {
     yield* run.judge("judge-1", 10, 3);
     yield* run.judge("judge-2", 80);
     expect(yield* run.finish()).toBe("passed");
-  })));
+  }));
 
   // @spec INV-WF-027
-  it("lets no worker end a run as passed by giving it back, and names the call that asks its judge", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("lets no worker end a run as passed by giving it back, and names the call that asks its judge", () => Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* run.judge("check", 10, 3);
     const givenBack = { workerId: "w1", runId: "r1", attempt: run.attempt, stageId: "check", durationMs: 1 };
@@ -805,7 +805,7 @@ describe("finishing", () => {
     expect(yield* run.finish()).toBe("failed");
     expect(t.runRow("r1")).toMatchObject({ rubric_score: 10, blocker_count: 3 });
     expect(t.arm()).toEqual({ trials: 1, successes: 0, reward_sum: 0 });
-  })));
+  }));
 });
 
 /** Deploy the vertical again with this rubric. */
@@ -815,7 +815,7 @@ const deployRubric = (passThreshold: number, criteriaJson: string) =>
 describe("another rubric is deployed while a run is under way", () => {
   // @spec INV-DUR-006
   // @spec INV-WF-027
-  it("judges the run by the pass mark and the criteria it was created with, also when it is resumed", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("judges the run by the pass mark and the criteria it was created with, also when it is resumed", () => Effect.gen(function* () {
     yield* t.push("good");
     yield* t.push("poor");
     yield* deployRubric(90, '["short"]');
@@ -834,10 +834,10 @@ describe("another rubric is deployed while a run is under way", () => {
 
     yield* t.push("next");
     expect(yield* (yield* t.take("next")).open()).toMatchObject({ passMark: 50, rubric: '["short"]' });
-  })));
+  }));
 
   // @spec INV-DUR-006
-  it("lets the factory's rule approve by the pass mark of the run, but asks a person as soon as the factory wants one", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("lets the factory's rule approve by the pass mark of the run, but asks a person as soon as the factory wants one", () => Effect.gen(function* () {
     const mode = (approvalMode: "auto_approve" | "needs_human_approve") =>
       registerVerticalPlugin(t.db, { id: "rule", name: "Rule", version: "1", rubrics: [], arms: [], factories: [factory("rule", { approvalMode })] });
     yield* mode("auto_approve");
@@ -847,10 +847,10 @@ describe("another rubric is deployed while a run is under way", () => {
     expect((yield* run.ask({ name: "first", kind: "review" })).state).toBe("ready");
     yield* mode("needs_human_approve");
     expect((yield* run.ask({ name: "second", kind: "review" })).state).toBe("waiting");
-  })));
+  }));
 
   // @spec INV-DUR-006
-  it("judges a run that has no pass mark of its own, from an earlier version, by the factory's", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("judges a run that has no pass mark of its own, from an earlier version, by the factory's", () => Effect.gen(function* () {
     yield* t.push("r1");
     pinTo("r1", 1);
     yield* deployRubric(90, '["short"]');
@@ -858,18 +858,18 @@ describe("another rubric is deployed while a run is under way", () => {
     expect(yield* run.open()).toMatchObject({ passMark: 90, rubric: '["short"]' });
     yield* run.judge("check", 85);
     expect(yield* run.finish()).toBe("failed");
-  })));
+  }));
 
-  it("says that a run whose manifest cannot be read carries out no workflow", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("says that a run whose manifest cannot be read carries out no workflow", () => Effect.gen(function* () {
     const run = yield* t.begin("r1");
     t.db.raw.exec(`UPDATE factory_runs SET manifest_json = 'cut off' WHERE id = 'r1'`);
     expect(yield* t.code(run.open())).toBe("bad_request");
-  })));
+  }));
 });
 
 describe("control of a run", () => {
   // @spec INV-WF-029
-  it("answers cancel at the next step or wait once a cancellation is requested, and ends cancelled however it is left", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("answers cancel at the next step or wait once a cancellation is requested, and ends cancelled however it is left", () => Effect.gen(function* () {
     yield* t.push("r1");
     const run = yield* t.take("r1");
     yield* run.startStep("write");
@@ -902,9 +902,9 @@ describe("control of a run", () => {
       expect(yield* leave(held), runId).toBe("cancelled");
       expect(yield* t.journal(runId), runId).toEqual(["t:forgotten"]);
     }
-  })));
+  }));
 
-  it("clears what a terminated run waited for, so nothing wakes it", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("clears what a terminated run waited for, so nothing wakes it", () => Effect.gen(function* () {
     yield* t.push("r1");
     const run = yield* t.take("r1");
     yield* run.ask({ kind: "timer", name: "t", durationMs: 1000 });
@@ -914,18 +914,18 @@ describe("control of a run", () => {
     later(5000);
     yield* sweepControlPlane(t.deps, new Date());
     expect(t.runRow("r1").status).toBe("terminated");
-  })));
+  }));
 
-  it("goes back to the queue when its worker stops answering, and keeps what it had finished", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("goes back to the queue when its worker stops answering, and keeps what it had finished", () => Effect.gen(function* () {
     yield* t.push("r1");
     yield* (yield* t.take("r1")).step("write");
     later(3_600_000);
     yield* sweepControlPlane(t.deps, new Date());
     expect(t.runRow("r1").status).toBe("queued");
     expect(yield* t.journal("r1")).toEqual(["write:completed"]);
-  })));
+  }));
 
-  it("times out while it waits, and the late answer changes nothing", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("times out while it waits, and the late answer changes nothing", () => Effect.gen(function* () {
     yield* t.deps.queueAndon.pushBatch("default", { factoryId: "fac", executionTimeoutSec: 60, items: [{ runId: "r1", title: "r1", payloadJson: "{}" }] });
     const run = yield* t.take("r1");
     yield* run.ask({ kind: "timer", name: "long", durationMs: 3_600_000 });
@@ -937,9 +937,9 @@ describe("control of a run", () => {
     yield* sweepControlPlane(t.deps, new Date());
     expect(t.runRow("r1").status).toBe("timed_out");
     expect(yield* t.journal("r1")).toEqual(["long:forgotten"]);
-  })));
+  }));
 
-  it("loses its entries with the rest of its history once it has been closed long enough", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("loses its entries with the rest of its history once it has been closed long enough", () => Effect.gen(function* () {
     yield* t.push("r1");
     const run = yield* t.take("r1");
     yield* run.step("write");
@@ -951,10 +951,10 @@ describe("control of a run", () => {
     yield* sweepControlPlane(t.deps, new Date());
     expect(yield* t.entries("r1")).toEqual([]);
     expect(t.runRow("r1").status).toBe("passed");
-  })));
+  }));
 
   // @spec INV-DISPATCH-065
-  it("closes an operator's message that no step was left to answer, once its workflow has finished", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("closes an operator's message that no step was left to answer, once its workflow has finished", () => Effect.gen(function* () {
     const say = (sessionId: string, role: "user" | "assistant" | "system", contentText: string, metadataJson?: string) =>
       t.deps.agentTranscripts.recordMessage("r1", { sessionId, stageId: sessionId, role, contentText, metadataJson });
     const lastSaid = (sessionId: string) =>
@@ -975,9 +975,9 @@ describe("control of a run", () => {
     expect(note?.content_text).toContain("no step was left to answer");
     expect(yield* lastSaid("chat")).toMatchObject({ role: "assistant" });
     expect(yield* lastSaid("plan")).toMatchObject({ role: "user" });
-  })));
+  }));
 
-  it("keeps whom a step asked and with which settings, also when it failed", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("keeps whom a step asked and with which settings, also when it failed", () => Effect.gen(function* () {
     const agents = [
       { agent: "writer", instanceId: "claude-work", model: "opus", reasoning: "high", options: { fastMode: true } },
       { instanceId: "codex" },
@@ -990,18 +990,18 @@ describe("control of a run", () => {
     }
     yield* run.step("publish");
     expect((yield* t.entries("r1")).map((entry) => entry.agents)).toEqual([agents, agents, undefined]);
-  })));
+  }));
 
-  it("lists a run's entries for the workbench, and answers not_found for no run", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("lists a run's entries for the workbench, and answers not_found for no run", () => Effect.gen(function* () {
     yield* t.push("r1");
     yield* (yield* t.take("r1")).step("write", "text");
     const { entries } = yield* listRunEntries.run(t.deps, { runId: "r1" });
     expect(entries).toMatchObject([{ name: "write", kind: "step", status: "completed", outcome: ok("text"), startedSeq: 1, finishedSeq: 2 }]);
     expect(yield* t.code(listRunEntries.run(t.deps, { runId: "nope" }))).toBe("not_found");
-  })));
+  }));
 
   // @spec INV-WF-093
-  it.each([
+  it.effect.each([
     ["cancelled", () => cancelRun.run(t.deps, { runId: "r1" })],
     ["terminated", () => terminateRun.run(t.deps, { runId: "r1" })],
     ["timed_out", () => {
@@ -1009,7 +1009,7 @@ describe("control of a run", () => {
       later(7_200_000);
       return sweepControlPlane(t.deps, new Date());
     }],
-  ] as const)("ends a run that waits at once, and leaves nothing for a worker to undo: %s", (status, end) => Effect.runPromise(Effect.gen(function* () {
+  ] as const)("ends a run that waits at once, and leaves nothing for a worker to undo: %s", ([status, end]) => Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* run.ask({ kind: "review", name: "ok" });
     yield* run.waitFor("ok");
@@ -1017,12 +1017,12 @@ describe("control of a run", () => {
     expect(t.runRow("r1").status).toBe(status);
     yield* t.register("w1");
     expect(yield* t.claim()).toBeNull();
-  })));
+  }));
 });
 
 describe("resuming", () => {
   // @spec INV-WF-020, INV-DUR-005
-  it("continues a failed run from its journal, trying only what failed again", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("continues a failed run from its journal, trying only what failed again", () => Effect.gen(function* () {
     yield* t.push("r1");
     const run = yield* t.take("r1");
     yield* run.step("plan");
@@ -1036,10 +1036,10 @@ describe("resuming", () => {
     expect(opened.finished.map((f) => f.name)).toEqual(["plan"]);
     expect(opened.feedback).toBeUndefined();
     expect(yield* again.startStep("write")).toMatchObject({ next: "run" });
-  })));
+  }));
 
   // @spec INV-WF-020, INV-DUR-005
-  it("tries again what failed also when it is sent back to a step that did not use it", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("tries again what failed also when it is sent back to a step that did not use it", () => Effect.gen(function* () {
     yield* t.push("r1");
     const run = yield* t.take("r1");
     yield* run.step("plan");
@@ -1050,10 +1050,10 @@ describe("resuming", () => {
     yield* run.finish(failed("no_stock"));
     yield* t.resume("r1", "text");
     expect(yield* t.journal("r1")).toEqual(["plan:completed", "text:forgotten", "image:forgotten"]);
-  })));
+  }));
 
   // @spec INV-WF-020, INV-WF-021
-  it("reruns from a named step with the operator's note and what the step made before, and keeps parallel siblings", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("reruns from a named step with the operator's note and what the step made before, and keeps parallel siblings", () => Effect.gen(function* () {
     yield* t.push("r1");
     const run = yield* t.take("r1");
     yield* run.startStep("text");
@@ -1078,13 +1078,13 @@ describe("resuming", () => {
     yield* later.step("text", "second");
     expect((yield* later.open()).feedback).toBeUndefined();
     expect((yield* t.entries("r1")).filter((e) => e.name === "text").map((e) => e.status)).toEqual(["forgotten", "completed"]);
-  })));
+  }));
 
-  it("refuses a finished run that was made of stages, whether or not it names one", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("refuses a finished run that was made of stages, whether or not it names one", () => Effect.gen(function* () {
     yield* t.push("r1");
     yield* terminateRun.run(t.deps, { runId: "r1", actor: "alice", reason: "stop" });
     t.db.raw.exec(`UPDATE factory_runs SET manifest_json = '{"stageIds":["write"]}' WHERE id = 'r1'`);
     for (const from of [{}, { fromStage: "write" }]) expect(yield* t.code(resumeRun.run(t.deps, { runId: "r1", ...from }))).toBe("bad_request");
     expect(t.runRow("r1").status).toBe("terminated");
-  })));
+  }));
 });

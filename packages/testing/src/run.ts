@@ -4,12 +4,9 @@ import { createServer, type RequestListener, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect, Schema } from "effect";
-import { it, onTestFinished, vi } from "vitest";
+import { onTestFinished, vi } from "vitest";
 
 export const run = <A, E>(effect: Effect.Effect<A, E>): Promise<A> => Effect.runPromise(effect);
-
-/** A test that is an effect. */
-export const test = <A, E>(name: string, body: () => Effect.Effect<A, E>): void => it(name, () => run(body()));
 
 /** What an effect fails with; one that succeeds fails the test. */
 export const failureOf = <A, E>(effect: Effect.Effect<A, E>): Promise<E> => run(Effect.flip(effect));

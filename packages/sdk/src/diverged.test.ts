@@ -1,7 +1,7 @@
 /** Changed code that no longer fits what its run has done: the engine says so, once it is sure. */
+import { describe, expect, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import { Activity, DurableDeferred } from "effect/workflow";
-import { describe, expect, it } from "vitest";
 import { runWorkflow } from "./engine";
 import { humanReview, type RunJournal, sleep, step, StepError, type StepFailed, waitForSignal, workflow, type WorkflowServices } from "./index";
 import { type MemoryRun, memoryRun, type MemoryRunOptions, testHost } from "./testing";
@@ -30,67 +30,61 @@ const makeRun = (more: Partial<MemoryRunOptions> = {}) => {
 
 describe("a replay that asks for something else than its run did", () => {
   // @spec INV-WF-082
-  it("names the earliest finished entry it has not asked for when it starts a step, and goes on", () =>
-    Effect.runPromise(
-      Effect.gen(function* () {
-        const { memory, said, attempt } = makeRun();
-        const flow =
-          (charge: string): Code =>
-          (work) =>
-            Effect.gen(function* () {
-              yield* work("facts");
-              yield* work(charge);
-              yield* work("mail");
-              yield* humanReview("approve");
-              return yield* work("ship");
-            });
-        yield* attempt(flow("charge"));
-        expect(said).toEqual([]);
-        memory.answer("approve", { ok: true, value: { by: "ann", automatic: false } });
-        yield* attempt(flow("charge-card"));
-        expect(said).toEqual(["charge-card instead of charge", "ship instead of charge"]);
-        expect(memory.diverged()).toEqual([{ attempt: 2, name: "charge-card", insteadOf: "charge" }]);
-        expect(memory.outcome()).toEqual({ ok: true, value: "done" });
-      }),
-    ));
+  it.live("names the earliest finished entry it has not asked for when it starts a step, and goes on", () =>
+    Effect.gen(function* () {
+      const { memory, said, attempt } = makeRun();
+      const flow =
+        (charge: string): Code =>
+        (work) =>
+          Effect.gen(function* () {
+            yield* work("facts");
+            yield* work(charge);
+            yield* work("mail");
+            yield* humanReview("approve");
+            return yield* work("ship");
+          });
+      yield* attempt(flow("charge"));
+      expect(said).toEqual([]);
+      memory.answer("approve", { ok: true, value: { by: "ann", automatic: false } });
+      yield* attempt(flow("charge-card"));
+      expect(said).toEqual(["charge-card instead of charge", "ship instead of charge"]);
+      expect(memory.diverged()).toEqual([{ attempt: 2, name: "charge-card", insteadOf: "charge" }]);
+      expect(memory.outcome()).toEqual({ ok: true, value: "done" });
+    }));
 
   // @spec INV-WF-082
-  it("names it when it asks for a wait as well", () =>
-    Effect.runPromise(
-      Effect.gen(function* () {
-        const { memory, said, attempt } = makeRun();
-        yield* attempt((work) => Effect.andThen(work("draft"), humanReview("approve")));
-        memory.answer("approve", { ok: true, value: { by: "ann", automatic: false } });
-        yield* attempt((work) => Effect.andThen(work("draft"), waitForSignal("go", Schema.String)));
-        expect(said).toEqual(["go instead of approve"]);
-      }),
-    ));
+  it.live("names it when it asks for a wait as well", () =>
+    Effect.gen(function* () {
+      const { memory, said, attempt } = makeRun();
+      yield* attempt((work) => Effect.andThen(work("draft"), humanReview("approve")));
+      memory.answer("approve", { ok: true, value: { by: "ann", automatic: false } });
+      yield* attempt((work) => Effect.andThen(work("draft"), waitForSignal("go", Schema.String)));
+      expect(said).toEqual(["go instead of approve"]);
+    }));
 
   // @spec INV-WF-082
-  it("is recorded of a resumed run too, unless what is tried again had started before the entry left out had finished", () =>
-    Effect.runPromise(
-      Effect.gen(function* () {
-        const fails = step("check", new StepError({ signature: "off", message: "off" }));
-        const flow =
-          (film: string, cut: string): Code =>
-          (work) =>
-            Effect.gen(function* () {
-              yield* work(film);
-              yield* Effect.exit(fails);
-              yield* work(cut);
-              return yield* step("upload", new StepError({ signature: "bug", message: "bug" }));
-            });
-        const { memory, attempt } = makeRun();
-        yield* attempt(flow("film", "cut"));
-        memory.rerun();
-        // What "check" says this time could have made "cut" needless.
-        yield* attempt(flow("film", "trim"));
-        expect(memory.diverged()).toEqual([]);
-        memory.rerun();
-        yield* attempt(flow("clip", "trim"));
-        expect(memory.diverged()).toEqual([{ attempt: 3, name: "clip", insteadOf: "film" }]);
-      }),
-    ));
+  it.live("is recorded of a resumed run too, unless what is tried again had started before the entry left out had finished", () =>
+    Effect.gen(function* () {
+      const fails = step("check", new StepError({ signature: "off", message: "off" }));
+      const flow =
+        (film: string, cut: string): Code =>
+        (work) =>
+          Effect.gen(function* () {
+            yield* work(film);
+            yield* Effect.exit(fails);
+            yield* work(cut);
+            return yield* step("upload", new StepError({ signature: "bug", message: "bug" }));
+          });
+      const { memory, attempt } = makeRun();
+      yield* attempt(flow("film", "cut"));
+      memory.rerun();
+      // What "check" says this time could have made "cut" needless.
+      yield* attempt(flow("film", "trim"));
+      expect(memory.diverged()).toEqual([]);
+      memory.rerun();
+      yield* attempt(flow("clip", "trim"));
+      expect(memory.diverged()).toEqual([{ attempt: 3, name: "clip", insteadOf: "film" }]);
+    }));
 
   const stop = humanReview("approve");
   // @spec INV-WF-082

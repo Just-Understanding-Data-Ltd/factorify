@@ -1,8 +1,8 @@
 /** What runs make in other systems, from a step or by hand, and what is measured of it later. */
 import { pruneClosedRunHistory } from "@domains/factory-runs";
+import { describe, expect, it } from "@effect/vitest";
 import type { ExternalRefKey, PublishedRef } from "@factorify/sdk/protocol";
 import { Effect } from "effect";
-import { describe, expect, it } from "vitest";
 import { execute } from "../../platform/testing";
 import { failed, later, ok, t, useWorkflowTest } from "../../workflows/run-workflow/testing";
 import { listRunMetrics, recordRunMetric } from "../run-telemetry/use-cases";
@@ -41,7 +41,7 @@ const lagsOf = (runId: string) => Effect.map(listRunMetrics.run(t.deps, { runId 
 
 describe("what a step publishes", () => {
   // @spec INV-WF-066
-  it("is kept with the step's outcome and told of, once", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("is kept with the step's outcome and told of, once", () => Effect.gen(function* () {
     yield* t.push("r1");
     const run = yield* t.take("r1");
     yield* run.startStep("deliver");
@@ -66,10 +66,10 @@ describe("what a step publishes", () => {
       { stageId: "deliver", refId: id, system: "cms", kind: "article", externalId: "art-1", publishedAt: "2026-06-01T10:00:00.000Z" },
       { externalId: "feed-1" },
     ]);
-  })));
+  }));
 
   // @spec INV-WF-066
-  it("fails the step for good when another run has some of it, and then none of it is kept", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("fails the step for good when another run has some of it, and then none of it is kept", () => Effect.gen(function* () {
     yield* published("r1", ARTICLE);
     const conflict = { ok: false, error: { signature: "external_ref_conflict", message: TAKEN } } as const;
     expect(yield* published("r2", ITEM, ARTICLE)).toEqual({ next: "continue", outcome: conflict });
@@ -78,10 +78,10 @@ describe("what a step publishes", () => {
     expect(yield* t.journal("r2")).toEqual(["write:completed", "deliver:failed"]);
     expect(t.eventsOf("r2", "run_stage_completed")).toMatchObject([{ ok: true }, { ok: false, errorSignature: "external_ref_conflict" }]);
     expect(announced("r2")).toEqual([]);
-  })));
+  }));
 
   // @spec INV-WF-066
-  it("is saved with the step's outcome or neither is, so that a worker which asks again saves both", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("is saved with the step's outcome or neither is, so that a worker which asks again saves both", () => Effect.gen(function* () {
     yield* t.push("r1");
     const run = yield* t.take("r1");
     yield* run.startStep("deliver");
@@ -91,21 +91,21 @@ describe("what a step publishes", () => {
     t.db.raw.exec(`DROP TRIGGER no_refs`);
     yield* run.finishStep("deliver", ok("live"), { refs: [ARTICLE] });
     expect((yield* find(ARTICLE)).run_id).toBe("r1");
-  })));
+  }));
 
   // @spec INV-WF-066
-  it("is not kept of a step that failed", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("is not kept of a step that failed", () => Effect.gen(function* () {
     yield* t.push("r1");
     const run = yield* t.take("r1");
     yield* run.startStep("deliver");
     yield* run.finishStep("deliver", failed("boom"), { refs: [ARTICLE] });
     expect(yield* t.code(find(ARTICLE))).toBe("not_found");
-  })));
+  }));
 });
 
 describe("refs.record", () => {
   // @spec INV-WF-065
-  it("records what somebody posted by hand, once, and refuses what is another run's", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("records what somebody posted by hand, once, and refuses what is another run's", () => Effect.gen(function* () {
     yield* t.push("r1");
     yield* t.push("r2");
     const record = (runId: string, more: object = {}) => execute(t.deps, "refs.record", { runId, ...ARTICLE, ...more });
@@ -121,17 +121,17 @@ describe("refs.record", () => {
     expect(yield* Effect.flip(record("r2"))).toMatchObject({ code: "conflict", message: TAKEN });
     expect(yield* t.code(record("missing"))).toBe("not_found");
     for (const wrong of [{ publishedAt: "yesterday" }, { system: " " }]) expect(yield* t.code(record("r1", wrong))).toBe("bad_request");
-  })));
+  }));
 
   // @spec INV-WF-065
-  it("tells apart what has one id under another kind or in another system", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("tells apart what has one id under another kind or in another system", () => Effect.gen(function* () {
     const alike = [ARTICLE, { ...ARTICLE, kind: "comment" }, { ...ARTICLE, system: "shop" }];
     for (const [at, ref] of alike.entries()) yield* published(`r${at}`, ref);
     expect((yield* Effect.forEach(alike, find)).map(({ run_id }) => run_id)).toEqual(["r0", "r1", "r2"]);
-  })));
+  }));
 
   // @spec INV-WF-068
-  it("sets aside what a person posted with the step that is said to have made it, which the run must have", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("sets aside what a person posted with the step that is said to have made it, which the run must have", () => Effect.gen(function* () {
     yield* published("r1");
     const record = (stepName: string) => execute(t.deps, "refs.record", { runId: "r1", ...ARTICLE, stepName });
     for (const unknown of ["Deliver", "deliver ", "delivery"]) {
@@ -142,11 +142,11 @@ describe("refs.record", () => {
     expect(yield* find(ARTICLE)).toMatchObject({ step_name: "deliver", superseded_at: null });
     yield* t.resume("r1", "deliver");
     expect((yield* find(ARTICLE)).superseded_at).not.toBeNull();
-  })));
+  }));
 });
 
 describe("refs.list", () => {
-  it("shows what was published last first, a page at a time, and reads a time however it is written", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("shows what was published last first, a page at a time, and reads a time however it is written", () => Effect.gen(function* () {
     yield* published("r1", ARTICLE, ITEM);
     yield* published("r2", { ...ITEM, externalId: "feed-2", publishedAt: "2026-06-01T14:00:00+02:00" });
     const page = (cursor?: string) => listRefs.run(t.deps, { cursor, limit: 2 });
@@ -158,12 +158,12 @@ describe("refs.list", () => {
     const { output } = yield* execute(t.deps, "refs.list", { system: "feed", publishedBefore: "2026-06-01T13:59:00+02:00" });
     expect(output).toMatchObject({ refs: [{ external_id: "feed-1" }], hasMore: false });
     expect(yield* t.code(execute(t.deps, "refs.list", { publishedAfter: "soon" }))).toBe("bad_request");
-  })));
+  }));
 });
 
 describe("a metric of what a run published", () => {
   // @spec INV-WF-067
-  it("is one of the run, measured from when it was published unless it says otherwise", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("is one of the run, measured from when it was published unless it says otherwise", () => Effect.gen(function* () {
     yield* earnByViews;
     yield* published("r1", ARTICLE);
     later(96 * HOUR_MS);
@@ -178,19 +178,19 @@ describe("a metric of what a run published", () => {
     later(1);
     expect((yield* measure({ runId: "r1" }, 1)).lagHours).toBeUndefined();
     expect(yield* lagsOf("r1")).toEqual([24, 25, 98, null]);
-  })));
+  }));
 
   // @spec INV-WF-067
-  it("names the run either way, but not both and not neither", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("names the run either way, but not both and not neither", () => Effect.gen(function* () {
     yield* published("r1", ARTICLE);
     expect(yield* t.code(measure({}, 1))).toBe("bad_request");
     expect(yield* t.code(measure({ runId: "r1", ref: ARTICLE }, 1))).toBe("bad_request");
     expect(yield* t.code(measure({ ref: ITEM }, 1))).toBe("not_found");
     expect(yield* lagsOf("r1")).toEqual([]);
-  })));
+  }));
 
   // @spec INV-WF-067
-  it("is refused when it was measured before that was published, or has yet to be, give or take what clocks differ", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("is refused when it was measured before that was published, or has yet to be, give or take what clocks differ", () => Effect.gen(function* () {
     yield* published("r1", ARTICLE);
     const refusalOf = (of: Parameters<typeof measure>[0], observedAt: string) => Effect.map(Effect.flip(measure(of, 1, { observedAt })), ({ code, message }) => `${code}: ${message}`);
     expect(yield* refusalOf({ ref: ARTICLE }, "2026-06-01T09:54:00.000Z")).toBe(
@@ -201,10 +201,10 @@ describe("a metric of what a run published", () => {
     yield* measure({ ref: ARTICLE }, 1, { observedAt: "2026-06-01T09:57:00.000Z" });
     yield* measure({ ref: ARTICLE }, 1, { observedAt: "2026-06-01T12:03:00.000Z" });
     expect(yield* lagsOf("r1")).toEqual([-0.05, 2.05]);
-  })));
+  }));
 
   // @spec INV-WF-068
-  it("does not count for the work that replaced what it is about, until that work publishes the same again", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("does not count for the work that replaced what it is about, until that work publishes the same again", () => Effect.gen(function* () {
     yield* published("r1", ARTICLE);
     yield* recordRef.run(t.deps, { runId: "r1", ...ITEM });
     // Sent back to a step after it, the run has still published it.
@@ -229,10 +229,10 @@ describe("a metric of what a run published", () => {
     expect(announced("r1")).toHaveLength(3);
     later(24 * HOUR_MS);
     expect(yield* measure({ ref: ARTICLE }, 60)).toMatchObject({ runId: "r1", lagHours: 24 });
-  })));
+  }));
 
   // @spec INV-WF-045
-  it("goes on counting while all that the run published stands, though a later step is done again", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("goes on counting while all that the run published stands, though a later step is done again", () => Effect.gen(function* () {
     yield* earnByViews;
     yield* published("r1", ARTICLE);
     later(22 * HOUR_MS);
@@ -255,15 +255,15 @@ describe("a metric of what a run published", () => {
     yield* measure({ ref: ARTICLE }, 6);
     expect(earned()).toBeCloseTo(0.06);
     expect(yield* again("deliver", "tell")).toBe(1);
-  })));
+  }));
 
   // @spec INV-WF-069
-  it("still finds its run when the run's history was deleted", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("still finds its run when the run's history was deleted", () => Effect.gen(function* () {
     yield* published("r1", ARTICLE);
     later(100 * 24 * HOUR_MS);
     const { deleted } = yield* pruneClosedRunHistory(t.db.orm, { now: new Date(), retainDays: 30, batchSize: 50 });
     expect(deleted.workflow_journal).toBeGreaterThan(0);
     expect((yield* listRefs.run(t.deps, { runId: "r1", limit: 10 })).refs).toHaveLength(1);
     expect(yield* measure({ ref: ARTICLE }, 75, { observedAt: "2026-06-02T14:00:00.000Z" })).toMatchObject({ runId: "r1", lagHours: 28 });
-  })));
+  }));
 });

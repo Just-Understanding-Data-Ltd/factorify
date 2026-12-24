@@ -1,5 +1,5 @@
+import { describe, expect, expectTypeOf, it } from "@effect/vitest";
 import { Effect } from "effect";
-import { describe, expect, expectTypeOf, it } from "vitest";
 import { defineModel, type MediaAsk, mediaRequest, noOptions, type NoOptions } from "./model";
 import type { GeneratedMedia, MediaKind } from "./request";
 import { fakeTalkingHead, fakeVideo } from "./testing";
@@ -19,23 +19,21 @@ const earlier: GeneratedMedia = {
 const refused = <K extends MediaKind, O>(ask: MediaAsk<K, O>) => Effect.runSync(Effect.flip(mediaRequest(ask)));
 
 describe("asking a model", () => {
-  it("turns an ask into one plain request", () => {
-    const request = Effect.runSync(
-      mediaRequest({
-        kind: "video",
-        model: fakeVideo,
-        prompt: "A tide pool",
-        references: [
-          { kind: "image", role: "first-frame", artifact: { ...earlier, mimeType: "image/png" } },
-          { kind: "image", role: "style", uri: "https://example.com/s.png", strength: 0.4 },
-        ],
-        continueFrom: [earlier],
-        durationSec: 8,
-        aspectRatio: "16:9",
-        seed: 7,
-        options: { camera: "orbit" },
-      }),
-    );
+  it.effect("turns an ask into one plain request", () => Effect.gen(function* () {
+    const request = yield* mediaRequest({
+      kind: "video",
+      model: fakeVideo,
+      prompt: "A tide pool",
+      references: [
+        { kind: "image", role: "first-frame", artifact: { ...earlier, mimeType: "image/png" } },
+        { kind: "image", role: "style", uri: "https://example.com/s.png", strength: 0.4 },
+      ],
+      continueFrom: [earlier],
+      durationSec: 8,
+      aspectRatio: "16:9",
+      seed: 7,
+      options: { camera: "orbit" },
+    });
     expect(request).toEqual({
       kind: "video",
       model: "fake/video/large",
@@ -50,15 +48,15 @@ describe("asking a model", () => {
       seed: 7,
       options: { camera: "orbit" },
     });
-    expect(Effect.runSync(fakeVideo.check(request))).toBe(8000);
-  });
+    expect(yield* fakeVideo.check(request)).toBe(8000);
+  }));
 
   // @spec INV-WF-095
-  it("refuses a call whose price it cannot tell, so that no limit is passed unseen", () => {
+  it.effect("refuses a call whose price it cannot tell, so that no limit is passed unseen", () => Effect.gen(function* () {
     const unpriced = defineModel({ provider: "fake", id: "unpriced", kind: "image", prompt: { required: true }, options: noOptions, estimateMillicents: () => Number.NaN, family: () => [] });
-    const error = Effect.runSync(Effect.flip(Effect.flatMap(mediaRequest({ kind: "image", model: unpriced, prompt: "A crab" }), unpriced.check)));
+    const error = yield* Effect.flip(Effect.flatMap(mediaRequest({ kind: "image", model: unpriced, prompt: "A crab" }), unpriced.check));
     expect(error.message).toContain("cannot tell what this would cost");
-  });
+  }));
 
   it("says what a model does not take, and which models of the provider do", () => {
     const error = refused({ kind: "video", model: fakeTalkingHead, references: [frame, speech], continueFrom: ["req-1"], seed: 3 });
@@ -109,10 +107,10 @@ describe("asking a model", () => {
     expect(refused({ kind: "video", model: fakeVideo, prompt: "Tides", durationSec: 4, options: settings }).problems).toMatchObject([{ about: "options" }]);
   });
 
-  it("makes only the kind that was asked for", () => {
-    const request = Effect.runSync(mediaRequest({ kind: "audio", model: fakeVideo.name, prompt: "Tides" }));
-    expect(Effect.runSync(Effect.flip(fakeVideo.check(request))).message).toContain("it makes video, not audio");
-  });
+  it.effect("makes only the kind that was asked for", () => Effect.gen(function* () {
+    const request = yield* mediaRequest({ kind: "audio", model: fakeVideo.name, prompt: "Tides" });
+    expect((yield* Effect.flip(fakeVideo.check(request))).message).toContain("it makes video, not audio");
+  }));
 
   it("takes no options for a model given by name, whose settings the compiler cannot check", () => {
     expectTypeOf<Extract<MediaAsk<"video", { readonly voiceId: string }>, { readonly model: string }>["options"]>().toEqualTypeOf<undefined>();

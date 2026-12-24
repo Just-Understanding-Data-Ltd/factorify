@@ -2,10 +2,10 @@
 import { existsSync, mkdirSync, readdirSync, renameSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "@effect/vitest";
 import { tempDir } from "@factorify/testing/testing";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
-import { afterEach, describe, expect, it, vi } from "vitest";
 import { WorkerClientError } from "./client";
 import { makeOwedSpendStore } from "./owed-spend";
 import { makeSpendLedger } from "./spend-ledger";
@@ -20,21 +20,19 @@ afterEach(() => {
 
 /** Tell what is kept to a control plane that answers each step with this status, and give the steps it was told of. */
 const tell = (statuses: Readonly<Record<string, number>>) =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const told: Array<string> = [];
-      const stopStep = ({ name }: { readonly name: string }) =>
-        Effect.suspend(() => {
-          told.push(name);
-          const status = statuses[name];
-          return status === undefined ? Effect.succeed({ recorded: true }) : new WorkerClientError({ endpoint: "stop-step", status, message: "No" });
-        });
-      const telling = yield* Effect.forkChild(store.tell(store.kept(), { stopStep }));
-      yield* TestClock.adjust("1 minute");
-      yield* Fiber.join(telling);
-      return [...new Set(told)];
-    }).pipe(Effect.provide(TestClock.layer())),
-  );
+  Effect.gen(function* () {
+    const told: Array<string> = [];
+    const stopStep = ({ name }: { readonly name: string }) =>
+      Effect.suspend(() => {
+        told.push(name);
+        const status = statuses[name];
+        return status === undefined ? Effect.succeed({ recorded: true }) : new WorkerClientError({ endpoint: "stop-step", status, message: "No" });
+      });
+    const telling = yield* Effect.forkChild(store.tell(store.kept(), { stopStep }));
+    yield* TestClock.adjust("1 minute");
+    yield* Fiber.join(telling);
+    return [...new Set(told)];
+  });
 
 // @spec INV-DISPATCH-016, INV-WF-040
 describe("spend that is owed", () => {
@@ -50,7 +48,7 @@ describe("spend that is owed", () => {
   });
 
   // @spec INV-DUR-071
-  it("goes with what the step used, which is owed by itself when nobody was billed for it", async () => {
+  it.effect("goes with what the step used, which is owed by itself when nobody was billed for it", () => Effect.gen(function* () {
     const answer = { providerId: "claude", authMode: "oauth", ok: true, listPriceMillicents: 70, durationMs: 9 } as const;
     const ledger = makeSpendLedger((owed) => store.keep({ ...attempt, owed }));
     ledger.used("draft", answer);
@@ -62,13 +60,13 @@ describe("spend that is owed", () => {
     expect(store.kept()).toEqual([{ ...attempt, owed: [{ step: "draft", costMillicents: 0, usage: [answer, { ...answer, ok: false }] }, { ...voice, usage: [answer] }] }]);
     expect(ledger.total()).toBe(40);
     const told: Array<object> = [];
-    await Effect.runPromise(store.tell(store.kept(), { stopStep: (step) => Effect.sync(() => (told.push(step), { recorded: true })) }));
+    yield* store.tell(store.kept(), { stopStep: (step) => Effect.sync(() => (told.push(step), { recorded: true })) });
     expect(told).toEqual([
       { ...attempt, name: "draft", costMillicents: 0, usage: [answer, { ...answer, ok: false }] },
       { ...attempt, name: "voice", costMillicents: 40, providerId: "voice", usage: [answer] },
     ]);
     expect(store.kept()).toEqual([]);
-  });
+  }));
 
   // Its answer came as it was stopped, so the step had not heard yet what that cost.
   it("is still owed when the step itself says that it cost nothing", () => {
@@ -115,13 +113,13 @@ describe("spend that is owed", () => {
     expect(makeOwedSpendStore("http://cp.test", "another").kept()).toEqual([]);
   });
 
-  it("is forgotten once it was heard, also when the lease has moved on, and kept when nobody answered", async () => {
+  it.effect("is forgotten once it was heard, also when the lease has moved on, and kept when nobody answered", () => Effect.gen(function* () {
     store.keep({ ...attempt, owed: [voice, film] });
-    expect(await tell({ voice: 409, film: 503 })).toEqual(["voice", "film"]);
+    expect(yield* tell({ voice: 409, film: 503 })).toEqual(["voice", "film"]);
     expect(store.kept()).toEqual([{ ...attempt, owed: [film] }]);
-    expect(await tell({})).toEqual(["film"]);
+    expect(yield* tell({})).toEqual(["film"]);
     expect(store.kept()).toEqual([]);
-  });
+  }));
 });
 
 // @spec INV-DUR-072

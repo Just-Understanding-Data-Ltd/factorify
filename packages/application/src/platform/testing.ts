@@ -13,13 +13,11 @@ import { runMigrations } from "./db/migrations";
 import { createSecretsCipher } from "./db/secrets-crypto";
 import { openSqliteDb, type SqliteDb } from "./db/sqlite";
 import { makeControlPlaneDeps } from "../deps";
-import type { ControlPlaneError, SseEvent } from "./schemas";
+import type { SseEvent } from "./schemas";
 import type { ControlPlaneBuild, ControlPlaneDeps } from "./use-case";
 import { controlPlaneUseCases } from "../use-cases";
 
-/** The error code a use case failed with, or "succeeded". */
-export const failureCode = <A>(effect: Effect.Effect<A, ControlPlaneError>): Effect.Effect<string> =>
-  effect.pipe(Effect.match({ onFailure: (error) => error.code, onSuccess: () => "succeeded" }));
+export { failureCode } from "@domains/factory-runs/testing";
 
 /** A database with the control plane's tables, in memory unless it is given a path. It closes with the test. */
 export const openTestDb = (dbPath = ":memory:") =>

@@ -1,5 +1,5 @@
+import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
-import { describe, expect, it } from "vitest";
 import { defaultFactorifyConfig } from "@factorify/config";
 import { registerVerticalPlugin } from "../plugins";
 import { cancelRun, terminateRun } from "../../features/runs/run-control";
@@ -21,7 +21,7 @@ const reasonsIn = (runId: string) =>
   );
 
 describe("steps", () => {
-  it("announces a step once for each attempt that starts it, and names the attempt that has it now", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("announces a step once for each attempt that starts it, and names the attempt that has it now", () => Effect.gen(function* () {
     yield* t.push("r1");
     const first = yield* t.take("r1");
     yield* first.startStep("write");
@@ -36,10 +36,10 @@ describe("steps", () => {
     yield* second.startStep("write");
     expect(t.eventsOf("r1", "run_stage_started")).toHaveLength(2);
     expect(yield* t.entries("r1")).toMatchObject([{ name: "write", status: "running", attempt: 2, workerId: "w2" }]);
-  })));
+  }));
 
   // @spec INV-WF-082
-  it("records of a resumed run that a changed workflow left a step out, unless what is tried again had started before that finished", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("records of a resumed run that a changed workflow left a step out, unless what is tried again had started before that finished", () => Effect.gen(function* () {
     yield* t.push("r1");
     const run = yield* t.take("r1");
     yield* run.step("film");
@@ -54,10 +54,10 @@ describe("steps", () => {
     // What "check" says this time may make "cut" needless.
     expect(yield* startInstead("trim", "cut")).toEqual([]);
     expect(yield* startInstead("clip", "film")).toEqual([{ stageId: "clip", attempt, insteadOf: "film" }]);
-  })));
+  }));
 
   // @spec INV-WF-007
-  it("adds what a try cost to its entry once, and keeps the file it made with the run", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("adds what a try cost to its entry once, and keeps the file it made with the run", () => Effect.gen(function* () {
     yield* t.push("r1");
     const run = yield* t.take("r1");
     yield* run.startStep("write");
@@ -65,41 +65,41 @@ describe("steps", () => {
     for (const _ of [1, 2]) yield* run.finishStep("write", ok("a"), { costMillicents: 30, artifact });
     expect(yield* t.entries("r1")).toMatchObject([{ costMillicents: 30 }]);
     expect((yield* t.deps.runArtifacts.listForRun("r1")).map(({ uri }) => uri)).toEqual([artifact.uri]);
-  })));
+  }));
 
   // @spec INV-WF-007
-  it("still counts what the last attempt's step cost when the run was ended under it", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("still counts what the last attempt's step cost when the run was ended under it", () => Effect.gen(function* () {
     yield* t.push("r1");
     const run = yield* t.take("r1");
     yield* run.startStep("write");
     yield* terminateRun.run(t.deps, { runId: "r1" });
     expect(yield* t.code(run.finishStep("write", ok(), { costMillicents: 30 }))).toBe("conflict");
     expect([t.spendOf("r1"), t.runRow("r1").cost_millicents]).toEqual([30, 30]);
-  })));
+  }));
 });
 
 describe("verdicts", () => {
   // @spec INV-WF-027
-  it("takes no verdict from a judge that failed", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("takes no verdict from a judge that failed", () => Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* run.startStep("judge", "eval");
     yield* run.finishStep("judge", failed("no_answer"), { kind: "eval", score: 20, blockers: 1 });
     expect(t.runRow("r1")).toMatchObject({ rubric_score: null, blocker_count: 0 });
     expect(yield* run.finish()).toBe("passed");
-  })));
+  }));
 
   // @spec INV-WF-027
-  it.each([[90, "passed"], [20, "failed"]] as const)("goes by the verdict before a judge that failed: %i ends %s", (score, status) => Effect.runPromise(Effect.gen(function* () {
+  it.effect.each([[90, "passed"], [20, "failed"]] as const)("goes by the verdict before a judge that failed: %i ends %s", ([score, status]) => Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* run.judge("one", score);
     yield* run.startStep("two", "eval");
     yield* run.finishStep("two", failed("no_answer"), { kind: "eval" });
     expect(yield* run.finish()).toBe(status);
     if (status === "failed") expect(t.runRow("r1").last_error).toMatch(/"?one"?.*20.*80/);
-  })));
+  }));
 
   // @spec INV-WF-027
-  it("lets an approval overrule only the verdicts before it", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("lets an approval overrule only the verdicts before it", () => Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* run.judge("judge-draft", 20);
     yield* run.ask(review("ok"));
@@ -108,10 +108,10 @@ describe("verdicts", () => {
     const again = yield* t.take("r1");
     yield* again.judge("judge-final", 20);
     expect(yield* again.finish()).toBe("failed");
-  })));
+  }));
 
   // @spec INV-WF-015
-  it("approves by the factory's rule from its own minimum, or from the pass mark when something scored the work", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("approves by the factory's rule from its own minimum, or from the pass mark when something scored the work", () => Effect.gen(function* () {
     yield* registerVerticalPlugin(t.db, {
       id: "lenient",
       name: "Lenient",
@@ -144,10 +144,10 @@ describe("verdicts", () => {
       "waiting: Not approved by the factory's rule. It scored 79 with 0 hard blockers, and the rule asks for 80 with none.",
       "ready: Approved by the factory's rule. Nothing scored it.",
     ]);
-  })));
+  }));
 
   // @spec INV-WF-105
-  it("holds no run and fails none where a person judges the work afterwards, and still keeps its score", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("holds no run and fails none where a person judges the work afterwards, and still keeps its score", () => Effect.gen(function* () {
     yield* registerVerticalPlugin(t.db, { id: "after", name: "After", version: "1", rubrics: [], arms: [], factories: [factory("after", { approvalMode: "review_after" })] });
     const run = yield* t.begin("r1", "after");
     yield* run.judge("judge", 20, 1);
@@ -157,22 +157,22 @@ describe("verdicts", () => {
     expect(yield* run.finish()).toBe("passed");
     expect(t.runRow("r1")).toMatchObject({ rubric_score: 10, blocker_count: 2, last_error: null });
     expect(reasonsIn("r1")).toEqual([reason]);
-  })));
+  }));
 });
 
 describe("going back", () => {
   // @spec INV-WF-020
-  it("keeps a failure the workflow dealt with when a run that passed is resumed", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("keeps a failure the workflow dealt with when a run that passed is resumed", () => Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* run.startStep("extra");
     yield* run.finishStep("extra", failed("no_stock"));
     expect(yield* run.finish()).toBe("passed");
     yield* t.resume("r1");
     expect(yield* t.journal("r1")).toEqual(["write:completed", "extra:failed"]);
-  })));
+  }));
 
   // @spec INV-WF-020, INV-DUR-005
-  it("keeps a failure the workflow dealt with while the run has not ended, and tries it again once the run is cancelled", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("keeps a failure the workflow dealt with while the run has not ended, and tries it again once the run is cancelled", () => Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* run.startStep("extra");
     yield* run.finishStep("extra", failed("no_stock"));
@@ -183,19 +183,19 @@ describe("going back", () => {
     yield* cancelRun.run(t.deps, { runId: "r1" });
     yield* t.resume("r1");
     expect(yield* t.journal("r1")).toEqual(["write:completed", "extra:forgotten", "go:forgotten"]);
-  })));
+  }));
 
   // @spec INV-DUR-005
-  it("withdraws the review of a run that is resumed instead of decided", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("withdraws the review of a run that is resumed instead of decided", () => Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* run.ask(review("ok"));
     yield* run.waitFor("ok");
     yield* t.resume("r1", "write");
     expect(yield* t.deps.workflow.listPendingApprovals()).toEqual([]);
-  })));
+  }));
 
   // @spec INV-DUR-005
-  it("offers a resumed run at once to any worker, whatever it was put down for", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("offers a resumed run at once to any worker, whatever it was put down for", () => Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* run.elsewhere("render", ["gpu"]);
     yield* t.resume("r1", "write");
@@ -205,10 +205,10 @@ describe("going back", () => {
     expect(yield* t.claim()).toBeNull();
     yield* t.resume("r1", "write");
     expect((yield* t.claim())?.id).toBe("r1");
-  })));
+  }));
 
   // @spec INV-WF-010
-  it("gives a step its full number of attempts again after a resume", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("gives a step its full number of attempts again after a resume", () => Effect.gen(function* () {
     yield* reopen(NEVER_SLOWS);
     yield* t.push("r1");
     const attempts = Array.from({ length: defaultFactorifyConfig.retry.maxAttempts }, (_, n) => n);
@@ -228,10 +228,10 @@ describe("going back", () => {
     yield* t.resume("r1");
     later(1000);
     expect(yield* tryAll()).toEqual(all);
-  })));
+  }));
 
   // @spec INV-WF-010
-  it("does not count the tries an earlier step needed against the next one", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("does not count the tries an earlier step needed against the next one", () => Effect.gen(function* () {
     yield* reopen(NEVER_SLOWS);
     yield* t.push("r1");
     const busy = { signature: "http_503", message: "busy" };
@@ -244,10 +244,10 @@ describe("going back", () => {
     yield* run.step("write");
     later(1000);
     expect(yield* run.retry("draw", busy)).toBe("queued");
-  })));
+  }));
 
   // @spec INV-WF-022
-  it("goes by itself to the last step that ended before the review was asked for, not one beside it", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("goes by itself to the last step that ended before the review was asked for, not one beside it", () => Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* run.startStep("image");
     yield* run.ask(review("ok"));
@@ -256,10 +256,10 @@ describe("going back", () => {
     yield* t.decide("r1", "ok", "rewind", { note: "shorter" });
     expect(yield* t.journal("r1")).toEqual(["write:forgotten", "image:forgotten", "ok:forgotten"]);
     expect((yield* (yield* t.take("r1")).open()).feedback).toEqual({ step: "write", note: "shorter", previous: "draft one" });
-  })));
+  }));
 
   // @spec INV-WF-021
-  it("shows a step what it made the last time, however often it is sent back", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("shows a step what it made the last time, however often it is sent back", () => Effect.gen(function* () {
     let run = yield* t.begin("r1");
     for (const next of ["draft two", "draft three"]) {
       yield* run.finish();
@@ -270,10 +270,10 @@ describe("going back", () => {
     yield* run.finish();
     yield* resumeRun.run(t.deps, { runId: "r1", fromStage: "write", note: "again" });
     expect((yield* (yield* t.take("r1")).open()).feedback).toMatchObject({ previous: "draft three" });
-  })));
+  }));
 
   // @spec INV-WF-021
-  it("gives a resume's note to the step that the run was stopped in, though the resume names no step", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("gives a resume's note to the step that the run was stopped in, though the resume names no step", () => Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* run.startStep("draw");
     yield* terminateRun.run(t.deps, { runId: "r1", actor: "alice", reason: "too dark" });
@@ -282,9 +282,9 @@ describe("going back", () => {
     expect((yield* again.open()).feedback).toEqual({ step: "draw", note: "brighter" });
     yield* again.step("draw");
     expect((yield* again.open()).feedback).toBeUndefined();
-  })));
+  }));
 
-  it("tells listeners about the child it cancels", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("tells listeners about the child it cancels", () => Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* run.ask({ kind: "child", name: "part", factoryId: "fac", title: "Part", input: {} });
     yield* run.ask(review("ok"));
@@ -294,12 +294,12 @@ describe("going back", () => {
     t.deps.bus.subscribe((event) => heard.push(JSON.stringify(event)));
     yield* t.decide("r1", "ok", "rewind");
     expect(heard.some((event) => event.includes("run_cancelled") && event.includes(String(childRunId)))).toBe(true);
-  })));
+  }));
 });
 
 describe("signals and waits", () => {
   // @spec INV-WF-017
-  it("uses a signal up, also when it wakes the run, and stops showing a wait that was answered or forgotten", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("uses a signal up, also when it wakes the run, and stops showing a wait that was answered or forgotten", () => Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* t.send("r1", "early", "a");
     expect(yield* run.ask(signal("early"))).toMatchObject({ state: "ready" });
@@ -319,10 +319,10 @@ describe("signals and waits", () => {
     const third = yield* t.take("r1");
     yield* third.step("write");
     expect(yield* third.ask(signal("answer"))).toEqual({ state: "waiting" });
-  })));
+  }));
 
   // @spec INV-WF-013
-  it("is woken only by what it was last put down for", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("is woken only by what it was last put down for", () => Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* run.ask(signal("old"));
     yield* run.ask(signal("nudge"));
@@ -333,10 +333,10 @@ describe("signals and waits", () => {
     yield* again.waitFor("new");
     yield* t.send("r1", "old", "late");
     expect(t.runRow("r1").status).toBe("sleeping");
-  })));
+  }));
 
   // @spec INV-WF-013, INV-WF-018
-  it("is not woken by a child it does not wait for yet, whose value it finds later", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("is not woken by a child it does not wait for yet, whose value it finds later", () => Effect.gen(function* () {
     const run = yield* t.begin("r1");
     const part = { kind: "child", name: "part", factoryId: "fac", title: "Part", input: {} } as const;
     yield* run.ask(part);
@@ -347,12 +347,12 @@ describe("signals and waits", () => {
     expect(t.runRow("r1").status).toBe("sleeping");
     yield* t.send("r1", "go", "x");
     expect(yield* (yield* t.take("r1")).ask(part)).toEqual({ state: "ready", outcome: ok("made") });
-  })));
+  }));
 });
 
 describe("a run that is done again more than once", () => {
   // @spec INV-WF-041
-  it("takes its trial back only once", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("takes its trial back only once", () => Effect.gen(function* () {
     const trials = () => t.db.raw.prepare(`SELECT trials FROM bandit_arms WHERE id = 'arm-1'`).get()?.["trials"];
     for (const id of ["other", "r1"]) yield* (yield* t.begin(id)).finish();
     expect(trials()).toBe(2);
@@ -361,5 +361,5 @@ describe("a run that is done again more than once", () => {
     yield* t.resume("r1", "write");
     yield* t.resume("r1", "write");
     expect(trials()).toBe(1);
-  })));
+  }));
 });

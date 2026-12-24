@@ -1,5 +1,5 @@
+import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
-import { describe, expect, it } from "vitest";
 import { defaultFactorifyConfig } from "@factorify/config";
 import type { Wait } from "@factorify/sdk/protocol";
 import { sweepControlPlane } from "../maintenance";
@@ -15,7 +15,7 @@ const child = (name: string, factoryId = "fac") => ({ kind: "child", name, facto
 
 describe("reviews", () => {
   // @spec INV-WF-014, INV-WF-015
-  it("holds the run at a pending review, and an approval is the review's value and queues the run", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("holds the run at a pending review, and an approval is the review's value and queues the run", () => Effect.gen(function* () {
     const run = yield* t.begin("r1");
     expect(yield* run.ask(review("ok", { show: "draft one" }))).toEqual({ state: "waiting" });
     // Nothing is asked of a person until the run is put down.
@@ -28,19 +28,19 @@ describe("reviews", () => {
     const again = yield* t.take("r1");
     expect(yield* again.ask(review("ok"))).toEqual({ state: "ready", outcome: ok({ by: "alice", note: "good", automatic: false }) });
     expect(yield* again.finish()).toBe("passed");
-  })));
+  }));
 
   // @spec INV-DUR-016
-  it("is refused to an attempt whose run has moved on, and nothing is asked of a person", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("is refused to an attempt whose run has moved on, and nothing is asked of a person", () => Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* terminateRun.run(t.deps, { runId: "r1", actor: "alice", reason: "stop" });
     expect(yield* t.code(run.ask(review("ok")))).toBe("conflict");
     expect(yield* t.code(run.waitFor("ok"))).toBe("conflict");
     expect(yield* t.deps.workflow.listPendingApprovals()).toEqual([]);
     expect(t.runRow("r1").status).toBe("terminated");
-  })));
+  }));
 
-  it("is decided by a human_approval signal too", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("is decided by a human_approval signal too", () => Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* run.ask(review("ok"));
     yield* run.waitFor("ok");
@@ -51,10 +51,10 @@ describe("reviews", () => {
         payloadJson: JSON.stringify({ decision: "approved", reviewer: "bob" }),
       });
     expect(yield* (yield* t.take("r1")).ask(review("ok"))).toMatchObject({ state: "ready", outcome: { ok: true, value: { by: "bob" } } });
-  })));
+  }));
 
   // @spec INV-DUR-029
-  it("refuses a decision nobody asks for yet, so that no reviewer thinks it was taken", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("refuses a decision nobody asks for yet, so that no reviewer thinks it was taken", () => Effect.gen(function* () {
     const run = yield* t.begin("r1");
     const decide = (signalName: string) =>
       sendRunSignal.run(t.deps, { runId: "r1", signalName, sender: "bob", payloadJson: '{"decision":"approved"}' });
@@ -65,10 +65,10 @@ describe("reviews", () => {
     yield* run.waitFor("ok");
     expect(yield* t.code(decide("human_approval:other"))).toBe("conflict");
     expect(yield* decide("human_approval:ok")).toMatchObject({ nextRunStatus: "queued" });
-  })));
+  }));
 
   // @spec INV-DUR-029
-  it("refuses a decision that cannot be read, and the review waits on", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("refuses a decision that cannot be read, and the review waits on", () => Effect.gen(function* () {
     const unreadable = ['{"decision":"lgtm"}', '{"decision":"approved","tags":"good"}', '{"decision":"approved","note":null}', "{}"];
     const decide = (signalName: string, payloadJson: string, wakeRun: boolean) =>
       sendRunSignal.run(t.deps, { runId: "r1", signalName, sender: "bob", payloadJson, wakeRun });
@@ -89,19 +89,19 @@ describe("reviews", () => {
     expect(yield* t.deps.workflow.listPendingApprovals()).toHaveLength(1);
     expect(t.runRow("r1").status).toBe("waiting-human-review");
     expect(yield* decide("human_approval", '{"decision":"approved"}', false)).toMatchObject({ nextRunStatus: "queued" });
-  })));
+  }));
 
   // @spec INV-WF-015
-  it("lets the factory's rule approve good work at once, and holds work nothing judged", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("lets the factory's rule approve good work at once, and holds work nothing judged", () => Effect.gen(function* () {
     const run = yield* t.begin("r1", "auto");
     expect(yield* run.ask(review("early"))).toEqual({ state: "waiting" });
     yield* run.judge("judge", 95);
     expect(yield* run.ask(review("late"))).toMatchObject({ state: "ready", outcome: { ok: true, value: { automatic: true } } });
     expect(yield* run.waitFor("early")).toBe("waiting-human-review");
-  })));
+  }));
 
   // @spec INV-WF-027
-  it("lets a person overrule a judge that turned the work down", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("lets a person overrule a judge that turned the work down", () => Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* run.judge("judge", 20, 1);
     yield* run.ask(review("ok"));
@@ -109,10 +109,10 @@ describe("reviews", () => {
     yield* t.decide("r1", "ok", "approved");
     const again = yield* t.take("r1");
     expect(yield* again.finish()).toBe("passed");
-  })));
+  }));
 
   // @spec INV-WF-015
-  it("ends the run on a rejection", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("ends the run on a rejection", () => Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* run.ask(review("ok"));
     yield* run.waitFor("ok");
@@ -120,10 +120,10 @@ describe("reviews", () => {
     expect(t.runRow("r1").status).toBe("rejected");
     expect((yield* t.entries("r1")).at(-1)?.outcome).toEqual(failed("rejected", "off topic"));
     expect(yield* t.claim()).toBeNull();
-  })));
+  }));
 
   // @spec INV-WF-015
-  it("asks for the review again when a rejected run is resumed, and keeps the work", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("asks for the review again when a rejected run is resumed, and keeps the work", () => Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* run.ask(review("ok"));
     yield* run.waitFor("ok");
@@ -135,10 +135,10 @@ describe("reviews", () => {
     expect(yield* again.ask(review("ok"))).toEqual({ state: "waiting" });
     expect(yield* again.waitFor("ok")).toBe("waiting-human-review");
     expect(yield* t.deps.workflow.listPendingApprovals()).toMatchObject([{ run_id: "r1", gate_id: "ok" }]);
-  })));
+  }));
 
   // @spec INV-WF-019
-  it("never goes back to what a step only noted while it is under way", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("never goes back to what a step only noted while it is under way", () => Effect.gen(function* () {
     yield* t.push("r1");
     const run = yield* t.take("r1");
     yield* run.step("write");
@@ -149,10 +149,10 @@ describe("reviews", () => {
     expect(yield* t.code(t.decide("r1", "ok", "rewind", { rewindToStage: "clip##job-1" }))).toBe("bad_request");
     yield* t.decide("r1", "ok", "rewind", { note: "again" });
     expect((yield* (yield* t.take("r1")).open()).feedback).toMatchObject({ step: "write", note: "again" });
-  })));
+  }));
 
   // @spec INV-WF-022
-  it("goes back to the named step, else the workflow's rewindTo, else the step before the review", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("goes back to the named step, else the workflow's rewindTo, else the step before the review", () => Effect.gen(function* () {
     for (const [runId, wait, named, target] of [
       ["named", review("ok", { rewindTo: "polish" }), "write", "write"],
       ["said", review("ok", { rewindTo: "write" }), undefined, "write"],
@@ -172,10 +172,10 @@ describe("reviews", () => {
       yield* again.finish(failed("stop"));
       later(1000);
     }
-  })));
+  }));
 
   // @spec INV-WF-019
-  it("refuses to go back when nothing came before the review, or to a name the run never used", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("refuses to go back when nothing came before the review, or to a name the run never used", () => Effect.gen(function* () {
     yield* t.push("r1");
     const run = yield* t.take("r1");
     yield* run.ask(review("ok"));
@@ -184,10 +184,10 @@ describe("reviews", () => {
     expect(yield* t.code(resolveApproval.run(t.deps, { approvalId, decision: "rewind", reviewer: "alice" }))).toBe("bad_request");
     expect(yield* t.code(resolveApproval.run(t.deps, { approvalId, decision: "rewind", reviewer: "alice", rewindToStage: "nope" }))).toBe("bad_request");
     expect(t.runRow("r1").status).toBe("waiting-human-review");
-  })));
+  }));
 
   // @spec INV-WF-019, INV-DUR-018
-  it("goes back only to what has finished and still stands, and changes nothing when it refuses", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("goes back only to what has finished and still stands, and changes nothing when it refuses", () => Effect.gen(function* () {
     const first = yield* t.begin("r1");
     yield* first.step("polish");
     yield* first.ask(review("ok"));
@@ -214,10 +214,10 @@ describe("reviews", () => {
     expect(yield* state).toEqual(before);
     yield* t.decide("r1", "ok", "rewind", { rewindToStage: "write" });
     expect(t.runRow("r1")).toMatchObject({ status: "queued", current_stage: "write" });
-  })));
+  }));
 
   // @spec INV-DUR-005
-  it("lets an operator resume at any name the run ever had, but not at a step's note", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("lets an operator resume at any name the run ever had, but not at a step's note", () => Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* run.startStep("clip");
     yield* run.step("clip##job-1");
@@ -233,12 +233,12 @@ describe("reviews", () => {
       expect(t.runRow("r1")).toMatchObject({ status: "queued", current_stage: "ok" });
       expect((yield* t.journal("r1")).filter((entry) => !entry.startsWith("clip"))).toEqual(["write:completed", "ok:forgotten"]);
     }
-  })));
+  }));
 });
 
 describe("timers", () => {
   // @spec INV-WF-014, INV-WF-016
-  it("sleeps until the timer is due, across claims and however often it is asked", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("sleeps until the timer is due, across claims and however often it is asked", () => Effect.gen(function* () {
     const run = yield* t.begin("r1");
     expect(yield* run.ask(timer("cool", 60_000))).toEqual({ state: "waiting" });
     later(30_000);
@@ -251,19 +251,19 @@ describe("timers", () => {
     yield* sweepControlPlane(t.deps, new Date());
     expect(t.runRow("r1").status).toBe("queued");
     expect(yield* (yield* t.take("r1")).ask(timer("cool", 60_000))).toEqual({ state: "ready", outcome: ok(null) });
-  })));
+  }));
 
   // @spec INV-WF-013
-  it("queues the run at once when the timer came due between asking and leaving", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("queues the run at once when the timer came due between asking and leaving", () => Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* run.ask(timer("cool", 1000));
     later(1000);
     expect(yield* run.waitFor("cool")).toBe("queued");
     expect(yield* (yield* t.take("r1")).ask(timer("cool", 1000))).toMatchObject({ state: "ready" });
-  })));
+  }));
 
   // @spec INV-WF-086
-  it.each(["asked for", "waited for"])("finishes timers in the order of their time when no sweep has seen them: the later one is %s first", (seen) => Effect.runPromise(Effect.gen(function* () {
+  it.effect.each(["asked for", "waited for"])("finishes timers in the order of their time when no sweep has seen them: the later one is %s first", (seen) => Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* run.ask(timer("long", 2000));
     yield* run.ask(timer("short", 1000));
@@ -272,10 +272,10 @@ describe("timers", () => {
     else expect(yield* run.waitFor("long", "short")).toBe("queued");
     const again = seen === "asked for" ? run : yield* t.take("r1");
     expect((yield* again.open()).finished.map(({ name }) => name)).toEqual(["write", "short", "long"]);
-  })));
+  }));
 
   // @spec INV-WF-086
-  it("leaves the due timer of another run to wake that run", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("leaves the due timer of another run to wake that run", () => Effect.gen(function* () {
     const other = yield* t.begin("r2");
     yield* other.ask(timer("nap", 1000));
     yield* other.waitFor("nap");
@@ -286,36 +286,36 @@ describe("timers", () => {
     expect(t.runRow("r2").status).toBe("sleeping");
     yield* sweepControlPlane(t.deps, new Date());
     expect(t.runRow("r2").status).toBe("queued");
-  })));
+  }));
 
-  it("finishes at once with no time to wait, and refuses a time that is not one", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("finishes at once with no time to wait, and refuses a time that is not one", () => Effect.gen(function* () {
     const run = yield* t.begin("r1");
     expect(yield* run.ask(timer("now", 0))).toMatchObject({ state: "ready" });
     for (const durationMs of [-1, Number.NaN, Number.POSITIVE_INFINITY, 1e15]) {
       expect(yield* t.code(run.ask(timer("bad", durationMs))), String(durationMs)).toBe("bad_request");
     }
-  })));
+  }));
 });
 
 describe("signals", () => {
   // @spec INV-DUR-012
-  it("are taken in the order they were stored in, also when the clock goes back", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("are taken in the order they were stored in, also when the clock goes back", () => Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* t.send("r1", "answer", "first");
     later(-1000);
     yield* t.send("r1", "answer", "second");
     expect(yield* run.ask(signal("answer"))).toEqual({ state: "ready", outcome: ok("first") });
-  })));
+  }));
 
   // @spec INV-DUR-029
-  it("may not have the name a reviewer's decision is sent under", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("may not have the name a reviewer's decision is sent under", () => Effect.gen(function* () {
     const run = yield* t.begin("r1");
     expect(yield* t.code(run.ask(signal("human_approval")))).toBe("bad_request");
     expect(yield* t.journal("r1")).toEqual(["write:completed"]);
-  })));
+  }));
 
   // @spec INV-WF-017
-  it("consumes buffered signals in the order they were sent, one for each entry", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("consumes buffered signals in the order they were sent, one for each entry", () => Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* t.send("r1", "answer", "first");
     yield* t.send("r1", "answer", "second");
@@ -323,10 +323,10 @@ describe("signals", () => {
     expect(yield* run.ask(signal("answer"))).toEqual({ state: "ready", outcome: ok("first") });
     const left = t.db.raw.prepare(`SELECT payload_json FROM workflow_signals WHERE run_id = 'r1' AND status = 'delivered'`).all();
     expect(left.map((row) => row["payload_json"])).toEqual(['"second"']);
-  })));
+  }));
 
   // @spec INV-WF-013
-  it("wakes a run that sleeps on it", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("wakes a run that sleeps on it", () => Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* run.ask(signal("answer"));
     expect(yield* run.waitFor("answer")).toBe("sleeping");
@@ -335,17 +335,17 @@ describe("signals", () => {
     yield* t.send("r1", "answer", "yes");
     expect(t.runRow("r1").status).toBe("queued");
     expect(yield* (yield* t.take("r1")).ask(signal("answer"))).toEqual({ state: "ready", outcome: ok("yes") });
-  })));
+  }));
 
   // @spec INV-WF-013
-  it("is not missed when it lands between asking and leaving", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("is not missed when it lands between asking and leaving", () => Effect.gen(function* () {
     const run = yield* t.begin("r1");
     expect(yield* run.ask(signal("answer"))).toEqual({ state: "waiting" });
     yield* t.send("r1", "answer", "just in time");
     expect(t.runRow("r1").status).toBe("running");
     expect(yield* run.waitFor("answer")).toBe("queued");
     expect(yield* (yield* t.take("r1")).ask(signal("answer"))).toEqual({ state: "ready", outcome: ok("just in time") });
-  })));
+  }));
 });
 
 describe("the value of a signal", () => {
@@ -353,7 +353,7 @@ describe("the value of a signal", () => {
   const send = (payloadJson: string) => sendRunSignal.run(t.deps, { runId: "r1", signalName: "reply", payloadJson, sender: "ann" });
 
   // @spec INV-DUR-052
-  it("is refused with the reason when it does not fit, and the run waits on", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("is refused with the reason when it does not fit, and the run waits on", () => Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* run.ask(text);
     yield* run.waitFor("reply");
@@ -364,10 +364,10 @@ describe("the value of a signal", () => {
     expect(t.runRow("r1").status).toBe("sleeping");
     expect(yield* send('"yes"')).toMatchObject({ matchedWaiter: true, nextRunStatus: "queued" });
     expect(yield* (yield* t.take("r1")).ask(text)).toEqual({ state: "ready", outcome: ok("yes") });
-  })));
+  }));
 
   // @spec INV-DUR-052
-  it("is set aside with an event when it was sent early and does not fit, and the next one is taken", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("is set aside with an event when it was sent early and does not fit, and the next one is taken", () => Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* send("42");
     yield* send('"yes"');
@@ -385,10 +385,10 @@ describe("the value of a signal", () => {
     expect(yield* other.waitFor("reply")).toBe("sleeping");
     yield* t.send("r2", "reply", "yes");
     expect(t.runRow("r2").status).toBe("queued");
-  })));
+  }));
 
   // @spec INV-DUR-052
-  it("is taken whatever it is when the wait does not say what it accepts, or says what cannot be checked", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("is taken whatever it is when the wait does not say what it accepts, or says what cannot be checked", () => Effect.gen(function* () {
     for (const [runId, wait] of [
       ["old", signal("reply")],
       ["odd", { ...signal("reply"), accepts: { schema: { not: { type: "number" } }, definitions: {} } }],
@@ -400,12 +400,12 @@ describe("the value of a signal", () => {
       expect(yield* run.ask(wait), runId).toEqual({ state: "ready", outcome: ok(42) });
       yield* run.finish();
     }
-  })));
+  }));
 
   const unread = { ok: false, error: { signature: "value_unreadable", message: '"reply" holds a value that does not fit its schema', step: "reply" } } as const;
 
   // @spec INV-DUR-053
-  it("is forgotten by a resume when the run failed because it could not be read", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("is forgotten by a resume when the run failed because it could not be read", () => Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* run.ask(signal("reply"));
     yield* t.send("r1", "reply", 42);
@@ -415,10 +415,10 @@ describe("the value of a signal", () => {
     // One that comes before a worker takes the run is taken too.
     yield* t.send("r1", "reply", "yes");
     expect(yield* (yield* t.take("r1")).ask(signal("reply"))).toEqual({ state: "ready", outcome: ok("yes") });
-  })));
+  }));
 
   // @spec INV-DUR-053
-  it("is kept by a resume of a run that failed for another reason", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("is kept by a resume of a run that failed for another reason", () => Effect.gen(function* () {
     for (const [runId, outcome] of [
       ["other", failed("no_source")],
       ["nameless", failed("value_unreadable")],
@@ -433,12 +433,12 @@ describe("the value of a signal", () => {
       yield* (yield* t.take(runId)).finish();
       later(1000);
     }
-  })));
+  }));
 });
 
 describe("child runs", () => {
   // @spec INV-DUR-026
-  it("ends with its parent as the call that started it says, and else as the settings do", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("ends with its parent as the call that started it says, and else as the settings do", () => Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* run.ask({ ...child("left"), parentClosePolicy: "abandon" });
     yield* run.ask({ ...child("stopped"), parentClosePolicy: "terminate" });
@@ -446,14 +446,14 @@ describe("child runs", () => {
     const children = (yield* t.entries("r1")).filter(({ kind }) => kind === "child");
     yield* terminateRun.run(t.deps, { runId: "r1", actor: "alice", reason: "stop" });
     expect(children.map(({ name, childRunId }) => [name, t.runRow(childRunId ?? "").status])).toEqual([["left", "queued"], ["stopped", "terminated"], ["asked", "cancelled"]]);
-  })));
+  }));
 
-  it("counts against the most children a run may have, as any child does", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("counts against the most children a run may have, as any child does", () => Effect.gen(function* () {
     yield* reopen({ ...defaultFactorifyConfig, runs: { ...defaultFactorifyConfig.runs, maxChildrenPerRun: 1 } });
     const run = yield* t.begin("r1");
     expect(yield* run.ask(child("one"))).toEqual({ state: "waiting" });
     expect(yield* run.ask(child("two"))).toMatchObject({ state: "ready", outcome: { ok: false, error: { signature: "child_refused" } } });
-  })));
+  }));
 
   /** The child that a run waits for at an entry, or waited for last. */
   const childOf = (runId: string, name: string) =>
@@ -467,7 +467,7 @@ describe("child runs", () => {
   });
 
   // @spec INV-WF-014, INV-WF-018
-  it.each([{ body: "text" }, null])("starts one child, and its value wakes the parent: %j", (value) => Effect.runPromise(Effect.gen(function* () {
+  it.effect.each([{ body: "text" }, null])("starts one child, and its value wakes the parent: %j", (value) => Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* run.ask(child("part"));
     yield* run.ask(child("part"));
@@ -483,20 +483,20 @@ describe("child runs", () => {
     expect(yield* again.ask(child("part"))).toEqual({ state: "ready", outcome: ok(value) });
     const activities = yield* t.deps.runHierarchy.listActivities("r1", "part");
     expect(activities.find(({ child_run_id }) => child_run_id === childId)?.duration_ms).toBe(7000);
-  })));
+  }));
 
   // @spec INV-WF-164
-  it("is a run of the factory with that id, or else of the only one that carries out the workflow of that name", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("is a run of the factory with that id, or else of the only one that carries out the workflow of that name", () => Effect.gen(function* () {
     const run = yield* t.begin("r1");
     t.db.raw.exec(`UPDATE factories SET workflow_name = 'Invoice Email' WHERE id = 'fac'`);
     yield* run.ask(child("by id"));
     yield* run.ask(child("by workflow", "Invoice Email"));
     const children = t.db.raw.prepare(`SELECT parent_stage_id, factory_id FROM factory_runs WHERE parent_run_id = 'r1' ORDER BY parent_stage_id`).all();
     expect(children).toEqual([{ parent_stage_id: "by id", factory_id: "fac" }, { parent_stage_id: "by workflow", factory_id: "fac" }]);
-  })));
+  }));
 
   // @spec INV-WF-018
-  it("is a failure outcome when the child fails, or is cancelled, or may not start", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("is a failure outcome when the child fails, or is cancelled, or may not start", () => Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* run.ask(child("part"));
     yield* run.ask(child("other"));
@@ -514,10 +514,10 @@ describe("child runs", () => {
     });
     expect((yield* t.entries("r1")).find(({ name }) => name === "third")).toMatchObject({ status: "failed", childRunId: null });
     expect(t.db.raw.prepare(`SELECT COUNT(*) AS n FROM factory_runs WHERE parent_run_id = 'r1'`).get()?.["n"]).toBe(2);
-  })));
+  }));
 
   // @spec INV-WF-018
-  it.each(["child_rejected", "child_terminated", "child_timed_out", "child_failed"])("wakes the parent with a failure when the child ends another way: %s", (signature) => Effect.runPromise(Effect.gen(function* () {
+  it.effect.each(["child_rejected", "child_terminated", "child_timed_out", "child_failed"])("wakes the parent with a failure when the child ends another way: %s", (signature) => Effect.gen(function* () {
     yield* reopen(NEVER_SLOWS);
     const childId = yield* waitingForPart();
     if (signature === "child_terminated") yield* terminateRun.run(t.deps, { runId: childId, actor: "alice", reason: "stop" });
@@ -543,29 +543,29 @@ describe("child runs", () => {
     expect(t.runRow("r1").status).toBe("queued");
     yield* t.register("w1");
     expect(yield* (yield* t.take("r1")).ask(child("part"))).toMatchObject({ state: "ready", outcome: { ok: false, error: { signature } } });
-  })));
+  }));
 
   // @spec INV-WF-013
-  it("does not make the parent wait again when the child ended before it left", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("does not make the parent wait again when the child ended before it left", () => Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* run.ask(child("part"));
     const part = yield* t.take(yield* childOf("r1", "part"));
     yield* part.finish(ok("quick"));
     expect(t.runRow("r1").status).toBe("running");
     expect(yield* run.waitFor("part")).toBe("queued");
-  })));
+  }));
 
   // @spec INV-DUR-020
-  it("closes the child with its parent, which forgets the wait", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("closes the child with its parent, which forgets the wait", () => Effect.gen(function* () {
     const childId = yield* waitingForPart();
     yield* terminateRun.run(t.deps, { runId: "r1", actor: "alice", reason: "stop" });
     expect(t.runRow(childId).status).toBe("cancelled");
     expect(t.runRow("r1").status).toBe("terminated");
     expect(yield* t.journal("r1")).toEqual(["write:completed", "part:forgotten"]);
-  })));
+  }));
 
   // @spec INV-DUR-024
-  it("cancels a child nobody waits for any more when the run is sent back past it, and starts another", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("cancels a child nobody waits for any more when the run is sent back past it, and starts another", () => Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* run.ask(child("part"));
     yield* run.ask(review("ok"));
@@ -578,7 +578,7 @@ describe("child runs", () => {
     yield* again.ask(child("part"));
     const second = yield* childOf("r1", "part");
     expect(second).not.toBe(first);
-  })));
+  }));
 
   /** A parent whose child made its film and then failed at the upload, and which failed with it. */
   const failedWithChild = Effect.gen(function* () {
@@ -597,7 +597,7 @@ describe("child runs", () => {
   });
 
   // @spec INV-DUR-059
-  it("goes on where it failed when its parent is resumed, and does no finished step again", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("goes on where it failed when its parent is resumed, and does no finished step again", () => Effect.gen(function* () {
     const childId = yield* failedWithChild;
     const trials = t.arm()["trials"];
     yield* t.resume("r1");
@@ -617,10 +617,10 @@ describe("child runs", () => {
     // Each of the two runs is one trial of the arm, however often it was resumed.
     expect([trials, t.arm()]).toEqual([2, { trials: 2, successes: 2, reward_sum: 2 }]);
     expect((yield* t.deps.runHierarchy.listActivities("r1", "part")).flatMap(({ child_run_id, status }) => (child_run_id === childId ? [status] : []))).toEqual(["failed", "completed"]);
-  })));
+  }));
 
   // @spec INV-DUR-059
-  it("gives its value to the parent when it was resumed first, whether it has passed by then or not", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("gives its value to the parent when it was resumed first, whether it has passed by then or not", () => Effect.gen(function* () {
     for (const isDone of [true, false]) {
       const childId = yield* failedWithChild;
       yield* t.resume(childId);
@@ -637,10 +637,10 @@ describe("child runs", () => {
       expect(yield* childOf("r1", "part")).toBe(childId);
       expect(yield* t.journal(childId)).toEqual(["film:completed", "upload:forgotten", "upload:completed"]);
     }
-  })));
+  }));
 
   // @spec INV-DUR-059
-  it.each([cancelRun, terminateRun])("goes on after its parent's end had stopped it, and so does a child of its own", (end) => Effect.runPromise(Effect.gen(function* () {
+  it.effect.each([cancelRun, terminateRun])("goes on after its parent's end had stopped it, and so does a child of its own", (end) => Effect.gen(function* () {
     const childId = yield* waitingForPart();
     const part = yield* t.take(childId);
     yield* part.step("film", "clip");
@@ -662,10 +662,10 @@ describe("child runs", () => {
     expect(yield* childOf(childId, "sound")).toBe(below);
     expect((yield* t.journal(childId)).at(0)).toBe("film:completed");
     expect((yield* t.journal(below)).at(0)).toBe("voice:completed");
-  })));
+  }));
 
   // @spec INV-DUR-059
-  it("goes on when its parent is resumed before the child's worker has stopped it", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("goes on when its parent is resumed before the child's worker has stopped it", () => Effect.gen(function* () {
     const childId = yield* waitingForPart();
     const part = yield* t.take(childId);
     yield* part.step("film", "clip");
@@ -685,7 +685,7 @@ describe("child runs", () => {
     yield* again.finish(ok("clip"));
     expect(t.spendOf(childId)).toBe(7);
     expect(yield* (yield* t.take("r1")).ask(child("part"))).toEqual({ state: "ready", outcome: ok("clip") });
-  })));
+  }));
 
   /** The child that the resumed parent gets when it asks for one with this input. */
   const childAgain = Effect.fnUntraced(function* (n: number) {
@@ -696,7 +696,7 @@ describe("child runs", () => {
   });
 
   // @spec INV-DUR-059
-  it("is another one when the run is sent back to a step before it, or asks for something else", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("is another one when the run is sent back to a step before it, or asks for something else", () => Effect.gen(function* () {
     const first = yield* failedWithChild;
     yield* t.resume("r1", "write");
     expect(yield* childAgain(1)).not.toBe(first);
@@ -713,13 +713,13 @@ describe("child runs", () => {
     yield* t.resume("r2", "write");
     yield* (yield* t.take("r2")).ask(child("part"));
     expect(yield* childOf("r2", "part")).not.toBe(third);
-  })));
+  }));
 
   // @spec INV-DUR-059
-  it.each([
+  it.effect.each([
     ["goes on when a resume has a note and names no step, though the workflow had got over a failed step before it", undefined, true],
     ["is another one when a resume names a step before it that had failed", "check", false],
-  ] as const)("%s", (_, fromStage, isSame) => Effect.runPromise(Effect.gen(function* () {
+  ] as const)("%s", ([, fromStage, isSame]) => Effect.gen(function* () {
     yield* reopen(NEVER_SLOWS);
     const run = yield* t.begin("r1");
     yield* run.startStep("check");
@@ -735,13 +735,13 @@ describe("child runs", () => {
     yield* again.step("check");
     yield* again.ask(child("part"));
     expect((yield* childOf("r1", "part")) === first).toBe(isSame);
-  })));
+  }));
 
   // @spec INV-DUR-059
-  it.each([
+  it.effect.each([
     ["past a child whose failure the workflow got over", failed("no_key"), "write"],
     ["to a child that passed", ok("clip"), "part"],
-  ])("is another one when a reviewer sends the run back %s", (_, outcome, rewindToStage) => Effect.runPromise(Effect.gen(function* () {
+  ] as const)("is another one when a reviewer sends the run back %s", ([, outcome, rewindToStage]) => Effect.gen(function* () {
     const first = yield* waitingForPart();
     yield* (yield* t.take(first)).finish(outcome);
     const told = yield* t.take("r1");
@@ -750,30 +750,30 @@ describe("child runs", () => {
     yield* told.waitFor("ok");
     yield* t.decide("r1", "ok", "rewind", { rewindToStage, note: "again" });
     expect(yield* childAgain(1)).not.toBe(first);
-  })));
+  }));
 
   // @spec INV-DUR-059
-  it("is another one when an operator names the wait itself while it is still open", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("is another one when an operator names the wait itself while it is still open", () => Effect.gen(function* () {
     const first = yield* waitingForPart();
     yield* t.resume("r1", "part");
     expect(t.runRow(first).status).toBe("cancelled");
     expect(yield* childAgain(1)).not.toBe(first);
-  })));
+  }));
 
   // @spec INV-DUR-059
-  it.each([
+  it.effect.each([
     ["its history was deleted", "UPDATE factory_runs SET history_pruned_at = 'then' WHERE id = ?"],
     ["no worker has its workflow any more", "UPDATE factory_runs SET manifest_json = json_set(manifest_json, '$.workflow.version', 99) WHERE id = ?"],
-  ])("is another one when it cannot go on: %s", (_, change) => Effect.runPromise(Effect.gen(function* () {
+  ] as const)("is another one when it cannot go on: %s", ([, change]) => Effect.gen(function* () {
     const first = yield* failedWithChild;
     t.db.raw.prepare(change).run(first);
     yield* t.resume("r1");
     expect(yield* childAgain(1)).not.toBe(first);
     expect(t.runRow(first).status).toBe("failed");
-  })));
+  }));
 
   // @spec INV-DISPATCH-108
-  it("is told of when it ends, though another one takes its place", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("is told of when it ends, though another one takes its place", () => Effect.gen(function* () {
     const first = yield* waitingForPart();
     yield* (yield* t.take(first)).startStep("upload");
     yield* cancelRun.run(t.deps, { runId: "r1", actor: "alice", reason: "stop" });
@@ -786,12 +786,12 @@ describe("child runs", () => {
     expect(yield* childOf("r1", "part")).not.toBe(first);
     expect(t.runRow(first).status).toBe("cancelled");
     expect(told).toContain(`${first} cancelled`);
-  })));
+  }));
 });
 
 describe("several waits", () => {
   // @spec INV-DUR-017
-  it("shows the review, and a timer that comes first wakes the run and withdraws the gate", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("shows the review, and a timer that comes first wakes the run and withdraws the gate", () => Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* run.ask(timer("deadline", 60_000));
     yield* run.ask(review("ok"));
@@ -807,10 +807,10 @@ describe("several waits", () => {
     // The workflow took the timer's branch and never asks for the review again: it does not block the end.
     expect(yield* again.finish()).toBe("passed");
     expect(yield* t.journal("r1")).toEqual(["write:completed", "deadline:completed", "ok:forgotten"]);
-  })));
+  }));
 
   // @spec INV-WF-086
-  it("lets a deadline win that passed before the signal was sent, though nothing had looked at the clock yet", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("lets a deadline win that passed before the signal was sent, though nothing had looked at the clock yet", () => Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* run.ask(timer("deadline", 60_000));
     yield* run.ask(signal("reply"));
@@ -822,10 +822,10 @@ describe("several waits", () => {
     expect(t.eventsOf("r1", "run_transitioned").at(-1)).toMatchObject({ kind: "wake", reason: "timer_due" });
     yield* t.register("w1");
     expect((yield* (yield* t.take("r1")).open()).finished.map(({ name }) => name)).toEqual(["write", "deadline", "reply"]);
-  })));
+  }));
 
   // @spec INV-WF-086
-  it("still takes a decision that comes by signal when a timer beside the review is due", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("still takes a decision that comes by signal when a timer beside the review is due", () => Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* run.ask(timer("deadline", 60_000));
     yield* run.ask(review("ok"));
@@ -833,10 +833,10 @@ describe("several waits", () => {
     later(61_000);
     yield* t.send("r1", "human_approval:ok", { decision: "rewind", reviewer: "bob", rewindToStage: "write", note: "again" });
     expect(yield* t.journal("r1")).toEqual(["write:forgotten", "deadline:forgotten", "ok:forgotten"]);
-  })));
+  }));
 
   // @spec INV-DUR-017
-  it("asks again for a review that a signal overtook", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("asks again for a review that a signal overtook", () => Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* run.ask(review("ok"));
     yield* run.ask(signal("nudge"));
@@ -847,10 +847,10 @@ describe("several waits", () => {
     expect(yield* again.waitFor("ok")).toBe("waiting-human-review");
     yield* t.decide("r1", "ok", "approved");
     expect(yield* (yield* t.take("r1")).ask(review("ok"))).toMatchObject({ state: "ready" });
-  })));
+  }));
 
   // @spec INV-WF-014, INV-DUR-017
-  it("decides one of two parallel reviews at a time", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("decides one of two parallel reviews at a time", () => Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* run.ask(review("text-ok"));
     yield* run.ask(review("image-ok"));
@@ -868,9 +868,9 @@ describe("several waits", () => {
     expect(pending.map(({ gate_id }) => gate_id)).toEqual(["image-ok"]);
     expect(pending[0]?.id).not.toBe(asked);
     expect(t.db.raw.prepare(`SELECT status FROM approval_gates WHERE id = ?`).get(asked)?.["status"]).toBe("superseded");
-  })));
+  }));
 
-  it("is not woken by a wait the workflow stopped asking for", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("is not woken by a wait the workflow stopped asking for", () => Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* run.ask(signal("old"));
     yield* run.ask(signal("new"));
@@ -879,23 +879,23 @@ describe("several waits", () => {
     expect(t.runRow("r1").status).toBe("sleeping");
     yield* t.send("r1", "new", "y");
     expect(t.runRow("r1").status).toBe("queued");
-  })));
+  }));
 
-  it("refuses to wait for nothing, for a step, or for a name it never asked for", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("refuses to wait for nothing, for a step, or for a name it never asked for", () => Effect.gen(function* () {
     const run = yield* t.begin("r1");
     for (const names of [[], ["write"], ["nope"]]) {
       expect(yield* t.code(run.leave({ reason: "waiting", names })), names.join()).toBe("bad_request");
     }
     expect(t.runRow("r1").status).toBe("running");
-  })));
+  }));
 });
 
 describe("a failure that a run got over", () => {
   // @spec INV-WF-133
-  it.each([
+  it.effect.each([
     ["rejected", review("ok"), Effect.suspend(() => t.decide("r1", "ok", "rejected"))],
     ["cancelled", signal("go"), Effect.suspend(() => cancelRun.run(t.deps, { runId: "r1", actor: "alice", reason: "stop" }))],
-  ])("is not told as the reason why the run is %s later", (status, wait, end) => Effect.runPromise(Effect.gen(function* () {
+  ] as const)("is not told as the reason why the run is %s later", ([status, wait, end]) => Effect.gen(function* () {
     const first = yield* t.begin("r1");
     yield* first.startStep("render");
     yield* first.retry("render", { signature: "http_503", message: "The provider answered 503" });
@@ -909,7 +909,7 @@ describe("a failure that a run got over", () => {
     expect(t.runRow("r1").last_error).toBeNull();
     yield* end;
     expect(t.runRow("r1")).toMatchObject({ status, last_error: null });
-  })));
+  }));
 });
 
 describe("a step for another worker beside a wait", () => {
@@ -921,14 +921,14 @@ describe("a step for another worker beside a wait", () => {
   });
 
   // @spec INV-WF-132
-  it.each([
+  it.effect.each([
     ["a timer rings", timer("late", 1000), Effect.suspend(() => (later(1000), sweepControlPlane(t.deps, new Date())))],
     ["a signal comes", signal("stop"), Effect.suspend(() => t.send("r1", "stop", "now"))],
     ["a child run ends", child("part"), Effect.gen(function* () {
       const childId = (yield* t.entries("r1")).find(({ kind }) => kind === "child")?.childRunId ?? "";
       yield* (yield* t.take(childId)).finish(ok("text"));
     })],
-  ])("lets any worker see whether the race is over once %s", (_, wait, answer) => Effect.runPromise(Effect.gen(function* () {
+  ] as const)("lets any worker see whether the race is over once %s", ([, wait, answer]) => Effect.gen(function* () {
     yield* handedOn(wait);
     const [before] = yield* t.deps.dispatch.unservedRuns(["w1"]);
     expect(before).toMatchObject({ missing: ["gpu"], runIds: ["r1"] });
@@ -938,10 +938,10 @@ describe("a step for another worker beside a wait", () => {
     // The race goes on all the same: the step waits for its worker again, and no other is given the run over and over.
     yield* again.elsewhere("render", ["gpu"]);
     expect(yield* t.claim()).toBeNull();
-  })));
+  }));
 
   // @spec INV-WF-132
-  it("lets any worker go on after a wait that the run once slept on as well", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("lets any worker go on after a wait that the run once slept on as well", () => Effect.gen(function* () {
     const first = yield* t.begin("r1");
     yield* first.ask(signal("go"));
     yield* first.ask(signal("stop"));
@@ -951,10 +951,10 @@ describe("a step for another worker beside a wait", () => {
     expect(yield* t.claim()).toBeNull();
     yield* t.send("r1", "stop", null);
     yield* t.take("r1");
-  })));
+  }));
 
   // @spec INV-WF-132
-  it("does not wait for that worker when an answer came before the run was handed on", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("does not wait for that worker when an answer came before the run was handed on", () => Effect.gen(function* () {
     const first = yield* t.begin("r1");
     yield* first.ask(timer("late", 1000));
     yield* first.ask(signal("stop"));
@@ -963,10 +963,10 @@ describe("a step for another worker beside a wait", () => {
     const second = yield* t.take("r1");
     yield* second.leave({ reason: "elsewhere", step: "render", needs: ["gpu"], waits: ["late"] });
     expect(yield* t.claim()).toBeNull();
-  })));
+  }));
 
   // @spec INV-WF-132
-  it("holds a run that may spend no more today, whatever answers it", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("holds a run that may spend no more today, whatever answers it", () => Effect.gen(function* () {
     const first = yield* t.begin("r1");
     yield* first.ask(signal("stop"));
     yield* first.startStep("render");
@@ -975,12 +975,12 @@ describe("a step for another worker beside a wait", () => {
     yield* t.send("r1", "stop", null);
     expect(t.runRow("r1").not_before).toBe(until);
     expect(yield* t.claim()).toBeNull();
-  })));
+  }));
 });
 
 describe("going back with parallel branches", () => {
   // @spec INV-WF-019
-  it("keeps what started before the step finished, and starts waits that came after it again", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("keeps what started before the step finished, and starts waits that came after it again", () => Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* run.startStep("text");
     yield* run.startStep("image");
@@ -996,5 +996,5 @@ describe("going back with parallel branches", () => {
     const again = yield* t.take("r1");
     expect((yield* again.open()).feedback).toEqual({ step: "text", note: "warmer", previous: "txt" });
     expect(yield* again.ask(signal("answer"))).toEqual({ state: "ready", outcome: ok("yes") });
-  })));
+  }));
 });

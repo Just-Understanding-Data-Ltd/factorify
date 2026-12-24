@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { openTestDb, run } from "@factorify/testing/testing";
+import { afterEach, describe, expect, it, vi } from "@effect/vitest";
+import { Effect } from "effect";
+import { openTestDb } from "@factorify/testing/testing";
 import { makeRunSpans, toOtlpExport, type RunSpan } from "./run-spans";
 import { runSpans } from "./schema";
 import { createRunSpansFactory } from "./testing";
@@ -14,22 +15,20 @@ afterEach(() => {
 });
 
 describe("run spans", () => {
-  it("records a completed stage as a span ending now that started its duration earlier", async () => {
+  it.effect("records a completed stage as a span ending now that started its duration earlier", () => Effect.gen(function* () {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-03-01T12:00:10.000Z"));
     const { spans } = setup();
-    const span = await run(
-      spans.record({
-        runId: "run_a",
-        stageId: "render",
-        stageKind: "media",
-        status: "ok",
-        workerId: "w1",
-        durationMs: 2500,
-        costMillicents: 40,
-        metadata: { providerId: "elevenlabs", rubricScore0to100: 91 },
-      }),
-    );
+    const span = yield* spans.record({
+      runId: "run_a",
+      stageId: "render",
+      stageKind: "media",
+      status: "ok",
+      workerId: "w1",
+      durationMs: 2500,
+      costMillicents: 40,
+      metadata: { providerId: "elevenlabs", rubricScore0to100: 91 },
+    });
     expect(span).toMatchObject({
       run_id: "run_a",
       stage_id: "render",
@@ -47,13 +46,13 @@ describe("run spans", () => {
     expect(span.id).toMatch(/^spn_/);
     expect(span.span_id).toMatch(/^[0-9a-f]{16}$/);
     expect(span.trace_id).toMatch(/^[0-9a-f]{32}$/);
-  });
+  }));
 
-  it("starts a span with a negative duration when it ends, and defaults cost and metadata", async () => {
+  it.effect("starts a span with a negative duration when it ends, and defaults cost and metadata", () => Effect.gen(function* () {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-03-01T12:00:00.000Z"));
     const { spans } = setup();
-    const span = await run(spans.record({ runId: "run_a", stageId: "s", stageKind: "stage", status: "error", durationMs: -50 }));
+    const span = yield* spans.record({ runId: "run_a", stageId: "s", stageKind: "stage", status: "error", durationMs: -50 });
     expect(span).toMatchObject({
       started_at: "2026-03-01T12:00:00.000Z",
       ended_at: "2026-03-01T12:00:00.000Z",
@@ -61,20 +60,20 @@ describe("run spans", () => {
       cost_millicents: 0,
       metadata_json: "{}",
     });
-  });
+  }));
 
-  it("puts every span of a run in one trace, a trace per run, each span with its own id", async () => {
+  it.effect("puts every span of a run in one trace, a trace per run, each span with its own id", () => Effect.gen(function* () {
     const { spans } = setup();
     const base = { stageKind: "stage", status: "ok", durationMs: 1 };
-    const a1 = await run(spans.record({ ...base, runId: "run_a", stageId: "one" }));
-    const a2 = await run(spans.record({ ...base, runId: "run_a", stageId: "two" }));
-    const b1 = await run(spans.record({ ...base, runId: "run_b", stageId: "one" }));
+    const a1 = yield* spans.record({ ...base, runId: "run_a", stageId: "one" });
+    const a2 = yield* spans.record({ ...base, runId: "run_a", stageId: "two" });
+    const b1 = yield* spans.record({ ...base, runId: "run_b", stageId: "one" });
     expect(a1.trace_id).toBe(a2.trace_id);
     expect(b1.trace_id).not.toBe(a1.trace_id);
     expect(a1.span_id).not.toBe(a2.span_id);
-  });
+  }));
 
-  it("lists a run's spans by start time, earliest first", async () => {
+  it.effect("lists a run's spans by start time, earliest first", () => Effect.gen(function* () {
     const { db, spans } = setup();
     for (const [id, runId, startedAt] of [
       ["spn_2", "run_a", "2026-01-02T00:00:00.000Z"],
@@ -84,9 +83,9 @@ describe("run spans", () => {
     ] as const) {
       db.insert(runSpans).values(createRunSpansFactory({ id, run_id: runId, started_at: startedAt })).run();
     }
-    expect((await run(spans.listForRun("run_a"))).map((s) => s.id)).toEqual(["spn_1", "spn_2", "spn_3"]);
-    expect(await run(spans.listForRun("run_c"))).toEqual([]);
-  });
+    expect((yield* spans.listForRun("run_a")).map((s) => s.id)).toEqual(["spn_1", "spn_2", "spn_3"]);
+    expect(yield* spans.listForRun("run_c")).toEqual([]);
+  }));
 
   it("exports spans as OTLP: ok and passed succeed, a parent and worker appear only when set", () => {
     const span = (overrides: Partial<RunSpan>): RunSpan => ({

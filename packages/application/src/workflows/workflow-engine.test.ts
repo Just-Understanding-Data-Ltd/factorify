@@ -1,5 +1,5 @@
+import { describe, expect, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
-import { describe, expect, it } from "vitest";
 import { findRunSession, insertAgentMessage, openRunSession } from "@domains/agents";
 import { signWebhookPayload } from "@domains/factories";
 import { finishEntry, startEntry } from "@domains/factory-runs";
@@ -13,17 +13,15 @@ import { failureCode, openUseCaseTestDeps } from "../platform/testing";
 import { createWebhook, ingestWebhook } from "../features/webhooks/use-cases";
 import type { SqliteDb } from "../platform/db/sqlite";
 
-const setup = async () => {
-  const testDb = await Effect.runPromise(openUseCaseTestDeps());
-  await Effect.runPromise(addFactories(testDb.db, "fac"));
-  await Effect.runPromise(
-    testDb.deps.queueAndon.pushBatch("default", {
-      factoryId: "fac",
-      items: [{ runId: "run_a", title: "A", payloadJson: "{}" }],
-    }),
-  );
+const setup = () => Effect.gen(function* () {
+  const testDb = yield* openUseCaseTestDeps();
+  yield* addFactories(testDb.db, "fac");
+  yield* testDb.deps.queueAndon.pushBatch("default", {
+    factoryId: "fac",
+    items: [{ runId: "run_a", title: "A", payloadJson: "{}" }],
+  });
   return testDb;
-};
+});
 
 const AT = "2026-12-21T09:00:00.000Z";
 
@@ -96,17 +94,15 @@ const runState = (db: SqliteDb, runId: string) =>
 
 describe("resume from a step", () => {
   // @spec INV-DISPATCH-027
-  it("leaves a paused queue paused and the run in it, also when another queue is active", async () => {
-    const { db, deps } = await setup();
-    await Effect.runPromise(
-      deps.queueAndon.pushBatch("other", { factoryId: "fac", items: [{ runId: "run_b", title: "B", payloadJson: "{}" }] }),
-    );
+  it.effect("leaves a paused queue paused and the run in it, also when another queue is active", () => Effect.gen(function* () {
+    const { db, deps } = yield* setup();
+    yield* deps.queueAndon.pushBatch("other", { factoryId: "fac", items: [{ runId: "run_b", title: "B", payloadJson: "{}" }] });
     journal(db, "run_a", ["draft"]);
     setRun(db, "run_a", "failed", "draft");
     for (const status of ["paused", "draining"]) {
       db.raw.prepare(`UPDATE queues SET status = ?, consecutive_failures = 3 WHERE id = 'default'`).run(status);
 
-      const out = await Effect.runPromise(resumeRun.run(deps, { runId: "run_a", fromStage: "draft" }));
+      const out = yield* resumeRun.run(deps, { runId: "run_a", fromStage: "draft" });
 
       expect(out).toMatchObject({ ok: true, status: "queued" });
       expect(db.raw.prepare(`SELECT queue_id, status FROM factory_runs WHERE id = 'run_a'`).get()).toEqual({
@@ -118,23 +114,21 @@ describe("resume from a step", () => {
         consecutive_failures: 3,
       });
     }
-  });
+  }));
 
   // @spec INV-DUR-005
-  it("refuses a step the run never had with bad_request and writes nothing", async () => {
-    const { db, deps } = await setup();
+  it.effect("refuses a step the run never had with bad_request and writes nothing", () => Effect.gen(function* () {
+    const { db, deps } = yield* setup();
     journal(db, "run_a", ["script", "draft"]);
     setRun(db, "run_a", "failed", "draft");
     const before = snapshot(db);
-    const refused = await Effect.runPromise(
-      failureCode(resumeRun.run(deps, { runId: "run_a", fromStage: "nope", prompt: "try again", mode: "fork" })),
-    );
+    const refused = yield* failureCode(resumeRun.run(deps, { runId: "run_a", fromStage: "nope", prompt: "try again", mode: "fork" }));
     expect(refused).toBe("bad_request");
     expect(snapshot(db)).toEqual(before);
-  });
+  }));
 
-  it("starts a forked session with the provider of the session before it, when the request names none or an empty one", async () => {
-    const { db, deps } = await setup();
+  it.effect("starts a forked session with the provider of the session before it, when the request names none or an empty one", () => Effect.gen(function* () {
+    const { db, deps } = yield* setup();
     journal(db, "run_a", ["draft"]);
     setRun(db, "run_a", "failed", "draft");
     openRunSession(db.orm, {
@@ -148,16 +142,14 @@ describe("resume from a step", () => {
       forkedFromTurn: null,
       at: AT,
     });
-    const forked = await Effect.runPromise(
-      resumeRun.run(deps, { runId: "run_a", fromStage: "draft", mode: "fork", prompt: "again", note: "", providerId: "", sessionId: "ses_1" }),
-    );
+    const forked = yield* resumeRun.run(deps, { runId: "run_a", fromStage: "draft", mode: "fork", prompt: "again", note: "", providerId: "", sessionId: "ses_1" });
     expect(findRunSession(db.orm, "run_a", forked.sessionId ?? "")).toMatchObject({ provider_id: "codex", parent_session_id: "ses_1" });
-  });
+  }));
 
   describe("in a copy of a conversation", () => {
     /** A run whose step talked with a Codex account of its own: what was said at each turn is its number. */
-    const talked = async () => {
-      const { db, deps } = await setup();
+    const talked = () => Effect.gen(function* () {
+      const { db, deps } = yield* setup();
       journal(db, "run_a", ["draft"]);
       setRun(db, "run_a", "failed", "draft");
       openRunSession(db.orm, { sessionId: "ses_1", runId: "run_a", stageId: "draft", protocol: "codex-app-server", providerId: "codex-work", nativeSessionId: "", at: AT });
@@ -167,44 +159,44 @@ describe("resume from a step", () => {
         }
       };
       say("ses_1", [0, 1, 2, 3, 4, 5]);
-      const copy = async (from: Omit<Parameters<typeof resumeRun.run>[1], "runId" | "mode">) => {
-        const { sessionId } = await Effect.runPromise(resumeRun.run(deps, { runId: "run_a", mode: "fork", prompt: "mine", ...from }));
+      const copy = (from: Omit<Parameters<typeof resumeRun.run>[1], "runId" | "mode">) => Effect.gen(function* () {
+        const { sessionId } = yield* resumeRun.run(deps, { runId: "run_a", mode: "fork", prompt: "mine", ...from });
         setRun(db, "run_a", "failed", "draft");
         const id = sessionId ?? "";
-        const messages = await Effect.runPromise(deps.agentTranscripts.listMessages("run_a", { sessionId: id }));
+        const messages = yield* deps.agentTranscripts.listMessages("run_a", { sessionId: id });
         return { id, session: findRunSession(db.orm, "run_a", id), said: messages.map(({ content_text }) => content_text) };
-      };
+      });
       return { say, copy };
-    };
-
-    // @spec INV-WF-136
-    it("gives another agent an account of its own, and not the one of the agent before it", async () => {
-      const { copy } = await talked();
-      expect((await copy({ sessionId: "ses_1", protocol: "claude-agent-rpc" })).session).toMatchObject({ protocol: "claude-agent-rpc", provider_id: "agent-bridge" });
-      expect((await copy({ sessionId: "ses_1", protocol: "claude-agent-rpc", providerId: "claude-work" })).session).toMatchObject({ provider_id: "claude-work" });
-      expect((await copy({ sessionId: "ses_1", protocol: "codex-app-server" })).session).toMatchObject({ provider_id: "codex-work" });
     });
 
     // @spec INV-WF-136
-    it("keeps nothing that was said after the turn it was made at, also when that is one from before a copy was made", async () => {
-      const { say, copy } = await talked();
-      const first = await copy({ sessionId: "ses_1", forkFromTurn: 3 });
+    it.effect("gives another agent an account of its own, and not the one of the agent before it", () => Effect.gen(function* () {
+      const { copy } = yield* talked();
+      expect((yield* copy({ sessionId: "ses_1", protocol: "claude-agent-rpc" })).session).toMatchObject({ protocol: "claude-agent-rpc", provider_id: "agent-bridge" });
+      expect((yield* copy({ sessionId: "ses_1", protocol: "claude-agent-rpc", providerId: "claude-work" })).session).toMatchObject({ provider_id: "claude-work" });
+      expect((yield* copy({ sessionId: "ses_1", protocol: "codex-app-server" })).session).toMatchObject({ provider_id: "codex-work" });
+    }));
+
+    // @spec INV-WF-136
+    it.effect("keeps nothing that was said after the turn it was made at, also when that is one from before a copy was made", () => Effect.gen(function* () {
+      const { say, copy } = yield* talked();
+      const first = yield* copy({ sessionId: "ses_1", forkFromTurn: 3 });
       expect(first.said).toEqual(["0", "1", "2", "3", "mine"]);
       say(first.id, [5]);
-      expect((await copy({ sessionId: first.id })).said).toEqual(["0", "1", "2", "3", "mine", "5", "mine"]);
-      const early = await copy({ sessionId: first.id, forkFromTurn: 1 });
+      expect((yield* copy({ sessionId: first.id })).said).toEqual(["0", "1", "2", "3", "mine", "5", "mine"]);
+      const early = yield* copy({ sessionId: first.id, forkFromTurn: 1 });
       expect(early.said).toEqual(["0", "1", "mine"]);
       expect(early.session).toMatchObject({ parent_session_id: "ses_1", forked_from_turn: 1 });
-    });
+    }));
   });
 
   // @spec INV-DUR-005
-  it("records run_reset with the previous status and step, target, mode, actor and forgotten journal keys", async () => {
-    const { db, deps, events } = await setup();
+  it.effect("records run_reset with the previous status and step, target, mode, actor and forgotten journal keys", () => Effect.gen(function* () {
+    const { db, deps, events } = yield* setup();
     journal(db, "run_a", ["script", "draft", "render", "publish"]);
     setRun(db, "run_a", "passed", "publish");
 
-    const out = await Effect.runPromise(resumeRun.run(deps, { runId: "run_a", fromStage: "draft" }));
+    const out = yield* resumeRun.run(deps, { runId: "run_a", fromStage: "draft" });
     expect(out).toMatchObject({ ok: true, status: "queued", fromStage: "draft" });
     expect(out).not.toHaveProperty("resetEvent");
     expect(runState(db, "run_a")).toMatchObject({ status: "queued", current_stage: "draft", priority: "high" });
@@ -229,75 +221,65 @@ describe("resume from a step", () => {
     });
     // The committed event is announced to live subscribers too.
     expect(events.filter((event) => event.type === "run_reset")).toHaveLength(1);
-  });
+  }));
 
   // @spec INV-DUR-005
-  it("forgets only the named step when downstream invalidation is off", async () => {
-    const { db, deps } = await setup();
+  it.effect("forgets only the named step when downstream invalidation is off", () => Effect.gen(function* () {
+    const { db, deps } = yield* setup();
     journal(db, "run_a", ["render", "publish"]);
     setRun(db, "run_a", "passed", "publish");
-    await Effect.runPromise(resumeRun.run(deps, { runId: "run_a", fromStage: "render", invalidateDownstream: false }));
+    yield* resumeRun.run(deps, { runId: "run_a", fromStage: "render", invalidateDownstream: false });
     expect(journalKeys(db, "run_a")).toEqual(["step:run_a:publish"]);
     expect(resetEvents(db, "run_a").map((event) => event.payload_json.invalidatedJournalKeys)).toEqual([["step:run_a:render"]]);
-  });
+  }));
 
   // @spec INV-DUR-005
-  it("rolls the reset, its event and the forgotten journal back together when the resume transaction fails", async () => {
-    const { db, deps } = await setup();
+  it.effect("rolls the reset, its event and the forgotten journal back together when the resume transaction fails", () => Effect.gen(function* () {
+    const { db, deps } = yield* setup();
     journal(db, "run_a", ["render"]);
     setRun(db, "run_a", "failed", "render");
     db.raw.exec(
       `CREATE TRIGGER refuse_messages BEFORE INSERT ON agent_messages BEGIN SELECT RAISE(ABORT, 'messages down'); END`,
     );
     const before = snapshot(db);
-    expect(await Effect.runPromise(failureCode(resumeRun.run(deps, { runId: "run_a", fromStage: "render", prompt: "Shorter" })))).toBe("db_error");
+    expect(yield* failureCode(resumeRun.run(deps, { runId: "run_a", fromStage: "render", prompt: "Shorter" }))).toBe("db_error");
     expect(snapshot(db)).toEqual(before);
-  });
+  }));
 
   // @spec INV-DUR-005
-  it("refuses to reset a running run with conflict and writes nothing", async () => {
-    const { db, deps } = await setup();
+  it.effect("refuses to reset a running run with conflict and writes nothing", () => Effect.gen(function* () {
+    const { db, deps } = yield* setup();
     setRun(db, "run_a", "running", "draft");
     const before = snapshot(db);
-    expect(await Effect.runPromise(failureCode(resumeRun.run(deps, { runId: "run_a", fromStage: "draft" })))).toBe("conflict");
+    expect(yield* failureCode(resumeRun.run(deps, { runId: "run_a", fromStage: "draft" }))).toBe("conflict");
     expect(snapshot(db)).toEqual(before);
-  });
+  }));
 });
 
 const Pin = Schema.fromJsonString(Schema.Struct({ factoryVersion: Schema.String, workflow: WorkflowRefSchema }));
 
 describe("run creation pins the factory definition", () => {
   // @spec INV-DUR-006
-  it("pins every created run (push, child, topics, schedule, webhook), and a resume keeps the pin after the factory changes", async () => {
-    const { db, deps } = await setup();
-    await Effect.runPromise(
-      spawnChildRun.run(deps, {
-        parentRunId: "run_a",
-        parentStageId: "draft",
-        factoryId: "fac",
-        runId: "run_child",
-        title: "Child",
-        payloadJson: "{}",
-      }),
-    );
-    const topics = await Effect.runPromise(
-      proposeTopics.run(deps, { queueId: "default", factoryId: "fac", topics: [{ title: "Topic", payloadJson: "{}" }] }),
-    );
-    const { schedule } = await Effect.runPromise(
-      createSchedule.run(deps, { name: "Nightly", factoryId: "fac", cronExpr: "0 3 * * *" }),
-    );
-    const triggered = await Effect.runPromise(triggerSchedule.run(deps, { scheduleId: schedule.id }));
-    const { trigger, signingSecretOnce } = await Effect.runPromise(
-      createWebhook.run(deps, { name: "Hook", factoryId: "fac" }),
-    );
+  it.effect("pins every created run (push, child, topics, schedule, webhook), and a resume keeps the pin after the factory changes", () => Effect.gen(function* () {
+    const { db, deps } = yield* setup();
+    yield* spawnChildRun.run(deps, {
+      parentRunId: "run_a",
+      parentStageId: "draft",
+      factoryId: "fac",
+      runId: "run_child",
+      title: "Child",
+      payloadJson: "{}",
+    });
+    const topics = yield* proposeTopics.run(deps, { queueId: "default", factoryId: "fac", topics: [{ title: "Topic", payloadJson: "{}" }] });
+    const { schedule } = yield* createSchedule.run(deps, { name: "Nightly", factoryId: "fac", cronExpr: "0 3 * * *" });
+    const triggered = yield* triggerSchedule.run(deps, { scheduleId: schedule.id });
+    const { trigger, signingSecretOnce } = yield* createWebhook.run(deps, { name: "Hook", factoryId: "fac" });
     const rawBody = JSON.stringify({ title: "From the CMS" });
-    await Effect.runPromise(
-      ingestWebhook.run(deps, {
-        triggerId: trigger.id,
-        rawBody,
-        headers: { "x-factorify-signature": signWebhookPayload(rawBody, signingSecretOnce), "x-delivery-id": "d-1" },
-      }),
-    );
+    yield* ingestWebhook.run(deps, {
+      triggerId: trigger.id,
+      rawBody,
+      headers: { "x-factorify-signature": signWebhookPayload(rawBody, signingSecretOnce), "x-delivery-id": "d-1" },
+    });
     const webhookRunIds = db.raw
       .prepare(`SELECT id FROM factory_runs WHERE id LIKE 'whrun%'`)
       .all()
@@ -316,12 +298,12 @@ describe("run creation pins the factory definition", () => {
     for (const runId of created) expect(pinOf(runId), runId).toMatchObject(pin);
 
     const next = factory("fac", { version: "2.0.0", workflow: { name: "article", version: 2 } });
-    await Effect.runPromise(registerVerticalPlugin(db, { id: "test", name: "Test", version: "2", rubrics: [], arms: [], factories: [next] }));
+    yield* registerVerticalPlugin(db, { id: "test", name: "Test", version: "2", rubrics: [], arms: [], factories: [next] });
     for (const runId of created) {
       journal(db, runId, ["render"]);
       setRun(db, runId, "failed", "render");
-      expect(await Effect.runPromise(failureCode(resumeRun.run(deps, { runId, fromStage: "render" }))), runId).toBe("succeeded");
+      expect(yield* failureCode(resumeRun.run(deps, { runId, fromStage: "render" })), runId).toBe("succeeded");
       expect(pinOf(runId), runId).toMatchObject(pin);
     }
-  });
+  }));
 });

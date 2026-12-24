@@ -1,9 +1,9 @@
 import type { SQLOutputValue } from "node:sqlite";
+import { afterEach, describe, expect, it, vi } from "@effect/vitest";
 import { Effect, Exit, Schema } from "effect";
-import { afterEach, describe, expect, it, vi } from "vitest";
 import { defaultFactorifyConfig } from "@factorify/config";
 import { requestRunCancel } from "@domains/factory-runs";
-import { failureOf, parseJson, run } from "@factorify/testing/testing";
+import { parseJson } from "@factorify/testing/testing";
 import { proposeUniqueTopics } from "./propose-topics";
 import { type AttemptCompletion, parseCsvToItems } from "./queues-andon";
 import { QueuePushBodySchema } from "../platform/schemas";
@@ -82,14 +82,14 @@ describe("parseCsvToItems", () => {
   });
 
   // @spec INV-DISPATCH-100
-  it.each([
+  it.effect.each([
     ["title,notes\r\n\r\nTea,\"milk\nand sugar\"\r\nCoffee,black, no sugar\r\n", 5, "no sugar"],
     ["title;notes;\nTea;milk;hot\n", 2, "hot"],
-  ])("refuses a line with a cell that no heading is over, and says which: %j", (csv, line, cell) => {
-    const refusal = Effect.runSync(Effect.flip(parseCsvToItems(csv)));
+  ] as const)("refuses a line with a cell that no heading is over, and says which: %j", ([csv, line, cell]) => Effect.gen(function* () {
+    const refusal = yield* Effect.flip(parseCsvToItems(csv));
     expect(refusal.code).toBe("bad_request");
     expect(refusal.message).toContain(`Line ${line} has a cell under no heading ("${cell}")`);
-  });
+  }));
 
   it("takes a line that ends in empty cells, as some spreadsheets write it", () => {
     expect(itemsOf("title,notes\nTea,milk,,\n")).toMatchObject([{ title: "Tea" }]);
@@ -103,25 +103,25 @@ afterEach(() => {
 });
 
 /** A control plane with one online worker "w1" and the default queue, at a fixed clock. */
-const setup = async (config = defaultFactorifyConfig) => {
+const setup = (config = defaultFactorifyConfig) => Effect.gen(function* () {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(T0);
-  const testDb = await run(openFactoryTestDeps(fixedConfigStore(config)));
+  const testDb = yield* openFactoryTestDeps(fixedConfigStore(config));
   const { deps, db } = testDb;
-  await run(addQueue(deps, "default", 4));
-  await run(registerArticleWorker(deps));
+  yield* addQueue(deps, "default", 4);
+  yield* registerArticleWorker(deps);
 
   /** Gives the factory an active arm. */
   const addArm = (id: string, slug = id, config: object = {}) =>
     db.raw
       .prepare(`INSERT INTO bandit_arms (id, factory_id, slug, config_json, updated_at) VALUES (?, ?, ?, ?, 'then')`)
       .run(id, FACTORY, slug, JSON.stringify(config));
-  const push = (runId: string) => run(pushRun(deps, runId));
-  const claim = async () => {
-    const { job } = await run(claimRun.run(deps, { workerId: "w1" }));
+  const push = (runId: string) => pushRun(deps, runId);
+  const claim = () => Effect.gen(function* () {
+    const { job } = yield* claimRun.run(deps, { workerId: "w1" });
     if (!job) throw new Error("expected a job to claim");
     return job;
-  };
+  });
   const complete = (input: Omit<AttemptCompletion, "stageId" | "durationMs">) =>
     deps.queueAndon.completeWorkerRun("w1", { stageId: "publish", durationMs: 10, ...input });
   const row = (runId: string) => db.raw.prepare(`SELECT * FROM factory_runs WHERE id = ?`).get(runId);
@@ -140,7 +140,7 @@ const setup = async (config = defaultFactorifyConfig) => {
       )
       .get(runId, attempt);
   return { ...testDb, addArm, push, claim, complete, row, spendOf, runCount, eventsOf, attemptRecord };
-};
+});
 
 /** Seconds a requeued run waits: from its requeue (updated_at) to not_before. */
 const backoffSec = (row: Readonly<Record<string, SQLOutputValue>> | undefined): number =>
@@ -148,18 +148,16 @@ const backoffSec = (row: Readonly<Record<string, SQLOutputValue>> | undefined): 
 
 describe("completeWorkerRun retries", () => {
   // @spec INV-DISPATCH-010
-  it("requeues a retryable failure below max_attempts with the retry backoff and records the failure on the attempt", async () => {
-    const { addArm, push, claim, complete, row, spendOf, eventsOf, attemptRecord, db } = await setup();
+  it.effect("requeues a retryable failure below max_attempts with the retry backoff and records the failure on the attempt", () => Effect.gen(function* () {
+    const { addArm, push, claim, complete, row, spendOf, eventsOf, attemptRecord, db } = yield* setup();
     addArm("default");
     const arm = () => db.raw.prepare(`SELECT trials, successes, total_cost_millicents FROM bandit_arms WHERE id = 'default'`).get();
     const reward = () => db.raw.prepare(`SELECT reward_sum FROM bandit_arms WHERE id = 'default'`).get();
-    await push("r1");
-    const job = await claim();
+    yield* push("r1");
+    const job = yield* claim();
     expect(job.attempts).toBe(1);
 
-    const out = await run(
-      complete({ runId: "r1", attempt: 1, ok: false, retryable: true, errorSignature: "provider_503", errorMessage: "Provider 503", costMillicents: 200 }),
-    );
+    const out = yield* complete({ runId: "r1", attempt: 1, ok: false, retryable: true, errorSignature: "provider_503", errorMessage: "Provider 503", costMillicents: 200 });
     expect(out.status).toBe("queued");
     const requeued = row("r1");
     expect(requeued).toMatchObject({
@@ -198,55 +196,55 @@ describe("completeWorkerRun retries", () => {
 
     // The next attempt runs after the backoff and finishes the run: one trial for the run.
     vi.setSystemTime(Date.parse(String(requeued?.["not_before"])));
-    expect((await claim()).attempts).toBe(2);
-    expect((await run(complete({ runId: "r1", attempt: 2, ok: true, costMillicents: 100 }))).status).toBe("passed");
+    expect((yield* claim()).attempts).toBe(2);
+    expect((yield* complete({ runId: "r1", attempt: 2, ok: true, costMillicents: 100 })).status).toBe("passed");
     expect(arm()).toEqual({ trials: 1, successes: 1, total_cost_millicents: 300 });
     // Nothing scored it, so passing is all that is known: the whole reward until a score says otherwise.
     expect(reward()).toEqual({ reward_sum: 1 });
     expect(spendOf("r1")).toBe(300);
-  });
+  }));
 
   // @spec INV-DISPATCH-011
-  it("takes a completion only from the worker that holds the run, for the attempt it holds, and charges none it never had", async () => {
-    const { deps, push, claim, complete, row, spendOf } = await setup();
-    await push("r1");
-    await claim();
-    await run(complete({ runId: "r1", attempt: 1, ok: false, retryable: true }));
+  it.effect("takes a completion only from the worker that holds the run, for the attempt it holds, and charges none it never had", () => Effect.gen(function* () {
+    const { deps, push, claim, complete, row, spendOf } = yield* setup();
+    yield* push("r1");
+    yield* claim();
+    yield* complete({ runId: "r1", attempt: 1, ok: false, retryable: true });
     vi.setSystemTime(Date.parse(String(row("r1")?.["not_before"])));
-    expect((await claim()).attempts).toBe(2);
+    expect((yield* claim()).attempts).toBe(2);
 
     const other = deps.queueAndon.completeWorkerRun("w2", { runId: "r1", attempt: 2, stageId: "publish", durationMs: 10, ok: true });
-    expect((await failureOf(other)).code).toBe("conflict");
-    expect((await failureOf(complete({ runId: "r1", attempt: 1, ok: true }))).code).toBe("conflict");
+    expect((yield* Effect.flip(other)).code).toBe("conflict");
+    expect((yield* Effect.flip(complete({ runId: "r1", attempt: 1, ok: true }))).code).toBe("conflict");
     for (const attempt of [0, 3]) {
-      expect((await failureOf(complete({ runId: "r1", attempt, ok: true, costMillicents: 50 }))).code).toBe("conflict");
+      expect((yield* Effect.flip(complete({ runId: "r1", attempt, ok: true, costMillicents: 50 }))).code).toBe("conflict");
     }
     expect(row("r1")).toMatchObject({ status: "running", cost_millicents: 0 });
     expect(spendOf("r1")).toBe(0);
-    expect((await run(complete({ runId: "r1", attempt: 2, ok: true }))).status).toBe("passed");
-  });
+    expect((yield* complete({ runId: "r1", attempt: 2, ok: true })).status).toBe("passed");
+  }));
 
-  it("starts counting identical failures again after a success", async () => {
-    const { db, push, claim, complete } = await setup();
+  it.effect("starts counting identical failures again after a success", () => Effect.gen(function* () {
+    const { db, push, claim, complete } = yield* setup();
     const failures = () => db.raw.prepare(`SELECT consecutive_failures AS n FROM queues WHERE id = 'default'`).get()?.["n"];
     for (const [runId, ok, expected] of [["r1", false, 1], ["r2", false, 2], ["r3", true, 0]] as const) {
-      await push(runId);
-      await claim();
-      await run(complete({ runId, attempt: 1, ok }));
+      yield* push(runId);
+      yield* claim();
+      yield* complete({ runId, attempt: 1, ok });
       expect(failures(), runId).toBe(expected);
     }
-  });
+  }));
 
   // @spec INV-DISPATCH-010
-  it("doubles the backoff each attempt and fails the run once the attempt limit is reached", async () => {
-    const { push, claim, complete, row } = await setup();
-    await push("r1");
+  it.effect("doubles the backoff each attempt and fails the run once the attempt limit is reached", () => Effect.gen(function* () {
+    const { push, claim, complete, row } = yield* setup();
+    yield* push("r1");
     const delays: Array<number> = [];
     for (let attempt = 1; attempt <= 5; attempt += 1) {
-      const job = await claim();
+      const job = yield* claim();
       expect(job.attempts).toBe(attempt);
       // A different signature each time, so these are not identical failures in a row.
-      const out = await run(complete({ runId: "r1", attempt, ok: false, retryable: true, errorSignature: `flaky ${attempt}` }));
+      const out = yield* complete({ runId: "r1", attempt, ok: false, retryable: true, errorSignature: `flaky ${attempt}` });
       const after = row("r1");
       if (attempt < 5) {
         expect(out.status).toBe("queued");
@@ -258,17 +256,17 @@ describe("completeWorkerRun retries", () => {
       }
     }
     expect(delays).toEqual([30, 60, 120, 240]);
-  });
+  }));
 
   // @spec INV-DISPATCH-010
-  it("fails the run at once when the failure is not retryable or does not say", async () => {
-    const { push, claim, complete, row, attemptRecord } = await setup();
-    await push("r-no");
-    await claim();
-    expect((await run(complete({ runId: "r-no", attempt: 1, ok: false, retryable: false, errorMessage: "bad input" }))).status).toBe("failed");
-    await push("r-absent");
-    await claim();
-    expect((await run(complete({ runId: "r-absent", attempt: 1, ok: false, errorMessage: "stage crashed" }))).status).toBe("failed");
+  it.effect("fails the run at once when the failure is not retryable or does not say", () => Effect.gen(function* () {
+    const { push, claim, complete, row, attemptRecord } = yield* setup();
+    yield* push("r-no");
+    yield* claim();
+    expect((yield* complete({ runId: "r-no", attempt: 1, ok: false, retryable: false, errorMessage: "bad input" })).status).toBe("failed");
+    yield* push("r-absent");
+    yield* claim();
+    expect((yield* complete({ runId: "r-absent", attempt: 1, ok: false, errorMessage: "stage crashed" })).status).toBe("failed");
     expect(row("r-no")).toMatchObject({ status: "failed", last_error: "bad input" });
     expect(row("r-absent")).toMatchObject({ status: "failed", last_error: "stage crashed" });
     expect(attemptRecord("r-absent", 1)).toEqual({
@@ -276,191 +274,191 @@ describe("completeWorkerRun retries", () => {
       output_json: JSON.stringify({ outcome: "failed" }),
       failure_json: JSON.stringify({ errorMessage: "stage crashed" }),
     });
-  });
+  }));
 
-  it("counts a failure that will be tried again as well", async () => {
-    const { push, claim, complete, db } = await setup();
-    for (const runId of ["r1", "r2", "r3"]) await push(runId);
+  it.effect("counts a failure that will be tried again as well", () => Effect.gen(function* () {
+    const { push, claim, complete, db } = yield* setup();
+    for (const runId of ["r1", "r2", "r3"]) yield* push(runId);
     for (let failures = 0; failures < 3; failures += 1) {
-      const job = await claim();
-      await run(complete({ runId: job.id, attempt: job.attempts, ok: false, retryable: true, errorSignature: "provider_down" }));
+      const job = yield* claim();
+      yield* complete({ runId: job.id, attempt: job.attempts, ok: false, retryable: true, errorSignature: "provider_down" });
     }
     expect(db.raw.prepare(`SELECT consecutive_failures AS n FROM queues WHERE id = 'default'`).get()).toEqual({ n: 3 });
-  });
+  }));
 
   // @spec INV-DISPATCH-010
-  it("reads max_attempts from [retry]: a limit of one fails a retryable failure at once", async () => {
+  it.effect("reads max_attempts from [retry]: a limit of one fails a retryable failure at once", () => Effect.gen(function* () {
     const config = { ...defaultFactorifyConfig, retry: { ...defaultFactorifyConfig.retry, maxAttempts: 1 } };
-    const { push, claim, complete, row } = await setup(config);
-    await push("r1");
-    await claim();
-    expect((await run(complete({ runId: "r1", attempt: 1, ok: false, retryable: true }))).status).toBe("failed");
+    const { push, claim, complete, row } = yield* setup(config);
+    yield* push("r1");
+    yield* claim();
+    expect((yield* complete({ runId: "r1", attempt: 1, ok: false, retryable: true })).status).toBe("failed");
     expect(row("r1")).toMatchObject({ status: "failed", last_error: "stage_failed" });
-  });
+  }));
 });
 
 describe("completeWorkerRun of a worker that stops", () => {
   // @spec INV-DISPATCH-009
   // @spec INV-WF-010
-  it("queues the run at once and counts nothing, also when it had used every other try", async () => {
-    const { push, claim, complete, row, attemptRecord, eventsOf, spendOf } = await setup();
-    await push("r1");
+  it.effect("queues the run at once and counts nothing, also when it had used every other try", () => Effect.gen(function* () {
+    const { push, claim, complete, row, attemptRecord, eventsOf, spendOf } = yield* setup();
+    yield* push("r1");
     const { maxAttempts } = defaultFactorifyConfig.retry;
     for (let attempt = 1; attempt < maxAttempts; attempt += 1) {
-      await claim();
-      await run(complete({ runId: "r1", attempt, ok: false, retryable: true, errorSignature: `flaky ${attempt}` }));
+      yield* claim();
+      yield* complete({ runId: "r1", attempt, ok: false, retryable: true, errorSignature: `flaky ${attempt}` });
       vi.setSystemTime(Date.parse(String(row("r1")?.["not_before"])));
     }
     const stopped = { ok: false, retryable: true, errorSignature: "worker_shutdown", errorMessage: "The worker was stopped" } as const;
     for (const attempt of [maxAttempts, maxAttempts + 1]) {
-      await claim();
-      expect((await run(complete({ runId: "r1", attempt, ...stopped, costMillicents: 10 }))).status).toBe("queued");
+      yield* claim();
+      expect((yield* complete({ runId: "r1", attempt, ...stopped, costMillicents: 10 })).status).toBe("queued");
       // What failed before is still what its last error says.
       expect(row("r1")).toMatchObject({ status: "queued", not_before: null, last_error: `flaky ${maxAttempts - 1}` });
       expect(attemptRecord("r1", attempt)).toEqual({ status: "cancelled", output_json: '{"outcome":"released"}', failure_json: null });
     }
     expect(eventsOf("r1", "run_transitioned").at(-1)).toMatchObject({ toStatus: "queued", reason: "worker_shutdown", outcome: "released", notBefore: null });
     expect(spendOf("r1")).toBe(20);
-    await claim();
-    expect((await run(complete({ runId: "r1", attempt: maxAttempts + 2, ok: false, retryable: true }))).status).toBe("failed");
-  });
+    yield* claim();
+    expect((yield* complete({ runId: "r1", attempt: maxAttempts + 2, ok: false, retryable: true })).status).toBe("failed");
+  }));
 });
 
 describe("completeWorkerRun under a cancel request", () => {
-  it("ends the run cancelled without counting a bandit trial, a success or a reward, whatever the attempt reports, and keeps its cost", async () => {
-    const { db, addArm, push, claim, complete, row } = await setup();
+  it.effect("ends the run cancelled without counting a bandit trial, a success or a reward, whatever the attempt reports, and keeps its cost", () => Effect.gen(function* () {
+    const { db, addArm, push, claim, complete, row } = yield* setup();
     addArm("default");
     const arm = () =>
       db.raw.prepare(`SELECT trials, successes, reward_sum, total_cost_millicents FROM bandit_arms WHERE id = 'default'`).get();
-    const cancelWhileRunning = async (runId: string) => {
-      await push(runId);
-      await claim();
-      await Effect.runPromise(requestRunCancel(db.orm, { runId, actor: "operator", reason: "stop", at: new Date().toISOString() }));
-    };
+    const cancelWhileRunning = (runId: string) => Effect.gen(function* () {
+      yield* push(runId);
+      yield* claim();
+      yield* requestRunCancel(db.orm, { runId, actor: "operator", reason: "stop", at: new Date().toISOString() });
+    });
 
-    await cancelWhileRunning("stopped");
+    yield* cancelWhileRunning("stopped");
     expect(
-      (await run(complete({ runId: "stopped", attempt: 1, ok: false, errorSignature: "cancel_requested", costMillicents: 100 }))).status,
+      (yield* complete({ runId: "stopped", attempt: 1, ok: false, errorSignature: "cancel_requested", costMillicents: 100 })).status,
     ).toBe("cancelled");
-    await cancelWhileRunning("finished_anyway");
-    expect((await run(complete({ runId: "finished_anyway", attempt: 1, ok: true, costMillicents: 50 }))).status).toBe("cancelled");
+    yield* cancelWhileRunning("finished_anyway");
+    expect((yield* complete({ runId: "finished_anyway", attempt: 1, ok: true, costMillicents: 50 })).status).toBe("cancelled");
     // A failure that may be retried is not put off for a retry that never comes.
-    await cancelWhileRunning("busy");
-    expect((await run(complete({ runId: "busy", attempt: 1, ok: false, retryable: true }))).status).toBe("cancelled");
+    yield* cancelWhileRunning("busy");
+    expect((yield* complete({ runId: "busy", attempt: 1, ok: false, retryable: true })).status).toBe("cancelled");
     expect(row("busy")).toMatchObject({ not_before: null, current_stage: "publish" });
 
     expect(arm()).toEqual({ trials: 0, successes: 0, reward_sum: 0, total_cost_millicents: 150 });
-  });
+  }));
 });
 
 describe("completeWorkerRun and failures that are not the stage's", () => {
-  const withArm = async () => {
-    const t = await setup();
+  const withArm = () => Effect.gen(function* () {
+    const t = yield* setup();
     t.addArm("default");
     const arm = () => t.db.raw.prepare(`SELECT trials FROM bandit_arms WHERE id = 'default'`).get();
     const queue = () => t.db.raw.prepare(`SELECT status, consecutive_failures FROM queues WHERE id = 'default'`).get();
     return { ...t, arm, queue };
-  };
+  });
 
-  it("neither slows the queue nor tries the arm when attempts are cut short by a worker restart", async () => {
-    const { push, claim, complete, arm, queue } = await withArm();
-    await push("r1");
+  it.effect("neither slows the queue nor tries the arm when attempts are cut short by a worker restart", () => Effect.gen(function* () {
+    const { push, claim, complete, arm, queue } = yield* withArm();
+    yield* push("r1");
     for (let stop = 0; stop < 3; stop += 1) {
-      const job = await claim();
-      await run(complete({ runId: job.id, attempt: job.attempts, ok: false, retryable: true, errorSignature: "worker_shutdown", costMillicents: 10 }));
+      const job = yield* claim();
+      yield* complete({ runId: job.id, attempt: job.attempts, ok: false, retryable: true, errorSignature: "worker_shutdown", costMillicents: 10 });
     }
     expect(queue()).toEqual({ status: "active", consecutive_failures: 0 });
     expect(arm()).toEqual({ trials: 0 });
-  });
+  }));
 
-  it("counts repeated spend refusals, which would fail every run in the queue, but blames no arm", async () => {
-    const { push, claim, complete, arm, queue } = await withArm();
+  it.effect("counts repeated spend refusals, which would fail every run in the queue, but blames no arm", () => Effect.gen(function* () {
+    const { push, claim, complete, arm, queue } = yield* withArm();
     for (const runId of ["r1", "r2", "r3"]) {
-      await push(runId);
-      await claim();
-      await run(complete({ runId, attempt: 1, ok: false, errorSignature: "spend_refused:provider-blocked" }));
+      yield* push(runId);
+      yield* claim();
+      yield* complete({ runId, attempt: 1, ok: false, errorSignature: "spend_refused:provider-blocked" });
     }
     expect(queue()).toEqual({ status: "active", consecutive_failures: 3 });
     expect(arm()).toEqual({ trials: 0 });
-  });
+  }));
 
-  it("only notes when the arm was last used after a run that is no trial of it", async () => {
-    const { db, push, claim, complete } = await withArm();
+  it.effect("only notes when the arm was last used after a run that is no trial of it", () => Effect.gen(function* () {
+    const { db, push, claim, complete } = yield* withArm();
     const arm = () => db.raw.prepare(`SELECT trials, successes, reward_sum, total_cost_millicents, updated_at FROM bandit_arms WHERE id = 'default'`).get();
-    await push("r1");
-    await claim();
+    yield* push("r1");
+    yield* claim();
     vi.setSystemTime(T0 + 5_000);
-    await run(complete({ runId: "r1", attempt: 1, ok: false, retryable: true, errorSignature: "provider_503" }));
+    yield* complete({ runId: "r1", attempt: 1, ok: false, retryable: true, errorSignature: "provider_503" });
     expect(arm()).toEqual({ trials: 0, successes: 0, reward_sum: 0, total_cost_millicents: 0, updated_at: new Date(T0 + 5_000).toISOString() });
-  });
+  }));
 
-  it("leaves the queue's count alone when a completion comes after its lease was lost", async () => {
-    const { db, push, claim, complete } = await setup();
+  it.effect("leaves the queue's count alone when a completion comes after its lease was lost", () => Effect.gen(function* () {
+    const { db, push, claim, complete } = yield* setup();
     const queue = () => db.raw.prepare(`SELECT consecutive_failures, last_failure_sig, updated_at FROM queues WHERE id = 'default'`).get();
-    await push("r1");
-    await claim();
-    await run(complete({ runId: "r1", attempt: 1, ok: false, errorSignature: "boom" }));
+    yield* push("r1");
+    yield* claim();
+    yield* complete({ runId: "r1", attempt: 1, ok: false, errorSignature: "boom" });
     const counted = queue();
     expect(counted).toMatchObject({ consecutive_failures: 1, last_failure_sig: "publish:boom" });
 
-    await push("r2");
-    await claim();
+    yield* push("r2");
+    yield* claim();
     vi.setSystemTime(T0 + 90_000);
-    expect(await failureOf(complete({ runId: "r2", attempt: 1, ok: false, errorSignature: "boom" }))).toMatchObject({ code: "conflict" });
-    expect(await failureOf(complete({ runId: "r2", attempt: 1, ok: true }))).toMatchObject({ code: "conflict" });
+    expect(yield* Effect.flip(complete({ runId: "r2", attempt: 1, ok: false, errorSignature: "boom" }))).toMatchObject({ code: "conflict" });
+    expect(yield* Effect.flip(complete({ runId: "r2", attempt: 1, ok: true }))).toMatchObject({ code: "conflict" });
     expect(queue()).toEqual(counted);
-  });
+  }));
 
   // @spec INV-DISPATCH-037
-  it("never stops a queue: the same failure again and again slows it to one run, until one passes", async () => {
-    const { deps, db, push, claim, complete, queue } = await withArm();
+  it.effect("never stops a queue: the same failure again and again slows it to one run, until one passes", () => Effect.gen(function* () {
+    const { deps, db, push, claim, complete, queue } = yield* withArm();
     const running = () => db.raw.prepare(`SELECT id FROM factory_runs WHERE status = 'running'`).all().map(({ id }) => String(id));
-    const next = async () => (await run(claimRun.run(deps, { workerId: "w1" }))).job;
-    const shown = async () => (await run(listQueues.run(deps, {}))).queues.map(({ status, limit }) => ({ status, limit }));
+    const next = () => Effect.map(claimRun.run(deps, { workerId: "w1" }), ({ job }) => job);
+    const shown = () => Effect.map(listQueues.run(deps, {}), ({ queues }) => queues.map(({ status, limit }) => ({ status, limit })));
     const alerts = () => db.raw.prepare(`SELECT title FROM alerts`).all().length;
-    for (const runId of ["r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9"]) await push(runId);
-    expect(await shown()).toEqual([{ status: "active", limit: 4 }]);
+    for (const runId of ["r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9"]) yield* push(runId);
+    expect(yield* shown()).toEqual([{ status: "active", limit: 4 }]);
 
     for (let failures = 1; failures <= 6; failures += 1) {
-      const { id } = await claim();
-      const { andonTriggered } = await run(complete({ runId: id, attempt: 1, ok: false, errorSignature: "signed_out" }));
+      const { id } = yield* claim();
+      const { andonTriggered } = yield* complete({ runId: id, attempt: 1, ok: false, errorSignature: "signed_out" });
       expect(queue()).toEqual({ status: "active", consecutive_failures: failures });
       // It is said again after as many failures more. A second alert waits until the first is no longer so new.
       expect([andonTriggered, alerts()]).toEqual([failures % 3 === 0, failures < 3 ? 0 : 1]);
     }
-    expect(await shown()).toEqual([{ status: "active", limit: 1 }]);
+    expect(yield* shown()).toEqual([{ status: "active", limit: 1 }]);
 
     // One goes ahead to see whether it still fails. The others wait for that, and are not lost.
-    await claim();
-    expect(await next()).toBeNull();
+    yield* claim();
+    expect(yield* next()).toBeNull();
     const [tried = ""] = running();
-    await run(complete({ runId: tried, attempt: 1, ok: true }));
-    expect(await shown()).toEqual([{ status: "active", limit: 4 }]);
-    await claim();
-    await claim();
+    yield* complete({ runId: tried, attempt: 1, ok: true });
+    expect(yield* shown()).toEqual([{ status: "active", limit: 4 }]);
+    yield* claim();
+    yield* claim();
     expect(running()).toHaveLength(2);
-  });
+  }));
 
   // @spec INV-DISPATCH-037
-  it("raises the alert with the completion that calls for it, or records neither", async () => {
-    const { db, events, push, claim, complete, queue, row } = await withArm();
+  it.effect("raises the alert with the completion that calls for it, or records neither", () => Effect.gen(function* () {
+    const { db, events, push, claim, complete, queue, row } = yield* withArm();
     const alerts = () => db.raw.prepare(`SELECT id, title, factory_id, run_id FROM alerts`).all();
     const logged = () => db.raw.prepare(`SELECT run_id, payload_json FROM factory_events WHERE event_type = 'andon_triggered'`).all();
     const fail = (runId: string) => complete({ runId, attempt: 1, ok: false, errorSignature: "signed_out", costMillicents: 10 });
     for (const runId of ["r1", "r2", "r3"]) {
-      await push(runId);
-      await claim();
-      if (runId !== "r3") await run(fail(runId));
+      yield* push(runId);
+      yield* claim();
+      if (runId !== "r3") yield* fail(runId);
     }
 
     db.raw.exec(`CREATE TRIGGER no_alerts BEFORE INSERT ON alerts BEGIN SELECT RAISE(ABORT, 'disk full'); END`);
-    expect(await failureOf(fail("r3"))).toMatchObject({ code: "db_error" });
+    expect(yield* Effect.flip(fail("r3"))).toMatchObject({ code: "db_error" });
     expect(row("r3")).toMatchObject({ status: "running", cost_millicents: 0 });
     expect(queue()).toEqual({ status: "active", consecutive_failures: 2 });
     expect(logged()).toEqual([]);
 
     db.raw.exec(`DROP TRIGGER no_alerts`);
-    expect(await run(fail("r3"))).toEqual({ status: "failed", andonTriggered: true });
+    expect(yield* fail("r3")).toEqual({ status: "failed", andonTriggered: true });
     expect(queue()).toEqual({ status: "active", consecutive_failures: 3 });
     const [alert, ...more] = alerts();
     expect(more).toEqual([]);
@@ -470,24 +468,24 @@ describe("completeWorkerRun and failures that are not the stage's", () => {
     ]);
     // Announced once the completion is saved: both the event of the log and the one that pages listen for.
     expect(events.map(({ type }) => type).filter((type) => type.startsWith("andon"))).toEqual(["andon_triggered", "andon.triggered"]);
-  });
+  }));
 
-  it("leaves a run that is tried again at the step it was claimed at, whatever its worker names", async () => {
-    const { push, claim, complete, row } = await withArm();
-    await push("r1");
-    await claim();
-    await run(complete({ runId: "r1", attempt: 1, ok: false, retryable: true, errorSignature: "provider_503" }));
+  it.effect("leaves a run that is tried again at the step it was claimed at, whatever its worker names", () => Effect.gen(function* () {
+    const { push, claim, complete, row } = yield* withArm();
+    yield* push("r1");
+    yield* claim();
+    yield* complete({ runId: "r1", attempt: 1, ok: false, retryable: true, errorSignature: "provider_503" });
     expect(row("r1")).toMatchObject({ status: "queued", current_stage: "" });
-  });
+  }));
 });
 
 describe("runs created from a push or a topic proposal", () => {
-  it("carry the pinned arm's id and settings, count as their own root and are at no step yet", async () => {
-    const { deps, db, addArm } = await setup();
+  it.effect("carry the pinned arm's id and settings, count as their own root and are at no step yet", () => Effect.gen(function* () {
+    const { deps, db, addArm } = yield* setup();
     addArm("arm_1", "bold", { tone: "bold" });
-    await run(deps.queueAndon.pushBatch("default", { factoryId: FACTORY, armId: "bold", items: [{ runId: "pushed", title: "p", payloadJson: "{}" }] }));
-    await run(deps.queueAndon.pushBatch("default", { factoryId: FACTORY, armId: "auto", items: [{ runId: "sampled", title: "s", payloadJson: "{}" }] }));
-    await run(proposeUniqueTopics(deps, "default", { factoryId: FACTORY, armId: "bold", topics: [{ title: "t", payloadJson: "{}" }] }));
+    yield* deps.queueAndon.pushBatch("default", { factoryId: FACTORY, armId: "bold", items: [{ runId: "pushed", title: "p", payloadJson: "{}" }] });
+    yield* deps.queueAndon.pushBatch("default", { factoryId: FACTORY, armId: "auto", items: [{ runId: "sampled", title: "s", payloadJson: "{}" }] });
+    yield* proposeUniqueTopics(deps, "default", { factoryId: FACTORY, armId: "bold", topics: [{ title: "t", payloadJson: "{}" }] });
 
     const runs = db.raw.prepare(`SELECT id, arm_id, root_run_id, current_stage, manifest_json FROM factory_runs ORDER BY rowid`).all();
     expect(runs).toHaveLength(3);
@@ -495,183 +493,179 @@ describe("runs created from a push or a topic proposal", () => {
       expect(created).toMatchObject({ arm_id: "arm_1", root_run_id: created["id"], current_stage: "" });
       expect(parseJson(String(created["manifest_json"]))).toMatchObject({ armId: "arm_1", config: { tone: "bold" } });
     }
-  });
+  }));
 
-  it("are shared out between the factory's active arms when they name none", async () => {
-    const { deps, db, addArm } = await setup();
+  it.effect("are shared out between the factory's active arms when they name none", () => Effect.gen(function* () {
+    const { deps, db, addArm } = yield* setup();
     for (const id of ["bold", "calm"]) addArm(id);
     const titles = Array.from({ length: 6 }, (_, index) => ({ title: `item ${index}`, payloadJson: "{}" }));
-    await run(deps.queueAndon.pushBatch("default", { factoryId: FACTORY, items: titles }));
-    await run(proposeUniqueTopics(deps, "default", { factoryId: FACTORY, topics: [{ title: "a topic", payloadJson: "{}" }] }));
+    yield* deps.queueAndon.pushBatch("default", { factoryId: FACTORY, items: titles });
+    yield* proposeUniqueTopics(deps, "default", { factoryId: FACTORY, topics: [{ title: "a topic", payloadJson: "{}" }] });
 
     const arms = db.raw.prepare(`SELECT arm_id FROM factory_runs`).all().map((created) => created["arm_id"]);
     expect(arms).toHaveLength(7);
     expect(new Set(arms)).toEqual(new Set(["bold", "calm"]));
-  });
+  }));
 });
 
 // @spec INV-DISPATCH-103
-it("has every run of a push on record, and the push itself, by the time it tells of the first", async () => {
-  const { db, deps } = await setup();
+it.effect("has every run of a push on record, and the push itself, by the time it tells of the first", () => Effect.gen(function* () {
+  const { db, deps } = yield* setup();
   const created = "SELECT COUNT(*) AS n FROM factory_events WHERE event_type IN ('run_created', 'queue_batch_pushed')";
   const onRecord: Array<SQLOutputValue | undefined> = [];
   deps.bus.subscribe(() => onRecord.push(db.raw.prepare(created).get()?.["n"]));
-  await run(deps.queueAndon.pushBatch("default", { factoryId: FACTORY, items: ["a", "b", "c"].map((title) => ({ title, payloadJson: "{}" })) }));
+  yield* deps.queueAndon.pushBatch("default", { factoryId: FACTORY, items: ["a", "b", "c"].map((title) => ({ title, payloadJson: "{}" })) });
   expect(new Set(onRecord)).toEqual(new Set([4]));
-});
+}));
 
-it("reads the last runs of the factory once for a push, however many items it holds", async () => {
-  const { db, deps, addArm } = await setup();
+it.effect("reads the last runs of the factory once for a push, however many items it holds", () => Effect.gen(function* () {
+  const { db, deps, addArm } = yield* setup();
   for (const id of ["bold", "calm", "dry"]) addArm(id);
   const prepare = vi.spyOn(db.raw, "prepare");
-  await run(deps.queueAndon.pushBatch("default", { factoryId: FACTORY, items: Array.from({ length: 12 }, (_, n) => ({ title: `item ${n}`, payloadJson: "{}" })) }));
+  yield* deps.queueAndon.pushBatch("default", { factoryId: FACTORY, items: Array.from({ length: 12 }, (_, n) => ({ title: `item ${n}`, payloadJson: "{}" })) });
   const reads = prepare.mock.calls.filter(([statement]) => statement.startsWith('select "arm_id" from "factory_runs"'));
   prepare.mockRestore();
   expect(reads).toHaveLength(1);
   // Each had its share, so what the push had already given out was counted too.
   expect(db.raw.prepare("SELECT DISTINCT arm_id FROM factory_runs").all()).toHaveLength(3);
-});
+}));
 
 describe("the queue of a push or a topic proposal", () => {
   const settings = { kind: "resource", maxConcurrency: 7, spendCapMillicents: 500 } as const;
 
-  it("is made when it is missing, and keeps its settings when it is there", async () => {
-    const { deps } = await setup();
-    await run(deps.dispatch.createOrUpdateQueue({ id: "kept", ...settings }));
-    const before = await run(deps.dispatch.getQueue("kept"));
+  it.effect("is made when it is missing, and keeps its settings when it is there", () => Effect.gen(function* () {
+    const { deps } = yield* setup();
+    yield* deps.dispatch.createOrUpdateQueue({ id: "kept", ...settings });
+    const before = yield* deps.dispatch.getQueue("kept");
     vi.setSystemTime(T0 + 5_000);
     for (const queueId of ["kept", "pushed"]) {
-      await run(deps.queueAndon.pushBatch(queueId, { factoryId: FACTORY, items: [{ title: `push ${queueId}`, payloadJson: "{}" }] }));
+      yield* deps.queueAndon.pushBatch(queueId, { factoryId: FACTORY, items: [{ title: `push ${queueId}`, payloadJson: "{}" }] });
     }
     for (const queueId of ["kept", "proposed"]) {
-      await run(proposeUniqueTopics(deps, queueId, { factoryId: FACTORY, topics: [{ title: `topic ${queueId}`, payloadJson: "{}" }] }));
+      yield* proposeUniqueTopics(deps, queueId, { factoryId: FACTORY, topics: [{ title: `topic ${queueId}`, payloadJson: "{}" }] });
     }
-    expect(await run(deps.dispatch.getQueue("kept"))).toEqual(before);
+    expect(yield* deps.dispatch.getQueue("kept")).toEqual(before);
     for (const queueId of ["pushed", "proposed"]) {
-      expect(await run(deps.dispatch.getQueue(queueId))).toMatchObject({ kind: "intake", status: "active", cwnd: 1, spend_cap_millicents: null });
+      expect(yield* deps.dispatch.getQueue(queueId)).toMatchObject({ kind: "intake", status: "active", cwnd: 1, spend_cap_millicents: null });
     }
-    expect(await run(deps.dispatch.getQueue("pushed"))).toMatchObject({ max_concurrency: 3 });
-  });
+    expect(yield* deps.dispatch.getQueue("pushed")).toMatchObject({ max_concurrency: 3 });
+  }));
 
-  it("is not made by a push that is refused, for its factory or for a run id that is taken", async () => {
-    const { deps, push, runCount } = await setup();
-    await push("r1");
+  it.effect("is not made by a push that is refused, for its factory or for a run id that is taken", () => Effect.gen(function* () {
+    const { deps, push, runCount } = yield* setup();
+    yield* push("r1");
     const pushTo = (factoryId: string, runId?: string) =>
       deps.queueAndon.pushBatch("typo", { factoryId, items: [{ title: "new", payloadJson: "{}" }, { ...(runId ? { runId } : {}), title: "t", payloadJson: "{}" }] });
-    expect(await failureOf(pushTo("no-such-factory"))).toMatchObject({ code: "bad_request" });
-    expect(await failureOf(pushTo(FACTORY, "r1"))).toMatchObject({ code: "conflict" });
-    expect(await run(deps.dispatch.getQueue("typo"))).toBeUndefined();
+    expect(yield* Effect.flip(pushTo("no-such-factory"))).toMatchObject({ code: "bad_request" });
+    expect(yield* Effect.flip(pushTo(FACTORY, "r1"))).toMatchObject({ code: "conflict" });
+    expect(yield* deps.dispatch.getQueue("typo")).toBeUndefined();
     expect(runCount()).toBe(1);
-  });
+  }));
 
-  it("is not made by a proposal that is refused", async () => {
-    const { deps } = await setup();
+  it.effect("is not made by a proposal that is refused", () => Effect.gen(function* () {
+    const { deps } = yield* setup();
     const refused = proposeUniqueTopics(deps, "typo", { factoryId: "no-such-factory", topics: [{ title: "t", payloadJson: "{}" }] });
-    expect(await failureOf(refused)).toMatchObject({ code: "bad_request" });
-    expect(await run(deps.dispatch.getQueue("typo"))).toBeUndefined();
-  });
+    expect(yield* Effect.flip(refused)).toMatchObject({ code: "bad_request" });
+    expect(yield* deps.dispatch.getQueue("typo")).toBeUndefined();
+  }));
 });
 
 describe("an input that cannot be read", () => {
   // @spec INV-DUR-056
-  it.each(['{"topic":"tea",}', "[1]", '"tea"', "null", "", '{"id":1,"size":1e999}'])("refuses a whole push, and makes nothing, when the input of an item is %s", async (payloadJson) => {
-    const { deps, runCount } = await setup();
+  it.effect.each(['{"topic":"tea",}', "[1]", '"tea"', "null", "", '{"id":1,"size":1e999}'])("refuses a whole push, and makes nothing, when the input of an item is %s", (payloadJson) => Effect.gen(function* () {
+    const { deps, runCount } = yield* setup();
     const push = deps.queueAndon.pushBatch("typo", { factoryId: FACTORY, items: [{ title: "Coffee", payloadJson: "{}" }, { title: "Tea", payloadJson }] });
-    expect(await failureOf(push)).toMatchObject({
+    expect(yield* Effect.flip(push)).toMatchObject({
       code: "bad_request",
       message: 'Item 2 ("Tea"): payloadJson must be a JSON object that can be read, such as {"topic":"tea"}. Nothing in this batch was queued',
     });
-    expect(await run(deps.dispatch.getQueue("typo"))).toBeUndefined();
+    expect(yield* deps.dispatch.getQueue("typo")).toBeUndefined();
     expect(runCount()).toBe(0);
-  });
+  }));
 
   // @spec INV-DUR-056
-  it("creates no child run from an input that is not JSON", async () => {
-    const { deps, push, runCount } = await setup();
-    await push("parent");
+  it.effect("creates no child run from an input that is not JSON", () => Effect.gen(function* () {
+    const { deps, push, runCount } = yield* setup();
+    yield* push("parent");
     const spawn = (payloadJson: string) => deps.queueAndon.spawnChildWorkflow("parent", { parentStageId: "a", factoryId: FACTORY, title: "C", payloadJson });
-    expect(await failureOf(spawn('{"scene":1,}'))).toMatchObject({ code: "bad_request", message: "payloadJson must be JSON that can be read" });
+    expect(yield* Effect.flip(spawn('{"scene":1,}'))).toMatchObject({ code: "bad_request", message: "payloadJson must be JSON that can be read" });
     expect(runCount()).toBe(1);
     // A workflow may give a child text or a list as well.
-    await run(spawn('"scene 1"'));
+    yield* spawn('"scene 1"');
     expect(runCount()).toBe(2);
-  });
+  }));
 });
 
 describe("completeWorkerRun lease expiry", () => {
   // @spec INV-DISPATCH-011, INV-DISPATCH-055
-  it("refuses a completion at lease_expires_at with conflict, leaves the run running and records its spend once", async () => {
-    const { push, claim, complete, row, spendOf } = await setup();
-    await push("r1");
-    const job = await claim();
+  it.effect("refuses a completion at lease_expires_at with conflict, leaves the run running and records its spend once", () => Effect.gen(function* () {
+    const { push, claim, complete, row, spendOf } = yield* setup();
+    yield* push("r1");
+    const job = yield* claim();
     expect(job.lease_expires_at).toBe(new Date(T0 + 90_000).toISOString());
 
     vi.setSystemTime(T0 + 90_000);
     const late = { runId: "r1", attempt: 1, ok: true, costMillicents: 500 } as const;
-    expect(await failureOf(complete(late))).toMatchObject({ code: "conflict" });
-    expect(await failureOf(complete(late))).toMatchObject({ code: "conflict" });
+    expect(yield* Effect.flip(complete(late))).toMatchObject({ code: "conflict" });
+    expect(yield* Effect.flip(complete(late))).toMatchObject({ code: "conflict" });
     expect(row("r1")).toMatchObject({ status: "running", leased_by_worker: "w1", cost_millicents: 500 });
     expect(spendOf("r1")).toBe(500);
-  });
+  }));
 
   // @spec INV-DISPATCH-011
-  it("accepts a completion just before the lease expires", async () => {
-    const { push, claim, complete, row } = await setup();
-    await push("r1");
-    await claim();
+  it.effect("accepts a completion just before the lease expires", () => Effect.gen(function* () {
+    const { push, claim, complete, row } = yield* setup();
+    yield* push("r1");
+    yield* claim();
     vi.setSystemTime(T0 + 89_999);
-    expect((await run(complete({ runId: "r1", attempt: 1, ok: true }))).status).toBe("passed");
+    expect((yield* complete({ runId: "r1", attempt: 1, ok: true })).status).toBe("passed");
     expect(row("r1")).toMatchObject({ status: "passed", leased_by_worker: null });
-  });
+  }));
 });
 
 describe("pushBatch with explicit run ids", () => {
   // @spec INV-DISPATCH-022
-  it("answers a pushed runId that already exists with the same factory and input as a duplicate and creates nothing", async () => {
-    const { deps, push, runCount, eventsOf } = await setup();
-    await push("r1");
-    const again = await push("r1");
+  it.effect("answers a pushed runId that already exists with the same factory and input as a duplicate and creates nothing", () => Effect.gen(function* () {
+    const { deps, push, runCount, eventsOf } = yield* setup();
+    yield* push("r1");
+    const again = yield* push("r1");
     expect(again).toEqual({ enqueued: [], skippedDuplicates: 1, duplicateRunIds: ["r1"] });
     expect(runCount()).toBe(1);
     expect(eventsOf("r1", "run_created")).toHaveLength(1);
 
     // A batch that mixes a duplicate with a new id creates only the new one.
-    const mixed = await run(
-      deps.queueAndon.pushBatch("default", {
-        factoryId: FACTORY,
-        items: [
-          { runId: "r1", title: "r1", payloadJson: "{}" },
-          { runId: "r2", title: "r2", payloadJson: "{}" },
-        ],
-      }),
-    );
+    const mixed = yield* deps.queueAndon.pushBatch("default", {
+      factoryId: FACTORY,
+      items: [
+        { runId: "r1", title: "r1", payloadJson: "{}" },
+        { runId: "r2", title: "r2", payloadJson: "{}" },
+      ],
+    });
     expect(mixed).toEqual({ enqueued: ["r2"], skippedDuplicates: 1, duplicateRunIds: ["r1"] });
     expect(runCount()).toBe(2);
-  });
+  }));
 
   // @spec INV-DISPATCH-022
-  it("refuses the whole batch with conflict naming the id when the existing run has another input or factory", async () => {
-    const { db, deps, push, runCount } = await setup();
-    await run(addFactories(db, "other-factory"));
-    await push("r1");
+  it.effect("refuses the whole batch with conflict naming the id when the existing run has another input or factory", () => Effect.gen(function* () {
+    const { db, deps, push, runCount } = yield* setup();
+    yield* addFactories(db, "other-factory");
+    yield* push("r1");
     const pushItems = (factoryId: string, items: ReadonlyArray<{ readonly runId: string; readonly title: string }>) =>
-      failureOf(
-        deps.queueAndon.pushBatch("default", { factoryId, items: items.map((item) => ({ ...item, payloadJson: "{}" })) }),
-      );
+      Effect.flip(deps.queueAndon.pushBatch("default", { factoryId, items: items.map((item) => ({ ...item, payloadJson: "{}" })) }));
 
-    const otherInput = await pushItems(FACTORY, [
+    const otherInput = yield* pushItems(FACTORY, [
       { runId: "fresh", title: "fresh" },
       { runId: "r1", title: "a different title" },
     ]);
     expect(otherInput.code).toBe("conflict");
     expect(otherInput.message).toContain('"r1"');
 
-    const otherFactory = await pushItems("other-factory", [{ runId: "r1", title: "r1" }]);
+    const otherFactory = yield* pushItems("other-factory", [{ runId: "r1", title: "r1" }]);
     expect(otherFactory.code).toBe("conflict");
     expect(otherFactory.message).toContain('"r1"');
 
     // Two items of one batch that name one id with different inputs.
-    const clash = await pushItems(FACTORY, [
+    const clash = yield* pushItems(FACTORY, [
       { runId: "twin", title: "one" },
       { runId: "twin", title: "two" },
     ]);
@@ -679,22 +673,22 @@ describe("pushBatch with explicit run ids", () => {
     expect(clash.message).toContain('"twin"');
 
     expect(runCount()).toBe(1);
-  });
+  }));
 });
 
 describe("pushing an input that has already run", () => {
   // @spec INV-DISPATCH-026
-  it("queues it again only when every earlier run of it ended without a result", async () => {
-    const { db, deps, row, runCount } = await setup();
+  it.effect("queues it again only when every earlier run of it ended without a result", () => Effect.gen(function* () {
+    const { db, deps, row, runCount } = yield* setup();
     const pushAgain = () =>
-      run(deps.queueAndon.pushBatch("default", { factoryId: FACTORY, items: [{ title: "Rivers", payloadJson: "{}" }] }));
+      deps.queueAndon.pushBatch("default", { factoryId: FACTORY, items: [{ title: "Rivers", payloadJson: "{}" }] });
     const end = (runId: string, status: string) => db.raw.prepare(`UPDATE factory_runs SET status = ? WHERE id = ?`).run(status, runId);
 
-    let latest = (await pushAgain()).enqueued[0] ?? "";
+    let latest = (yield* pushAgain()).enqueued[0] ?? "";
     for (const status of ["failed", "cancelled", "terminated", "timed_out"]) {
-      expect(await pushAgain(), `while ${latest} is open`).toMatchObject({ enqueued: [], duplicateRunIds: [latest] });
+      expect(yield* pushAgain(), `while ${latest} is open`).toMatchObject({ enqueued: [], duplicateRunIds: [latest] });
       end(latest, status);
-      const { enqueued, skippedDuplicates } = await pushAgain();
+      const { enqueued, skippedDuplicates } = yield* pushAgain();
       expect(skippedDuplicates, status).toBe(0);
       latest = enqueued[0] ?? "";
       expect(row(latest)).toMatchObject({ status: "queued" });
@@ -703,13 +697,13 @@ describe("pushing an input that has already run", () => {
 
     for (const status of ["passed", "rejected"]) {
       end(latest, status);
-      expect(await pushAgain(), status).toMatchObject({ enqueued: [], duplicateRunIds: [latest] });
+      expect(yield* pushAgain(), status).toMatchObject({ enqueued: [], duplicateRunIds: [latest] });
     }
-  });
+  }));
 
   /** Two arms of the factory, and pushes of one input that name them. */
-  const withTwoArms = async () => {
-    const test = await setup();
+  const withTwoArms = () => Effect.gen(function* () {
+    const test = yield* setup();
     for (const slug of ["bold", "calm"]) test.addArm(`arm_${slug}`, slug);
     const pushRivers = (armId?: string, runId?: string) =>
       test.deps.queueAndon.pushBatch("default", {
@@ -718,129 +712,127 @@ describe("pushing an input that has already run", () => {
         items: [{ ...(runId === undefined ? {} : { runId }), title: "Rivers", payloadJson: "{}" }],
       });
     return { ...test, pushRivers };
-  };
-
-  // @spec INV-DISPATCH-026
-  it("queues it once for each arm that a push names, so that what they make can be compared", async () => {
-    const { pushRivers, row, runCount } = await withTwoArms();
-    const [bold = ""] = (await run(pushRivers("bold"))).enqueued;
-    const [calm = ""] = (await run(pushRivers("calm"))).enqueued;
-    expect(row(calm)).toMatchObject({ arm_id: "arm_calm", input_sha256: row(bold)?.["input_sha256"] });
-    expect(await run(pushRivers("arm_bold"))).toEqual({ enqueued: [], skippedDuplicates: 1, duplicateRunIds: [bold] });
-    // A push that names none only says what is to be made, and that has been made.
-    for (const armId of [undefined, "auto", "default"]) expect(await run(pushRivers(armId)), armId).toMatchObject({ enqueued: [], skippedDuplicates: 1 });
-    expect(runCount()).toBe(2);
   });
 
+  // @spec INV-DISPATCH-026
+  it.effect("queues it once for each arm that a push names, so that what they make can be compared", () => Effect.gen(function* () {
+    const { pushRivers, row, runCount } = yield* withTwoArms();
+    const [bold = ""] = (yield* pushRivers("bold")).enqueued;
+    const [calm = ""] = (yield* pushRivers("calm")).enqueued;
+    expect(row(calm)).toMatchObject({ arm_id: "arm_calm", input_sha256: row(bold)?.["input_sha256"] });
+    expect(yield* pushRivers("arm_bold")).toEqual({ enqueued: [], skippedDuplicates: 1, duplicateRunIds: [bold] });
+    // A push that names none only says what is to be made, and that has been made.
+    for (const armId of [undefined, "auto", "default"]) expect(yield* pushRivers(armId), armId).toMatchObject({ enqueued: [], skippedDuplicates: 1 });
+    expect(runCount()).toBe(2);
+  }));
+
   // @spec INV-DISPATCH-022
-  it("refuses a new runId that differs from another only in case, in a push, in one batch and for a child run", async () => {
-    const { db, deps, push, runCount } = await setup();
+  it.effect("refuses a new runId that differs from another only in case, in a push, in one batch and for a child run", () => Effect.gen(function* () {
+    const { db, deps, push, runCount } = yield* setup();
     const items = (...ids: ReadonlyArray<string>) => ({ factoryId: FACTORY, items: ids.map((runId) => ({ runId, title: runId, payloadJson: "{}" })) });
     const twin = { code: "conflict", message: 'Run id "film-1" differs from "Film-1" only in case, and a disk may keep the files of both in one folder. Give it another id' };
-    expect(await failureOf(deps.queueAndon.pushBatch("default", items("other", "Film-1", "film-1")))).toMatchObject(twin);
+    expect(yield* Effect.flip(deps.queueAndon.pushBatch("default", items("other", "Film-1", "film-1")))).toMatchObject(twin);
     expect(runCount()).toBe(0);
-    await push("Film-1");
-    expect(await failureOf(deps.queueAndon.pushBatch("default", items("other", "film-1")))).toMatchObject(twin);
-    await push("parent");
+    yield* push("Film-1");
+    expect(yield* Effect.flip(deps.queueAndon.pushBatch("default", items("other", "film-1")))).toMatchObject(twin);
+    yield* push("parent");
     const child = { parentStageId: "a", factoryId: FACTORY, runId: "film-1", title: "C", payloadJson: "{}" };
-    expect(await failureOf(deps.queueAndon.spawnChildWorkflow("parent", child))).toMatchObject(twin);
+    expect(yield* Effect.flip(deps.queueAndon.spawnChildWorkflow("parent", child))).toMatchObject(twin);
     expect(runCount()).toBe(2);
 
     // Two that are there already keep their ids, so each may be pushed again.
     db.raw.prepare(`UPDATE factory_runs SET id = 'FILM-1' WHERE id = 'parent'`).run();
-    expect(await push("Film-1")).toMatchObject({ duplicateRunIds: ["Film-1"] });
-  });
+    expect(yield* push("Film-1")).toMatchObject({ duplicateRunIds: ["Film-1"] });
+  }));
 
   // @spec INV-DISPATCH-022
-  it("refuses a runId that another arm's run of it has", async () => {
-    const { pushRivers, runCount } = await withTwoArms();
-    await run(pushRivers("bold", "r1"));
-    expect(await failureOf(pushRivers("calm", "r1"))).toMatchObject({ code: "conflict" });
-    expect(await run(pushRivers("bold", "r1"))).toMatchObject({ duplicateRunIds: ["r1"] });
-    expect(await run(pushRivers(undefined, "r1"))).toMatchObject({ duplicateRunIds: ["r1"] });
+  it.effect("refuses a runId that another arm's run of it has", () => Effect.gen(function* () {
+    const { pushRivers, runCount } = yield* withTwoArms();
+    yield* pushRivers("bold", "r1");
+    expect(yield* Effect.flip(pushRivers("calm", "r1"))).toMatchObject({ code: "conflict" });
+    expect(yield* pushRivers("bold", "r1")).toMatchObject({ duplicateRunIds: ["r1"] });
+    expect(yield* pushRivers(undefined, "r1")).toMatchObject({ duplicateRunIds: ["r1"] });
     expect(runCount()).toBe(1);
-  });
+  }));
 
   // @spec INV-DISPATCH-022
   // @spec INV-DISPATCH-026
-  it("skips it under a new runId as well, and names the run that has it", async () => {
-    const { pushRivers, row, runCount } = await withTwoArms();
-    await run(pushRivers("bold", "r1"));
-    expect(await run(pushRivers(undefined, "r2"))).toEqual({ enqueued: [], skippedDuplicates: 1, duplicateRunIds: ["r1"] });
+  it.effect("skips it under a new runId as well, and names the run that has it", () => Effect.gen(function* () {
+    const { pushRivers, row, runCount } = yield* withTwoArms();
+    yield* pushRivers("bold", "r1");
+    expect(yield* pushRivers(undefined, "r2")).toEqual({ enqueued: [], skippedDuplicates: 1, duplicateRunIds: ["r1"] });
     expect(row("r2")).toBeUndefined();
 
     // Both arms have it: the push that names one of the two is told of that one.
-    await run(pushRivers("calm", "r3"));
-    expect(await run(pushRivers(undefined, "r3"))).toEqual({ enqueued: [], skippedDuplicates: 1, duplicateRunIds: ["r3"] });
+    yield* pushRivers("calm", "r3");
+    expect(yield* pushRivers(undefined, "r3")).toEqual({ enqueued: [], skippedDuplicates: 1, duplicateRunIds: ["r3"] });
     expect(runCount()).toBe(2);
-  });
+  }));
 
   // @spec INV-DISPATCH-022
-  it("still answers a named run that failed as a duplicate, since its id is taken", async () => {
-    const { db, push, runCount } = await setup();
-    await push("r1");
+  it.effect("still answers a named run that failed as a duplicate, since its id is taken", () => Effect.gen(function* () {
+    const { db, push, runCount } = yield* setup();
+    yield* push("r1");
     db.raw.prepare(`UPDATE factory_runs SET status = 'failed' WHERE id = 'r1'`).run();
-    expect(await push("r1")).toEqual({ enqueued: [], skippedDuplicates: 1, duplicateRunIds: ["r1"] });
+    expect(yield* push("r1")).toEqual({ enqueued: [], skippedDuplicates: 1, duplicateRunIds: ["r1"] });
     expect(runCount()).toBe(1);
-  });
+  }));
 });
 
 describe("a topic both proposed and pushed", () => {
-  it("is queued once, whichever way it arrives first, in any case or spacing", async () => {
-    const { deps, runCount } = await setup();
+  it.effect("is queued once, whichever way it arrives first, in any case or spacing", () => Effect.gen(function* () {
+    const { deps, runCount } = yield* setup();
     const push = (title: string) =>
-      run(deps.queueAndon.pushBatch("default", { factoryId: FACTORY, items: [{ title, payloadJson: "{}" }] }));
+      deps.queueAndon.pushBatch("default", { factoryId: FACTORY, items: [{ title, payloadJson: "{}" }] });
     const propose = (title: string) =>
-      run(proposeUniqueTopics(deps, "default", { factoryId: FACTORY, topics: [{ title, payloadJson: "{}" }] }));
+      proposeUniqueTopics(deps, "default", { factoryId: FACTORY, topics: [{ title, payloadJson: "{}" }] });
 
-    await propose("Why Rivers Bend");
-    expect((await push(" why rivers bend")).skippedDuplicates).toBe(1);
-    await push("How Tides Work");
-    expect((await propose("how tides work")).rejected).toHaveLength(1);
+    yield* propose("Why Rivers Bend");
+    expect((yield* push(" why rivers bend")).skippedDuplicates).toBe(1);
+    yield* push("How Tides Work");
+    expect((yield* propose("how tides work")).rejected).toHaveLength(1);
     expect(runCount()).toBe(2);
-  });
+  }));
 });
 
 describe("proposed topics", () => {
-  it("are known by their title in any case, also beyond plain ASCII, whatever comes with it", async () => {
-    const { deps } = await setup();
-    const propose = (title: string, payloadJson: string) => run(proposeUniqueTopics(deps, "default", { factoryId: FACTORY, topics: [{ title, payloadJson }] }));
-    const first = await propose("École", "{}");
-    expect(await propose("école", '{"tone":"dry"}')).toEqual({
+  it.effect("are known by their title in any case, also beyond plain ASCII, whatever comes with it", () => Effect.gen(function* () {
+    const { deps } = yield* setup();
+    const propose = (title: string, payloadJson: string) => proposeUniqueTopics(deps, "default", { factoryId: FACTORY, topics: [{ title, payloadJson }] });
+    const first = yield* propose("École", "{}");
+    expect(yield* propose("école", '{"tone":"dry"}')).toEqual({
       accepted: [],
       rejected: [{ title: "école", reason: "duplicate_existing", existingRunId: first.accepted[0]?.runId }],
     });
-  });
+  }));
 
-  it("leave no queue behind when they are refused", async () => {
-    const { deps, db } = await setup();
+  it.effect("leave no queue behind when they are refused", () => Effect.gen(function* () {
+    const { deps, db } = yield* setup();
     const queues = () => db.raw.prepare(`SELECT id FROM queues ORDER BY id`).all();
     const before = queues();
-    expect(await failureOf(proposeUniqueTopics(deps, "typo", { factoryId: "nobody", topics: [{ title: "t", payloadJson: "{}" }] }))).toMatchObject({ code: "bad_request" });
+    expect(yield* Effect.flip(proposeUniqueTopics(deps, "typo", { factoryId: "nobody", topics: [{ title: "t", payloadJson: "{}" }] }))).toMatchObject({ code: "bad_request" });
     expect(queues()).toEqual(before);
-  });
+  }));
 });
 
 describe("pushBatch execution timeout", () => {
   // @spec INV-DUR-010
-  it("stores an opt-in executionTimeoutSec on every pushed run and leaves runs pushed without one unbounded", async () => {
-    const { deps, push, row } = await setup();
-    await run(
-      deps.queueAndon.pushBatch("default", {
-        factoryId: FACTORY,
-        executionTimeoutSec: 3600,
-        items: [
-          { runId: "bounded_a", title: "a", payloadJson: "{}" },
-          { runId: "bounded_b", title: "b", payloadJson: "{}" },
-        ],
-      }),
-    );
-    await push("unbounded");
+  it.effect("stores an opt-in executionTimeoutSec on every pushed run and leaves runs pushed without one unbounded", () => Effect.gen(function* () {
+    const { deps, push, row } = yield* setup();
+    yield* deps.queueAndon.pushBatch("default", {
+      factoryId: FACTORY,
+      executionTimeoutSec: 3600,
+      items: [
+        { runId: "bounded_a", title: "a", payloadJson: "{}" },
+        { runId: "bounded_b", title: "b", payloadJson: "{}" },
+      ],
+    });
+    yield* push("unbounded");
 
     expect(row("bounded_a")?.["execution_timeout_sec"]).toBe(3600);
     expect(row("bounded_b")?.["execution_timeout_sec"]).toBe(3600);
     expect(row("unbounded")?.["execution_timeout_sec"]).toBeNull();
-  });
+  }));
 
   // @spec INV-DUR-010
   it("rejects a zero, negative or fractional executionTimeoutSec at the boundary", () => {

@@ -1,8 +1,8 @@
 import { BUILT_IN_FACTORIES } from "@domains/factory-runs/api";
+import { describe, expect, it } from "@effect/vitest";
 import type { VerticalFactorySpec } from "@factorify/sdk/factory-settings";
 import type { Wait } from "@factorify/sdk/protocol";
 import { Effect } from "effect";
-import { describe, expect, it } from "vitest";
 import { execute, failureCode } from "../../platform/testing";
 import { registerVerticalPlugin } from "../../workflows/plugins";
 import { factory, later, ok, t, useWorkflowTest } from "../../workflows/run-workflow/testing";
@@ -31,7 +31,7 @@ const pending = () => t.deps.workflow.listPendingApprovals().pipe(Effect.map((ga
 
 describe("who approves a factory's work", () => {
   // @spec INV-WF-107
-  it("is what its code says until a person chooses, and then what they chose, whatever is loaded", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("is what its code says until a person chooses, and then what they chose, whatever is loaded", () => Effect.gen(function* () {
     const byCode = { mode: "needs_human_approve", minScore: null } as const;
     expect(yield* approvalOf()).toEqual({ ...byCode, isChosen: false, byCode });
     expect(yield* choose("review_after")).toMatchObject({ ok: true, factoryId: "fac", approval: { mode: "review_after", isChosen: true } });
@@ -42,9 +42,9 @@ describe("who approves a factory's work", () => {
     expect(yield* approvalOf()).toEqual({ ...later, isChosen: false, byCode: later });
     // Another factory's is its own.
     expect(yield* approvalOf("auto")).toMatchObject({ mode: "auto_approve", minScore: 90, isChosen: false });
-  })));
+  }));
 
-  it("has a score only where work passes by itself from one, and none when none is given", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("has a score only where work passes by itself from one, and none when none is given", () => Effect.gen(function* () {
     yield* restart({ approvalMode: "auto_approve", autoApproveMinScore: 95 });
     expect((yield* choose("auto_approve", 70)).approval).toMatchObject({ minScore: 70 });
     // Not the 95 of the code, which goes with what the code chose.
@@ -52,17 +52,17 @@ describe("who approves a factory's work", () => {
     expect(yield* failureCode(choose("review_after", 70))).toBe("bad_request");
     expect(yield* failureCode(execute(t.deps, "factories.setApproval", { factoryId: "fac", mode: "auto_approve", minScore: 101 }))).toBe("bad_request");
     expect(yield* approvalOf()).toMatchObject({ mode: "auto_approve", minScore: null });
-  })));
+  }));
 
-  it("is chosen for a factory that people work with", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("is chosen for a factory that people work with", () => Effect.gen(function* () {
     for (const factoryId of ["nobody", ...BUILT_IN_FACTORIES]) {
       expect(yield* failureCode(setApproval.run(t.deps, { factoryId, mode: "review_after" })), factoryId).toBe("not_found");
       expect(yield* failureCode(resetApproval.run(t.deps, { factoryId })), factoryId).toBe("not_found");
       expect(yield* failureCode(apply(t.deps, { factoryId })), factoryId).toBe("not_found");
     }
-  })));
+  }));
 
-  it("is on record with who changed it to what", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("is on record with who changed it to what", () => Effect.gen(function* () {
     for (const change of [choose("auto_approve", 85), resetApproval.run(t.deps, { factoryId: "fac" }), apply(t.deps, { factoryId: "fac" })]) {
       later(1000);
       yield* change;
@@ -73,12 +73,12 @@ describe("who approves a factory's work", () => {
     );
     const events = t.db.raw.prepare(`SELECT json_extract(payload_json, '$.mode') AS mode, json_extract(payload_json, '$.minScore') AS score FROM factory_events WHERE event_type = 'approval_rule_updated' ORDER BY rowid`).all();
     expect(events.map((event) => ({ ...event }))).toEqual([{ mode: "auto_approve", score: 85 }, { mode: "needs_human_approve", score: null }]);
-  })));
+  }));
 });
 
 describe("a run under way", () => {
   // @spec INV-WF-107
-  it("goes by what a person chose from its next review on, and when it ends", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("goes by what a person chose from its next review on, and when it ends", () => Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* choose("review_after");
     expect(yield* run.ask(look)).toEqual({ state: "ready", outcome: ok({ by: "system:auto_approve", note: nobodyAsked, automatic: true }) });
@@ -89,12 +89,12 @@ describe("a run under way", () => {
     const next = yield* t.begin("r2");
     yield* next.judge("judge", 10);
     expect(yield* next.finish()).toBe("failed");
-  })));
+  }));
 });
 
 describe("the runs that wait for a person already", () => {
   // @spec INV-WF-108
-  it("go on waiting when the rule changes, until they are let go", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("go on waiting when the rule changes, until they are let go", () => Effect.gen(function* () {
     yield* waiting("r1", 90);
     yield* waiting("r2", 20);
     expect(yield* choose("review_after")).toMatchObject({ waiting: 2 });
@@ -110,10 +110,10 @@ describe("the runs that wait for a person already", () => {
       expect(t.runRow(runId).human_verdict).toBeNull();
     }
     expect(yield* apply(t.deps, { factoryId: "fac" })).toMatchObject({ wentOn: 0, waiting: 0 });
-  })));
+  }));
 
   // @spec INV-WF-108
-  it("are let go only where the rule passes their work", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("are let go only where the rule passes their work", () => Effect.gen(function* () {
     yield* waiting("good", 85);
     yield* waiting("poor", 70);
     yield* waiting("unscored");
@@ -126,10 +126,10 @@ describe("the runs that wait for a person already", () => {
     // Those that wait can still be decided.
     yield* t.decide("poor", "look", "approved");
     expect(statuses("poor")).toEqual(["queued"]);
-  })));
+  }));
 
   // @spec INV-WF-108
-  it("are let go with every review they hold, also while a worker still has them, and nobody else's are", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("are let go with every review they hold, also while a worker still has them, and nobody else's are", () => Effect.gen(function* () {
     const held = yield* t.begin("held");
     yield* held.ask(look);
     yield* held.ask({ kind: "review", name: "sound" });
@@ -148,5 +148,5 @@ describe("the runs that wait for a person already", () => {
     expect(yield* busy.waitFor("look")).toBe("queued");
     const again = yield* t.take("held");
     for (const name of ["look", "sound"]) expect(yield* again.ask({ kind: "review", name })).toMatchObject({ state: "ready", outcome: { ok: true } });
-  })));
+  }));
 });

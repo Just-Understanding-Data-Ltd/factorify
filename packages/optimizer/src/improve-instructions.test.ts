@@ -1,6 +1,6 @@
+import { describe, expect, it } from "@effect/vitest";
 import { testWorkflow } from "@factorify/sdk/testing";
 import { Effect, Schema } from "effect";
-import { describe, expect, it } from "vitest";
 import { improveInstructions, optimizerPlugin, reflectionPrompt } from "./improve-instructions";
 import { ProposalInput } from "./proposal";
 
@@ -17,37 +17,35 @@ const input: ProposalInput = {
 const good = { diagnosis: "The point comes too late.", instructions: "Write in Markdown. Open with the answer." };
 
 const proposed = (answer: { readonly diagnosis: string; readonly instructions: string }, given = input) =>
-  Effect.runPromise(testWorkflow(improveInstructions, { input: given, agent: { reflect: answer } }).pipe(Effect.map((test) => test.state())));
+  testWorkflow(improveInstructions, { input: given, agent: { reflect: answer } }).pipe(Effect.map((test) => test.state()));
 
 describe("the workflow that proposes instructions", () => {
-  it("asks the proposer from the input, and answers with what it proposed", async () => {
+  it.effect("asks the proposer from the input, and answers with what it proposed", () => Effect.gen(function* () {
     const asked: Array<object> = [];
-    const test = await Effect.runPromise(
-      testWorkflow(improveInstructions, {
-        input,
-        agent: (ask) => {
-          asked.push(ask);
-          return good;
-        },
-      }),
-    );
+    const test = yield* testWorkflow(improveInstructions, {
+      input,
+      agent: (ask) => {
+        asked.push(ask);
+        return good;
+      },
+    });
     expect(test.state()).toEqual({ status: "finished", value: good });
     expect(asked).toEqual([expect.objectContaining({ instanceId: "claude-b", model: "opus", reasoning: "high" })]);
-  });
+  }));
 
   // @spec INV-GEPA-006
-  it("fails on an answer that is empty, says nothing new, or is far too long", async () => {
-    const refusal = async (answer: typeof good) => {
-      const state = await proposed(answer);
+  it.effect("fails on an answer that is empty, says nothing new, or is far too long", () => Effect.gen(function* () {
+    const refusal = (answer: typeof good) => Effect.gen(function* () {
+      const state = yield* proposed(answer);
       return state.status === "failed" ? `${state.error.signature}: ${state.error.message}` : state.status;
-    };
-    expect(await refusal({ ...good, instructions: "  " })).toMatch(/^proposal_refused: .*no instructions/);
-    expect(await refusal({ ...good, diagnosis: "" })).toMatch(/^proposal_refused: .*what went wrong/);
-    expect(await refusal({ ...good, instructions: "write  in\nmarkdown." })).toMatch(/^proposal_refused: .*already has/);
-    expect(await refusal({ ...good, instructions: "x".repeat(6_001) })).toMatch(/^proposal_refused: .*at most 6000/);
+    });
+    expect(yield* refusal({ ...good, instructions: "  " })).toMatch(/^proposal_refused: .*no instructions/);
+    expect(yield* refusal({ ...good, diagnosis: "" })).toMatch(/^proposal_refused: .*what went wrong/);
+    expect(yield* refusal({ ...good, instructions: "write  in\nmarkdown." })).toMatch(/^proposal_refused: .*already has/);
+    expect(yield* refusal({ ...good, instructions: "x".repeat(6_001) })).toMatch(/^proposal_refused: .*at most 6000/);
     // Long instructions may still grow.
-    expect(await proposed({ ...good, instructions: "x".repeat(6_001) }, { ...input, instructions: "y".repeat(4_000) })).toMatchObject({ status: "finished" });
-  });
+    expect(yield* proposed({ ...good, instructions: "x".repeat(6_001) }, { ...input, instructions: "y".repeat(4_000) })).toMatchObject({ status: "finished" });
+  }));
 
   // @spec INV-GEPA-007
   it("gives what models and reviewers wrote as data that cannot end its own tag", () => {

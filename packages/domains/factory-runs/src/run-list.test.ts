@@ -1,6 +1,6 @@
+import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
-import { describe, expect, it } from "vitest";
-import { failureOf, plansOf, run } from "@factorify/testing/testing";
+import { plansOf } from "@factorify/testing/testing";
 import { BUILT_IN_FACTORIES, PROPOSAL_FACTORY_ID, SUPERVISOR_FACTORY_ID } from "./built-in";
 import { runAiPassed } from "./control-plane-runs";
 import { findRun, findRunRow, isRunBucket, makeRunList, RUN_BUCKETS, type RunListFilter } from "./run-list";
@@ -15,11 +15,11 @@ const setup = (...rows: ReadonlyArray<RunRow>) => {
   const { db, raw } = openDurableWorkflowDb();
   insertRuns(db, ...rows);
   const list = makeRunList(db);
-  const ids = async (filter: RunListFilter) => {
-    const { runs, totalCount } = await run(list.page({ ...filter, limit: 50 }));
+  const ids = (filter: RunListFilter) => Effect.gen(function* () {
+    const { runs, totalCount } = yield* list.page({ ...filter, limit: 50 });
     expect(totalCount).toBe(runs.length);
     return runs.map(({ id }) => id);
-  };
+  });
   return { db, raw, list, ids };
 };
 
@@ -43,52 +43,52 @@ describe("the rubric a run was created with", () => {
   const pinned = { workflow: { name: "film", version: 1 }, rubric: { passMark: 60, criteriaJson: "[]" }, payload: { id: "9007199254740993" } };
 
   // @spec INV-DUR-006
-  it("says whether the run passed, whatever its factory's is", async () => {
+  it.effect("says whether the run passed, whatever its factory's is", () => Effect.gen(function* () {
     const judged = { rubric_score: 65, human_verdict: "bad", manifest_json: JSON.stringify(pinned) };
     const { db, raw, ids } = setup({ id: "own", ...judged }, { id: "older", ...judged, manifest_json: "{}" });
     withPassMark(raw);
     expect(findRun(db, "own")?.pass_threshold).toBe(60);
     expect([runAiPassed(db, "own"), runAiPassed(db, "older")]).toEqual([1, 0]);
     // The judge passed what the reviewer found bad.
-    expect(await ids({ onlyDisagreements: true })).toEqual(["own"]);
-  });
+    expect(yield* ids({ onlyDisagreements: true })).toEqual(["own"]);
+  }));
 
-  it("is with the run, and its criteria are left out of a list", async () => {
+  it.effect("is with the run, and its criteria are left out of a list", () => Effect.gen(function* () {
     const { db, list } = setup({ id: "r1", manifest_json: JSON.stringify(pinned) });
-    const { runs } = await run(list.page({ limit: 50 }));
+    const { runs } = yield* list.page({ limit: 50 });
     expect(runs[0]?.manifest_json).toBe(JSON.stringify({ ...pinned, rubric: { passMark: 60 } }));
     expect(findRun(db, "r1")?.manifest_json).toBe(JSON.stringify(pinned));
-  });
+  }));
 });
 
 describe("a page of runs", () => {
-  it("goes on after a run, newest first, by id when two are as old, and counts the runs of all pages", async () => {
+  it.effect("goes on after a run, newest first, by id when two are as old, and counts the runs of all pages", () => Effect.gen(function* () {
     const [old, late] = ["2026-01-01T00:00:00.000Z", "2026-01-02T00:00:00.000Z"];
     const { list } = setup({ id: "b", created_at: old }, { id: "c", created_at: old }, { id: "a", created_at: old }, { id: "z", created_at: late });
-    const page = async (after?: { readonly createdAt: string; readonly id: string }) => {
-      const { runs, totalCount } = await run(list.page({ after, limit: 2 }));
+    const page = (after?: { readonly createdAt: string; readonly id: string }) => Effect.gen(function* () {
+      const { runs, totalCount } = yield* list.page({ after, limit: 2 });
       return [runs.map(({ id }) => id), totalCount];
-    };
+    });
     // One run more than was asked for says that there is another page.
-    expect(await page()).toEqual([["z", "c", "b"], 4]);
-    expect(await page({ createdAt: old, id: "c" })).toEqual([["b", "a"], 4]);
-    expect(await page({ createdAt: old, id: "a" })).toEqual([[], 4]);
-  });
+    expect(yield* page()).toEqual([["z", "c", "b"], 4]);
+    expect(yield* page({ createdAt: old, id: "c" })).toEqual([["b", "a"], 4]);
+    expect(yield* page({ createdAt: old, id: "a" })).toEqual([[], 4]);
+  }));
 
-  it("counts the runs that each one started", async () => {
+  it.effect("counts the runs that each one started", () => Effect.gen(function* () {
     const { list } = setup({ id: "parent" }, { id: "one", parent_run_id: "parent" }, { id: "two", parent_run_id: "parent" }, { id: "below", parent_run_id: "one" });
-    const { runs } = await run(list.page({ limit: 50 }));
+    const { runs } = yield* list.page({ limit: 50 });
     expect(Object.fromEntries(runs.map(({ id, child_count }) => [id, child_count]))).toEqual({ parent: 2, one: 1, two: 0, below: 0 });
-  });
+  }));
 
-  it("counts the runs of every status that the other filters find, whichever status is asked for", async () => {
+  it.effect("counts the runs of every status that the other filters find, whichever status is asked for", () => Effect.gen(function* () {
     const { list } = setup({ id: "a", status: "failed" }, { id: "b", status: "failed" }, { id: "c", status: "passed" }, { id: "d", status: "running", factory_id: "f2" });
-    const { statusCounts, totalCount } = await run(list.page({ factoryId: "f1", status: "failed", limit: 1 }));
+    const { statusCounts, totalCount } = yield* list.page({ factoryId: "f1", status: "failed", limit: 1 });
     expect([statusCounts, totalCount]).toEqual([{ failed: 2, passed: 1 }, 2]);
-    expect((await run(list.page({ search: "nothing", limit: 1 }))).statusCounts).toEqual({});
-  });
+    expect((yield* list.page({ search: "nothing", limit: 1 })).statusCounts).toEqual({});
+  }));
 
-  it("says when a worker first took up each run and how many steps it has begun, beside how many the last good run of its factory took", async () => {
+  it.effect("says when a worker first took up each run and how many steps it has begun, beside how many the last good run of its factory took", () => Effect.gen(function* () {
     const { db, list } = setup(
       { id: "older", status: "passed", created_at: "2026-01-01" },
       { id: "good", status: "passed", created_at: "2026-01-02" },
@@ -109,7 +109,7 @@ describe("a page of runs", () => {
     begin("first", "facts");
     for (const [attempt, at] of [[1, "2026-01-04T01:00"], [2, "2026-01-04T02:00"]] as const) openAttempt(db, { runId: "busy", stageId: "facts", attempt, workerId: "w1", at });
 
-    const { runs } = await run(list.page({ limit: 50 }));
+    const { runs } = yield* list.page({ limit: 50 });
     expect(runs.map(({ id, started_at, step_count, usual_step_count }) => [id, started_at, step_count, usual_step_count])).toEqual([
       ["first", null, 1, null],
       ["queued", null, 0, 3],
@@ -118,9 +118,9 @@ describe("a page of runs", () => {
       ["good", null, 3, 3],
       ["older", null, 1, 3],
     ]);
-  });
+  }));
 
-  it("says how long workers have had each run, and since when one has it now, without the waits between", async () => {
+  it.effect("says how long workers have had each run, and since when one has it now, without the waits between", () => Effect.gen(function* () {
     const { db, list } = setup({ id: "queued" }, { id: "waits", status: "waiting-human-review" }, { id: "busy", status: "running" });
     const work = (runId: string, attempt: number, from: string, to?: string) => {
       const taken = { runId, stageId: "facts", attempt, workerId: "w1" };
@@ -132,15 +132,15 @@ describe("a page of runs", () => {
     work("busy", 1, "2026-01-04T01:00:00Z", "2026-01-04T01:01:00Z");
     work("busy", 2, "2026-01-04T02:00:00Z");
 
-    const { runs } = await run(list.page({ limit: 50 }));
+    const { runs } = yield* list.page({ limit: 50 });
     expect(Object.fromEntries(runs.map(({ id, worked_ms, working_since }) => [id, [worked_ms, working_since]]))).toEqual({
       queued: [null, null],
       waits: [30 * 60_000, null],
       busy: [60_000, "2026-01-04T02:00:00Z"],
     });
-  });
+  }));
 
-  it("looks for the text of a search as it stands", async () => {
+  it.effect("looks for the text of a search as it stands", () => Effect.gen(function* () {
     const { ids } = setup(
       { id: "percent", title: "100% wool" },
       { id: "plain", title: "100 wool" },
@@ -150,16 +150,16 @@ describe("a page of runs", () => {
       { id: "step", title: "z", current_stage: "50%_done" },
       { id: "accent", title: "École 東京" },
     );
-    const found = async (search: string) => (await ids({ search })).sort();
-    expect(await found("%")).toEqual(["percent", "step"]);
-    expect(await found("r_s")).toEqual(["under_score"]);
-    expect(await found("\\")).toEqual(["slash"]);
-    expect(await found(" WOOL ")).toEqual(["percent", "plain"]);
-    expect(await found("東京")).toEqual(["accent"]);
-    expect(await found("  ")).toHaveLength(7);
-  });
+    const found = (search: string) => Effect.map(ids({ search }), (rows) => rows.sort());
+    expect(yield* found("%")).toEqual(["percent", "step"]);
+    expect(yield* found("r_s")).toEqual(["under_score"]);
+    expect(yield* found("\\")).toEqual(["slash"]);
+    expect(yield* found(" WOOL ")).toEqual(["percent", "plain"]);
+    expect(yield* found("東京")).toEqual(["accent"]);
+    expect(yield* found("  ")).toHaveLength(7);
+  }));
 
-  it("finds the runs whose reviewer and judge disagree, by the pass mark of the factory and what blocks", async () => {
+  it.effect("finds the runs whose reviewer and judge disagree, by the pass mark of the factory and what blocks", () => Effect.gen(function* () {
     const { ids, raw } = setup(
       { id: "bad-passed", human_verdict: "bad", rubric_score: 72 },
       { id: "good-failed", human_verdict: "good", rubric_score: 71.9 },
@@ -171,27 +171,27 @@ describe("a page of runs", () => {
       { id: "bad-blocked", human_verdict: "bad", rubric_score: 99, blocker_count: 1 },
     );
     withPassMark(raw);
-    expect((await ids({ onlyDisagreements: true })).sort()).toEqual(["bad-passed", "default-mark", "good-blocked", "good-failed"]);
-  });
+    expect((yield* ids({ onlyDisagreements: true })).sort()).toEqual(["bad-passed", "default-mark", "good-blocked", "good-failed"]);
+  }));
 
-  it("leaves Factorify's own runs out, unless that factory is asked for", async () => {
+  it.effect("leaves Factorify's own runs out, unless that factory is asked for", () => Effect.gen(function* () {
     const { ids } = setup({ id: "theirs", status: "passed" }, ...BUILT_IN_FACTORIES.map((factory_id) => ({ id: `of ${factory_id}`, factory_id, status: "passed" })));
-    for (const filter of [{}, { bucket: "all" }, { bucket: "passed" }, { unannotatedOnly: true }] as const) expect(await ids(filter)).toEqual(["theirs"]);
-    for (const factoryId of BUILT_IN_FACTORIES) expect(await ids({ factoryId, bucket: "unjudged" })).toEqual([`of ${factoryId}`]);
-  });
+    for (const filter of [{}, { bucket: "all" }, { bucket: "passed" }, { unannotatedOnly: true }] as const) expect(yield* ids(filter)).toEqual(["theirs"]);
+    for (const factoryId of BUILT_IN_FACTORIES) expect(yield* ids({ factoryId, bucket: "unjudged" })).toEqual([`of ${factoryId}`]);
+  }));
 
-  it("narrows by status, step, parent and roots at once", async () => {
+  it.effect("narrows by status, step, parent and roots at once", () => Effect.gen(function* () {
     const { ids } = setup({ id: "root", status: "running", current_stage: "render" }, { id: "child", status: "running", current_stage: "render", parent_run_id: "root" }, { id: "done", status: "passed" });
-    expect(await ids({ status: "running", stage: "render", rootsOnly: true })).toEqual(["root"]);
-    expect(await ids({ parentRunId: "root", rootsOnly: true })).toEqual(["child"]);
-    expect(await ids({ factoryId: "f2" })).toEqual([]);
-  });
+    expect(yield* ids({ status: "running", stage: "render", rootsOnly: true })).toEqual(["root"]);
+    expect(yield* ids({ parentRunId: "root", rootsOnly: true })).toEqual(["child"]);
+    expect(yield* ids({ factoryId: "f2" })).toEqual([]);
+  }));
 
-  it("says that the database failed", async () => {
+  it.effect("says that the database failed", () => Effect.gen(function* () {
     const { list, raw } = setup();
     raw.exec("DROP TABLE factory_runs");
-    expect(await failureOf(list.page({ limit: 1 }))).toMatchObject({ code: "db_error", message: "SQLite all failed: no such table: factory_runs" });
-  });
+    expect(yield* Effect.flip(list.page({ limit: 1 }))).toMatchObject({ code: "db_error", message: "SQLite all failed: no such table: factory_runs" });
+  }));
 });
 
 describe("the review queue's buckets", () => {
@@ -200,11 +200,11 @@ describe("the review queue's buckets", () => {
     expect([isRunBucket("paused"), isRunBucket("toString"), isRunBucket("")]).toEqual([true, false, false]);
   });
 
-  it("list the runs that they count", async () => {
+  it.effect("list the runs that they count", () => Effect.gen(function* () {
     const { db, ids, list } = setup(...RUN_STATUSES.map((status) => ({ id: status, status })), { id: "judged", status: "passed", human_verdict: "good" }, { id: "sent-back", status: "passed", human_verdict: "rewind" }, { id: "half", status: "running" }, { id: "ours", factory_id: SUPERVISOR_FACTORY_ID });
     db.insert(approvalGates).values({ id: "ap1", run_id: "half", factory_id: "f1", gate_id: "g", mode: "m", status: "pending", deferred_token: "t", created_at: "now" }).run();
-    const { bucketCounts } = await run(list.analytics());
-    const listed = Object.fromEntries(await Promise.all(RUN_BUCKETS.map(async (bucket) => [bucket, (await ids({ bucket })).sort()] as const)));
+    const { bucketCounts } = yield* list.analytics();
+    const listed = Object.fromEntries(yield* Effect.forEach(RUN_BUCKETS, (bucket) => Effect.map(ids({ bucket }), (rows) => [bucket, rows.sort()] as const), { concurrency: "unbounded" }));
     expect(listed).toMatchObject({
       "human-approval": ["half", "waiting-human-review"],
       unjudged: ["passed", "sent-back"],
@@ -214,15 +214,15 @@ describe("the review queue's buckets", () => {
       passed: ["judged", "passed", "sent-back"],
     });
     expect(bucketCounts).toEqual(Object.fromEntries(Object.entries(listed).map(([bucket, found]) => [bucket, found.length])));
-  });
+  }));
 });
 
 describe("the analytics", () => {
-  it("are zeros without a run", async () => {
-    expect(await run(setup({ factory_id: PROPOSAL_FACTORY_ID }).list.analytics())).toEqual({
+  it.effect("are zeros without a run", () => Effect.gen(function* () {
+    expect(yield* setup({ factory_id: PROPOSAL_FACTORY_ID }).list.analytics()).toEqual({
       bucketCounts: { "human-approval": 0, unjudged: 0, "in-flight": 0, queued: 0, paused: 0, passed: 0, all: 0 },
     });
-  });
+  }));
 });
 
 describe("what came of the runs of a time", () => {
@@ -237,7 +237,7 @@ describe("what came of the runs of a time", () => {
   };
   const scored = (minute: number, rubricScore: number | null, factory_id = "f1") => ["run_stage_completed", minute, { factory_id, payload_json: JSON.stringify({ ok: true, rubricScore }) }] as const;
 
-  it("is how each ended, at the moment that it did, by factory", async () => {
+  it.effect("is how each ended, at the moment that it did, by factory", () => Effect.gen(function* () {
     const { list } = withEvents(
       ["run_passed", 0],
       ["run_failed", 5],
@@ -254,45 +254,45 @@ describe("what came of the runs of a time", () => {
       // The end of the time is not in it.
       ["run_passed", 30],
     );
-    expect(await run(list.outcomes(at(0), at(30)))).toEqual([
+    expect(yield* list.outcomes(at(0), at(30))).toEqual([
       { factoryId: "f1", passed: 1, failed: 4, scores: null },
       { factoryId: "f2", passed: 1, failed: 0, scores: null },
     ]);
-    expect(await run(list.outcomes(at(31), at(59)))).toEqual([]);
-  });
+    expect(yield* list.outcomes(at(31), at(59))).toEqual([]);
+  }));
 
-  it("counts a run each time that it ended", async () => {
+  it.effect("counts a run each time that it ended", () => Effect.gen(function* () {
     const { list } = withEvents(["run_failed", 1], ["run_failed", 2], ["run_passed", 3]);
-    expect(await run(list.outcomes(at(0), at(30)))).toEqual([{ factoryId: "f1", passed: 1, failed: 2, scores: null }]);
-  });
+    expect(yield* list.outcomes(at(0), at(30))).toEqual([{ factoryId: "f1", passed: 1, failed: 2, scores: null }]);
+  }));
 
-  it("is what the judge gave, also a zero, and not what a step without a judge says", async () => {
+  it.effect("is what the judge gave, also a zero, and not what a step without a judge says", () => Effect.gen(function* () {
     const { list } = withEvents(scored(1, 90), scored(2, 0), scored(3, null), ["run_stage_completed", 4], scored(5, 72.5));
-    expect(await run(list.outcomes(at(0), at(30)))).toEqual([{ factoryId: "f1", passed: 0, failed: 0, scores: { count: 3, average: 162.5 / 3, lowest: 0, highest: 90 } }]);
-    expect(await run(list.outcomes(at(3), at(5)))).toEqual([{ factoryId: "f1", passed: 0, failed: 0, scores: null }]);
-  });
+    expect(yield* list.outcomes(at(0), at(30))).toEqual([{ factoryId: "f1", passed: 0, failed: 0, scores: { count: 3, average: 162.5 / 3, lowest: 0, highest: 90 } }]);
+    expect(yield* list.outcomes(at(3), at(5))).toEqual([{ factoryId: "f1", passed: 0, failed: 0, scores: null }]);
+  }));
 
-  it("goes by what the control plane saw, and not by what a program outside reported", async () => {
+  it.effect("goes by what the control plane saw, and not by what a program outside reported", () => Effect.gen(function* () {
     const [type, minute, row] = scored(1, 5);
     const { list } = withEvents(scored(1, 90), [type, minute, { ...row, source: "cli" }], [type, minute, { ...row, source: "studio-worker", factory_id: "f2" }]);
-    expect(await run(list.outcomes(at(0), at(30)))).toEqual([{ factoryId: "f1", passed: 0, failed: 0, scores: { count: 1, average: 90, lowest: 90, highest: 90 } }]);
-  });
+    expect(yield* list.outcomes(at(0), at(30))).toEqual([{ factoryId: "f1", passed: 0, failed: 0, scores: { count: 1, average: 90, lowest: 90, highest: 90 } }]);
+  }));
 
   it("is read by type and time, and never from all of the log", () => {
     const { raw, list } = withEvents(["run_passed", 0]);
     expect(plansOf(raw, () => Effect.runSync(list.outcomes(at(0), at(30))))).toEqual(["SEARCH factory_events USING INDEX idx_events_type (event_type=? AND occurred_at>? AND occurred_at<?)"]);
   });
 
-  it("has the pass marks of factories, each once, the lowest first", async () => {
+  it.effect("has the pass marks of factories, each once, the lowest first", () => Effect.gen(function* () {
     const { list, raw } = setup();
     withPassMark(raw);
-    expect(await run(list.passMarks(["f2", "f1", "unknown"]))).toEqual([72, 85]);
-    expect(await run(list.passMarks([]))).toEqual([]);
-  });
+    expect(yield* list.passMarks(["f2", "f1", "unknown"])).toEqual([72, 85]);
+    expect(yield* list.passMarks([])).toEqual([]);
+  }));
 
-  it("begins with the first run that is somebody's own", async () => {
+  it.effect("begins with the first run that is somebody's own", () => Effect.gen(function* () {
     const { list } = setup({ created_at: at(5) }, { created_at: at(3) }, { created_at: at(1), factory_id: SUPERVISOR_FACTORY_ID });
-    expect(await run(list.firstRunAt())).toBe(at(3));
-    expect(await run(setup().list.firstRunAt())).toBeNull();
-  });
+    expect(yield* list.firstRunAt()).toBe(at(3));
+    expect(yield* setup().list.firstRunAt()).toBeNull();
+  }));
 });
