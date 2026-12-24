@@ -75,6 +75,8 @@ describe("what is known of a try", () => {
     expect(told({ usage: answers })).toMatchObject({ billed: 0, listPrice: 700, unpriced: { billed: 0, listPrice: 0 } });
     // What a key paid is in the ledger, and is not counted again.
     expect(told({ billed: 300, usage: [...answers, { authMode: "api_key", listPriceMillicents: 300 }] })).toMatchObject({ billed: 300, listPrice: 1_000, unpriced: { billed: 0, listPrice: 0 } });
+    // So is what a service named that asks for neither a key nor a sign-in, such as a gateway.
+    expect(told({ billed: 300, usage: [{ authMode: "none", listPriceMillicents: 300 }] })).toMatchObject({ billed: 300, listPrice: 300 });
   });
 
   it("is not a price that nobody named, and so not nothing", () => {

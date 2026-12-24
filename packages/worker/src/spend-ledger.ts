@@ -1,5 +1,5 @@
 import type { ClaimSpendLimits, PaidCallLimits } from "@factorify/application/control-plane/worker";
-import type { StepUsage } from "@factorify/sdk/protocol";
+import { isNote, type StepUsage } from "@factorify/sdk/protocol";
 import type { OwedSpend } from "./owed-spend";
 import type { Spend } from "./runtime-config";
 
@@ -54,8 +54,9 @@ export const makeSpendLedger = (onOwed: (owed: ReadonlyArray<OwedSpend>) => void
       const before = owed.get(step);
       if (before === undefined) return;
       const { usage: _told, ...cost } = before;
-      // One that was stopped as its answer came may not have heard yet what that cost, and said nothing of it.
-      if (costMillicents === 0 && cost.costMillicents !== 0) owed.set(step, cost);
+      // A step that was stopped as its answer came may not have heard yet what that cost, and said nothing of it.
+      // For a note only an estimate is held, and that goes with what the job did cost.
+      if (costMillicents === 0 && cost.costMillicents !== 0 && !isNote(step)) owed.set(step, cost);
       else owed.delete(step);
       onOwed(stillOwed());
     },

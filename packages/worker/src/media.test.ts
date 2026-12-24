@@ -101,6 +101,17 @@ describe("generate on a worker", () => {
     expect(ledger.total()).toBe(4000);
   });
 
+  it.each([
+    ["the provider had no room for it", { behaviour: () => "busy" }],
+    ["it turned out to be free", { answers: "at-once", costMillicents: 0 }],
+  ] as const)("lets go of what was held for a job when %s", async (_, provider) => {
+    const flow = workflow("film", options, () => clip("clip", "Low tide"));
+    const { attempt, ledger } = machine({ media: [fakeMedia(provider)] });
+    await attempt(flow, memoryRun({ workflow: flow, input: null }));
+    expect(ledger.owed()).toEqual([]);
+    expect(ledger.total()).toBe(0);
+  });
+
   // @spec INV-DISPATCH-031
   it("puts the run down before a job that would pass what is left of the day", async () => {
     const flow = workflow("film", options, () => clip("clip", "Low tide"));
