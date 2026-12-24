@@ -1,7 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
-import { Schema } from "effect";
-import { describe, expect, it } from "vitest";
-import { run } from "@factorify/testing/testing";
+import { describe, expect, it } from "@effect/vitest";
+import { Effect, Schema } from "effect";
 import { makeDurableWorkflow } from "./durable-workflow";
 import { requestRunCancel, terminateRun } from "./run-cancellation";
 import { closeRunScope, MAX_WORKFLOW_DEPTH, pendingCancelRequest } from "./run-scope";
@@ -42,11 +41,11 @@ const cancel = (db: ReturnType<typeof openDurableWorkflowDb>["db"], runId: strin
 
 describe("run cancellation", () => {
   // @spec INV-DUR-007
-  it("cancels a queued, sleeping, paused or review-held run at once, off any worker, naming actor and reason", async () => {
+  it.effect("cancels a queued, sleeping, paused or review-held run at once, off any worker, naming actor and reason", () => Effect.gen(function* () {
     for (const status of ["queued", "sleeping", "paused", "waiting-human-review"]) {
       const { raw, db } = openDurableWorkflowDb();
       seedRun(raw, { id: "r1", status });
-      const out = await run(cancel(db, "r1"));
+      const out = yield* cancel(db, "r1");
       expect(out.status).toBe("cancelled");
       expect(runState(raw, "r1")).toMatchObject({ status: "cancelled", leased_by_worker: null, lease_expires_at: null });
       expect(eventsOf(raw, "r1")).toMatchObject([
@@ -61,32 +60,32 @@ describe("run cancellation", () => {
       ]);
       expect(signalsOf(raw, "r1")).toEqual([]);
     }
-  });
+  }));
 
   // @spec INV-DUR-007, INV-DUR-008
-  it("supersedes a review-held run's pending gate and times out its approval waiter in the cancel", async () => {
+  it.effect("supersedes a review-held run's pending gate and times out its approval waiter in the cancel", () => Effect.gen(function* () {
     const { raw, db } = openDurableWorkflowDb();
     seedRun(raw, { id: "r1", status: "running" });
     const workflow = makeDurableWorkflow(db);
     expect(holdAtReview(db, { runId: "r1", gateId: "review" })).not.toBe("");
     expect(runState(raw, "r1").status).toBe("waiting-human-review");
 
-    await run(cancel(db, "r1"));
+    yield* cancel(db, "r1");
     expect(runState(raw, "r1").status).toBe("cancelled");
-    expect(await run(workflow.listPendingApprovals())).toEqual([]);
+    expect(yield* workflow.listPendingApprovals()).toEqual([]);
     expect(signalsOf(raw, "r1").map((signal) => signal.status)).toEqual(["timed_out"]);
-  });
+  }));
 
   // @spec INV-DUR-007
-  it("records one durable cancel request on a running run and leaves its lease in place", async () => {
+  it.effect("records one durable cancel request on a running run and leaves its lease in place", () => Effect.gen(function* () {
     const { raw, db } = openDurableWorkflowDb();
     seedRun(raw, { id: "r1", status: "running" });
     seedActivity(raw, "a1", "r1", "running");
     const before = runState(raw, "r1");
 
-    const first = await run(cancel(db, "r1"));
+    const first = yield* cancel(db, "r1");
     expect(first).toMatchObject({ status: "cancel_requested", fromStatus: "running", duplicate: false });
-    const second = await run(cancel(db, "r1", "asked again"));
+    const second = yield* cancel(db, "r1", "asked again");
     expect(second).toMatchObject({ status: "cancel_requested", duplicate: true, events: [] });
     expect(second.status === "cancel_requested" && first.status === "cancel_requested" && second.signal.id).toBe(
       first.status === "cancel_requested" && first.signal.id,
@@ -101,15 +100,15 @@ describe("run cancellation", () => {
     ]);
     // The run is still running: its activities are left to the worker until the attempt completes.
     expect(activityStatuses(raw, "r1")).toEqual({ a1: "running" });
-  });
+  }));
 
   // @spec INV-DUR-007, INV-DUR-008
-  it("closes a cancel-requested run when its attempt completes: the request is consumed and its scope closed", async () => {
+  it.effect("closes a cancel-requested run when its attempt completes: the request is consumed and its scope closed", () => Effect.gen(function* () {
     const { raw, db } = openDurableWorkflowDb();
     seedRun(raw, { id: "r1", status: "running" });
     seedRun(raw, { id: "c1", status: "queued", parent: "r1" });
     seedActivity(raw, "a1", "r1", "running");
-    await run(cancel(db, "r1"));
+    yield* cancel(db, "r1");
 
     // The completion moves the run to cancelled, where its children follow their parent-close
     // policy (INV-DUR-026), and then closes its scope in the same transaction.
@@ -131,38 +130,38 @@ describe("run cancellation", () => {
     expect(completion.ok && completion.relatedEvents.map((event) => [event.runId, event.eventType])).toEqual([
       ["c1", "run_cancelled"],
     ]);
-  });
+  }));
 
   // @spec INV-DUR-007
-  it("refuses to cancel a finished run with conflict and an unknown run with not_found, writing nothing", async () => {
+  it.effect("refuses to cancel a finished run with conflict and an unknown run with not_found, writing nothing", () => Effect.gen(function* () {
     const { raw, db } = openDurableWorkflowDb();
     for (const status of ["passed", "failed", "rejected", "cancelled", "terminated", "timed_out"]) {
       seedRun(raw, { id: status, status });
-      expect(await failureCode(cancel(db, status))).toBe("conflict");
+      expect(yield* failureCode(cancel(db, status))).toBe("conflict");
       expect(runState(raw, status).status).toBe(status);
       expect(eventsOf(raw, status)).toEqual([]);
       expect(signalsOf(raw, status)).toEqual([]);
     }
-    expect(await failureCode(cancel(db, "missing"))).toBe("not_found");
-  });
+    expect(yield* failureCode(cancel(db, "missing"))).toBe("not_found");
+  }));
 
   // @spec INV-DUR-007
-  it("refuses a client signal that uses the reserved __ prefix, storing nothing", async () => {
+  it.effect("refuses a client signal that uses the reserved __ prefix, storing nothing", () => Effect.gen(function* () {
     const { raw, db } = openDurableWorkflowDb();
     seedRun(raw, { id: "r1", status: "running" });
     const workflow = makeDurableWorkflow(db);
     for (const signalName of ["__cancel", " __cancel", "__anything"]) {
-      expect(await failureCode(workflow.sendSignal({ runId: "r1", signalName, limits: signalLimits }))).toBe(
+      expect(yield* failureCode(workflow.sendSignal({ runId: "r1", signalName, limits: signalLimits }))).toBe(
         "bad_request",
       );
     }
     expect(signalsOf(raw, "r1")).toEqual([]);
-  });
+  }));
 });
 
 describe("cancellation propagation", () => {
   // @spec INV-DUR-008, INV-DUR-026
-  it("cancels the run's open activities and every open run below it, in the cancel's transaction", async () => {
+  it.effect("cancels the run's open activities and every open run below it, in the cancel's transaction", () => Effect.gen(function* () {
     const { raw, db } = openDurableWorkflowDb();
     seedRun(raw, { id: "root", status: "queued" });
     seedActivity(raw, "a1", "root", "scheduled");
@@ -175,7 +174,7 @@ describe("cancellation propagation", () => {
     seedRun(raw, { id: "grandchild", status: "running", parent: "child" });
     seedRun(raw, { id: "great", status: "sleeping", parent: "grandchild" });
 
-    const out = await run(cancel(db, "root"));
+    const out = yield* cancel(db, "root");
 
     expect(activityStatuses(raw, "root")).toEqual({ a1: "cancelled", a2: "cancelled", a3: "completed", a4: "failed" });
     expect(activityStatuses(raw, "child")).toEqual({ c1: "cancelled" });
@@ -206,28 +205,28 @@ describe("cancellation propagation", () => {
       ["great", "run_cancelled"],
       ["root", "run_cancelled"],
     ]);
-  });
+  }));
 
   // @spec INV-DUR-026
-  it("stops at MAX_WORKFLOW_DEPTH levels and visits each run once when parent links loop", async () => {
+  it.effect("stops at MAX_WORKFLOW_DEPTH levels and visits each run once when parent links loop", () => Effect.gen(function* () {
     const { raw, db } = openDurableWorkflowDb();
     seedRun(raw, { id: "d0", status: "queued" });
     for (let depth = 1; depth <= MAX_WORKFLOW_DEPTH + 1; depth += 1) {
       seedRun(raw, { id: `d${depth}`, status: "queued", parent: `d${depth - 1}` });
     }
-    await run(cancel(db, "d0"));
+    yield* cancel(db, "d0");
     expect(runState(raw, `d${MAX_WORKFLOW_DEPTH}`).status).toBe("cancelled");
     expect(runState(raw, `d${MAX_WORKFLOW_DEPTH + 1}`).status).toBe("queued");
 
     seedRun(raw, { id: "x", status: "queued", parent: "y" });
     seedRun(raw, { id: "y", status: "running", parent: "x" });
-    await run(cancel(db, "x"));
+    yield* cancel(db, "x");
     expect(runState(raw, "x").status).toBe("cancelled");
     expect(signalsOf(raw, "y")).toHaveLength(1);
-  });
+  }));
 
   // @spec INV-DUR-008
-  it("rolls the whole cancel back when propagation fails, leaving run, activities and children unchanged", async () => {
+  it.effect("rolls the whole cancel back when propagation fails, leaving run, activities and children unchanged", () => Effect.gen(function* () {
     const { raw, db } = openDurableWorkflowDb();
     seedRun(raw, { id: "root", status: "queued" });
     seedActivity(raw, "a1", "root", "scheduled");
@@ -235,22 +234,22 @@ describe("cancellation propagation", () => {
     raw.exec(`CREATE TRIGGER refuse_child BEFORE UPDATE ON factory_runs WHEN OLD.id = 'child'
       BEGIN SELECT RAISE(ABORT, 'refused'); END`);
 
-    expect(await failureCode(cancel(db, "root"))).toBe("db_error");
+    expect(yield* failureCode(cancel(db, "root"))).toBe("db_error");
     expect(runState(raw, "root").status).toBe("queued");
     expect(activityStatuses(raw, "root")).toEqual({ a1: "scheduled" });
     expect(eventsOf(raw, "root")).toEqual([]);
-  });
+  }));
 });
 
 describe("run termination", () => {
   // @spec INV-DUR-009
-  it("terminates a running run at once, clears its lease and records actor and reason in its event", async () => {
+  it.effect("terminates a running run at once, clears its lease and records actor and reason in its event", () => Effect.gen(function* () {
     const { raw, db } = openDurableWorkflowDb();
     seedRun(raw, { id: "r1", status: "running" });
     seedActivity(raw, "a1", "r1", "running");
-    await run(cancel(db, "r1"));
+    yield* cancel(db, "r1");
 
-    const out = await run(terminateRun(db, { runId: "r1", actor: "bob", reason: "runaway spend", at: AT }));
+    const out = yield* terminateRun(db, { runId: "r1", actor: "bob", reason: "runaway spend", at: AT });
     expect(out.fromStatus).toBe("running");
     expect(runState(raw, "r1")).toMatchObject({ status: "terminated", leased_by_worker: null, lease_expires_at: null });
     expect(eventsOf(raw, "r1")).toMatchObject([
@@ -266,23 +265,23 @@ describe("run termination", () => {
     ]);
     // The earlier cancel request is spent with the run.
     expect(signalsOf(raw, "r1").map((signal) => signal.status)).toEqual(["consumed"]);
-  });
+  }));
 
   // @spec INV-DUR-009
   // @spec INV-DUR-008
-  it("terminates any open run, requests cancellation below it, and refuses a second termination", async () => {
+  it.effect("terminates any open run, requests cancellation below it, and refuses a second termination", () => Effect.gen(function* () {
     for (const status of ["queued", "sleeping", "paused", "waiting-human-review"]) {
       const { raw, db } = openDurableWorkflowDb();
       seedRun(raw, { id: "r1", status });
       seedRun(raw, { id: "c1", status: "queued", parent: "r1" });
-      await run(terminateRun(db, { runId: "r1", actor: "bob", reason: "stop", at: AT }));
+      yield* terminateRun(db, { runId: "r1", actor: "bob", reason: "stop", at: AT });
       expect(runState(raw, "r1").status).toBe("terminated");
       expect(runState(raw, "c1").status).toBe("cancelled");
 
-      expect(await failureCode(terminateRun(db, { runId: "r1", actor: "bob", at: AT }))).toBe("conflict");
+      expect(yield* failureCode(terminateRun(db, { runId: "r1", actor: "bob", at: AT }))).toBe("conflict");
       expect(eventsOf(raw, "r1").map((event) => event.type)).toEqual(["run_terminated"]);
     }
     const { db } = openDurableWorkflowDb();
-    expect(await failureCode(terminateRun(db, { runId: "missing", actor: "bob", at: AT }))).toBe("not_found");
-  });
+    expect(yield* failureCode(terminateRun(db, { runId: "missing", actor: "bob", at: AT }))).toBe("not_found");
+  }));
 });

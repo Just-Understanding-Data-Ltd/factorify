@@ -1,11 +1,10 @@
+import { describe, expect, expectTypeOf, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
-import { describe, expect, expectTypeOf, it } from "vitest";
 import { Agent, ArtifactSchema, defineFactory, definePlugin, type Factory, FileOf, humanReview, isWorkflow, runChild, type StepFailed, TextOf, workflow, type WorkflowRun } from "./index";
 import type { Settings } from "./arm-settings";
 import { fieldsOf, whyItDoesNotFit } from "./protocol";
 import { testWorkflow, type WorkflowTest } from "./testing";
 
-const run = Effect.runPromise;
 const Writer = Agent("writer", { instructions: "Write plainly" });
 const Critic = Agent("critic");
 
@@ -97,17 +96,15 @@ describe("defineFactory", () => {
   });
 
   // @spec INV-WF-122
-  it("holds a workflow to the type of file that it says it makes", () =>
-    run(
-      Effect.gen(function* () {
-        const file = { uri: "memory://film.mp4", sha256: "0", bytes: 1 };
-        const film = (mimeType: string) => workflow("film", { version: 1, input: Schema.Null, output: FileOf("video/mp4", "video/webm") }, () => Effect.succeed({ ...file, mimeType }));
-        expect((yield* testWorkflow(film("video/webm"), { input: null })).state()).toMatchObject({ status: "finished", value: { mimeType: "video/webm" } });
-        const other = yield* testWorkflow(film("image/png"), { input: null });
-        expect(other.state()).toMatchObject({ status: "failed", error: { signature: "value_not_json" } });
-        expect(whyItFailed(other)).toContain('"video/mp4" | "video/webm"');
-      }),
-    ));
+  it.effect("holds a workflow to the type of file that it says it makes", () =>
+    Effect.gen(function* () {
+      const file = { uri: "memory://film.mp4", sha256: "0", bytes: 1 };
+      const film = (mimeType: string) => workflow("film", { version: 1, input: Schema.Null, output: FileOf("video/mp4", "video/webm") }, () => Effect.succeed({ ...file, mimeType }));
+      expect((yield* testWorkflow(film("video/webm"), { input: null })).state()).toMatchObject({ status: "finished", value: { mimeType: "video/webm" } });
+      const other = yield* testWorkflow(film("image/png"), { input: null });
+      expect(other.state()).toMatchObject({ status: "failed", error: { signature: "value_not_json" } });
+      expect(whyItFailed(other)).toContain('"video/mp4" | "video/webm"');
+    }));
 
   it("gives everything else the names and ids that it is given", () => {
     const factory = defineFactory({
@@ -223,36 +220,30 @@ describe("a factory in the old form", () => {
 describe("the settings of a run", () => {
   const made = (arm: Schema.JsonObject, armId?: string) => Effect.map(testWorkflow(article, { input: {}, arm, ...(armId === undefined ? {} : { armId }) }), (test) => test.state());
 
-  it("are those of its arm, with defaults for what it leaves out", () =>
-    run(
-      Effect.gen(function* () {
-        expect(yield* made({ tone: "dry", model: "sonnet", provider: "claude", left: "over" })).toEqual({ status: "finished", value: "300 dry words for everybody" });
-        expect(yield* made({ tone: "direct", words: 20 })).toMatchObject({ value: "20 direct words for everybody" });
-      }),
-    ));
+  it.effect("are those of its arm, with defaults for what it leaves out", () =>
+    Effect.gen(function* () {
+      expect(yield* made({ tone: "dry", model: "sonnet", provider: "claude", left: "over" })).toEqual({ status: "finished", value: "300 dry words for everybody" });
+      expect(yield* made({ tone: "direct", words: 20 })).toMatchObject({ value: "20 direct words for everybody" });
+    }));
 
   // @spec INV-WF-120
-  it("end the run before it does anything when the arm does not fit, and say which arm, which setting and what is allowed", () =>
-    run(
-      Effect.gen(function* () {
-        const failed = (message: string) => ({ status: "failed", error: { step: "arm", signature: "arm_malformed", message } });
-        expect(yield* made({ tone: "bold" }, "arm-1")).toEqual(failed('The arm "arm-1" does not fit short-article@3: "tone" is "bold". Expected "direct" | "dry"'));
-        expect(yield* made({}, "default")).toEqual(failed('A run without an arm does not fit short-article@3: "tone" is not set. Expected "direct" | "dry"'));
-        // An older control plane does not say which arm it is.
-        expect(yield* made({ tone: 3, words: "many" })).toEqual(
-          failed(`The run's arm does not fit short-article@3: "tone" is 3. Expected "direct" | "dry"; "words" is "many". Expected number`),
-        );
-      }),
-    ));
+  it.effect("end the run before it does anything when the arm does not fit, and say which arm, which setting and what is allowed", () =>
+    Effect.gen(function* () {
+      const failed = (message: string) => ({ status: "failed", error: { step: "arm", signature: "arm_malformed", message } });
+      expect(yield* made({ tone: "bold" }, "arm-1")).toEqual(failed('The arm "arm-1" does not fit short-article@3: "tone" is "bold". Expected "direct" | "dry"'));
+      expect(yield* made({}, "default")).toEqual(failed('A run without an arm does not fit short-article@3: "tone" is not set. Expected "direct" | "dry"'));
+      // An older control plane does not say which arm it is.
+      expect(yield* made({ tone: 3, words: "many" })).toEqual(
+        failed(`The run's arm does not fit short-article@3: "tone" is 3. Expected "direct" | "dry"; "words" is "many". Expected number`),
+      );
+    }));
 
-  it("may hold objects, and a fault inside one is named by its place", () =>
-    run(
-      Effect.gen(function* () {
-        const spoken = workflow("spoken", { version: 1, input: Schema.Null, settings: { voice: Schema.Struct({ name: Schema.String, speed: Schema.Finite }) } }, (_, { settings }) => Effect.succeed(settings.voice.name));
-        const test = yield* testWorkflow(spoken, { input: null, arm: { voice: { name: "Ada", speed: "fast" } } });
-        expect(whyItFailed(test)).toContain('"voice" is {"name":"Ada","speed":"fast"}. Expected number at ["speed"]');
-      }),
-    ));
+  it.effect("may hold objects, and a fault inside one is named by its place", () =>
+    Effect.gen(function* () {
+      const spoken = workflow("spoken", { version: 1, input: Schema.Null, settings: { voice: Schema.Struct({ name: Schema.String, speed: Schema.Finite }) } }, (_, { settings }) => Effect.succeed(settings.voice.name));
+      const test = yield* testWorkflow(spoken, { input: null, arm: { voice: { name: "Ada", speed: "fast" } } });
+      expect(whyItFailed(test)).toContain('"voice" is {"name":"Ada","speed":"fast"}. Expected number at ["speed"]');
+    }));
 });
 
 describe("a child run of a factory", () => {
@@ -263,26 +254,24 @@ describe("a child run of a factory", () => {
     arms: { warm: { settings: { look: "warm" } }, cold: { id: "arm-cold", settings: { look: "cold" } } },
   });
 
-  it("takes its input and one of its arms, and answers with what its workflow returns", () =>
-    run(
-      Effect.gen(function* () {
-        const at = new Date("2026-02-03T00:00:00.000Z");
-        const film = workflow("film", { version: 1, input: Schema.Null, output: Schema.Int }, () =>
-          Effect.gen(function* () {
-            const cold = yield* runChild("cold", clips, { title: "Opening", input: { at }, arm: "cold", parentClosePolicy: "abandon" });
-            const any = yield* runChild("any", clips, { title: "Ending", input: { at } });
-            return cold.seconds + any.seconds;
-          }),
-        );
-        const test = yield* testWorkflow(film, { input: null });
-        const wait = { kind: "child", factoryId: "clips", input: { at: at.toISOString() } };
-        expect(test.entries()[0]?.wait).toEqual({ ...wait, name: "cold", title: "Opening", armId: "arm-cold", parentClosePolicy: "abandon" });
-        yield* test.finishChild("cold", { seconds: 5 });
-        // Without an arm, the factory's bandit chooses one.
-        expect(test.entries()[1]?.wait).toEqual({ ...wait, name: "any", title: "Ending" });
-        expect(yield* test.finishChild("any", { seconds: 7 })).toEqual({ status: "finished", value: 12 });
-      }),
-    ));
+  it.effect("takes its input and one of its arms, and answers with what its workflow returns", () =>
+    Effect.gen(function* () {
+      const at = new Date("2026-02-03T00:00:00.000Z");
+      const film = workflow("film", { version: 1, input: Schema.Null, output: Schema.Int }, () =>
+        Effect.gen(function* () {
+          const cold = yield* runChild("cold", clips, { title: "Opening", input: { at }, arm: "cold", parentClosePolicy: "abandon" });
+          const any = yield* runChild("any", clips, { title: "Ending", input: { at } });
+          return cold.seconds + any.seconds;
+        }),
+      );
+      const test = yield* testWorkflow(film, { input: null });
+      const wait = { kind: "child", factoryId: "clips", input: { at: at.toISOString() } };
+      expect(test.entries()[0]?.wait).toEqual({ ...wait, name: "cold", title: "Opening", armId: "arm-cold", parentClosePolicy: "abandon" });
+      yield* test.finishChild("cold", { seconds: 5 });
+      // Without an arm, the factory's bandit chooses one.
+      expect(test.entries()[1]?.wait).toEqual({ ...wait, name: "any", title: "Ending" });
+      expect(yield* test.finishChild("any", { seconds: 7 })).toEqual({ status: "finished", value: 12 });
+    }));
 });
 
 describe("types", () => {

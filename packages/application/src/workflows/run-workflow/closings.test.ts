@@ -1,6 +1,7 @@
 /** How the work of a run was approved, as it is kept when the run ends. */
+import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach } from "vitest";
 import { runClosings } from "@domains/factory-runs/schema";
 import { run } from "@factorify/testing/testing";
 import { applyApproval, setApproval } from "../../features/factories/use-cases";
@@ -18,7 +19,7 @@ const closings = (runId: string) =>
 
 describe("how the work of a run was approved", () => {
   // @spec INV-DUR-074
-  it("is by a person, by the factory's rule, by nobody yet, or without any review", () => run(Effect.gen(function* () {
+  it.effect("is by a person, by the factory's rule, by nobody yet, or without any review", () => Effect.gen(function* () {
     const byPerson = yield* t.begin("person", "fac");
     yield* byPerson.ask(review("ok"));
     yield* byPerson.waitFor("ok");
@@ -46,10 +47,10 @@ describe("how the work of a run was approved", () => {
       "1 passed nobody_yet",
       "1 passed no_review",
     ]);
-  })));
+  }));
 
   // @spec INV-DUR-074
-  it("is what was so at the last review, whoever approves the factory's work by the end", () => run(Effect.gen(function* () {
+  it.effect("is what was so at the last review, whoever approves the factory's work by the end", () => Effect.gen(function* () {
     const choose = (factoryId: string, mode: "auto_approve" | "review_after") => setApproval.run(t.deps, { factoryId, mode });
     const early = yield* t.begin("early", "after");
     yield* early.judge("judge", 20);
@@ -77,10 +78,10 @@ describe("how the work of a run was approved", () => {
     yield* (yield* t.take("held")).finish();
 
     expect(["early", "ruled", "both", "held"].flatMap(closings)).toEqual(["1 passed nobody_yet", "1 passed rule", "1 passed rule", "1 passed nobody_yet"]);
-  })));
+  }));
 
   // @spec INV-DUR-074
-  it("is not said of work that did not pass, and is found anew when a run that was sent back passes again", () => run(Effect.gen(function* () {
+  it.effect("is not said of work that did not pass, and is found anew when a run that was sent back passes again", () => Effect.gen(function* () {
     const rejected = yield* t.begin("rejected", "fac");
     yield* rejected.ask(review("ok"));
     yield* rejected.waitFor("ok");
@@ -98,5 +99,5 @@ describe("how the work of a run was approved", () => {
     yield* t.resume("twice", "write");
     yield* (yield* t.take("twice")).finish();
     expect(closings("twice")).toEqual(["1 passed person", "2 passed no_review"]);
-  })));
+  }));
 });

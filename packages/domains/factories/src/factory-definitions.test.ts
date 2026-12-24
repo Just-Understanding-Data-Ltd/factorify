@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@effect/vitest";
+import { Effect } from "effect";
 import { BUILT_IN_FACTORIES } from "@domains/factory-runs";
-import { openTestDb, run } from "@factorify/testing/testing";
+import { openTestDb } from "@factorify/testing/testing";
 import { approvalOf, chooseApproval, makeFactoryDefinitions, upsertFactory } from "./factory-definitions";
 import { factories } from "./schema";
 
@@ -33,17 +34,17 @@ const setup = () => {
 };
 
 describe("a factory that a vertical declares", () => {
-  it("is stored as it is given, and one without a score to approve by has none", async () => {
+  it.effect("is stored as it is given, and one without a score to approve by has none", () => Effect.gen(function* () {
     const { db, definitions } = setup();
     upsertFactory(db, declared);
-    expect(await run(definitions.find("news"))).toEqual({ ...declared, ...notDeclared });
+    expect(yield* definitions.find("news")).toEqual({ ...declared, ...notDeclared });
     // The table's own default is 88, which nobody asked for.
     upsertFactory(db, { ...declared, id: "plain", auto_approve_min_score: null });
-    expect((await run(definitions.find("plain")))?.auto_approve_min_score).toBeNull();
-  });
+    expect((yield* definitions.find("plain"))?.auto_approve_min_score).toBeNull();
+  }));
 
   // @spec INV-WF-107
-  it("replaces all of what it was but what a person chose, and no other factory", async () => {
+  it.effect("replaces all of what it was but what a person chose, and no other factory", () => Effect.gen(function* () {
     const { db, definitions } = setup();
     upsertFactory(db, declared);
     upsertFactory(db, { ...declared, id: "other" });
@@ -53,9 +54,9 @@ describe("a factory that a vertical declares", () => {
       plugin_id: "desk", workflow_name: null, workflow_version: null, agents_json: "[]", payload_schema_json: "{}", reward_json: null, improve_json: null, supervisor_json: null, unit_name: null, updated_at: "later",
     };
     upsertFactory(db, next);
-    expect(await run(definitions.find("news"))).toEqual({ ...next, chosen_approval_mode: "auto_approve", chosen_auto_approve_min_score: 70 });
-    expect(await run(definitions.find("other"))).toEqual({ ...declared, ...notDeclared, id: "other" });
-  });
+    expect(yield* definitions.find("news")).toEqual({ ...next, chosen_approval_mode: "auto_approve", chosen_auto_approve_min_score: 70 });
+    expect(yield* definitions.find("other")).toEqual({ ...declared, ...notDeclared, id: "other" });
+  }));
 });
 
 describe("who approves a factory's work", () => {
@@ -72,24 +73,24 @@ describe("who approves a factory's work", () => {
     expect(approvalOf({ ...row, approval_mode: "manual" })).toMatchObject({ mode: "needs_human_approve" });
   });
 
-  it("is chosen for one factory, and put back, and for none that there is not", async () => {
+  it.effect("is chosen for one factory, and put back, and for none that there is not", () => Effect.gen(function* () {
     const { db, definitions } = setup();
     upsertFactory(db, declared);
     upsertFactory(db, { ...declared, id: "other" });
     chooseApproval(db, "news", { mode: "review_after", minScore: null });
-    expect((await run(definitions.list())).map(({ id, ...rest }) => [id, approvalOf(rest).mode])).toEqual([["news", "review_after"], ["other", "auto_approve"]]);
+    expect((yield* definitions.list()).map(({ id, ...rest }) => [id, approvalOf(rest).mode])).toEqual([["news", "review_after"], ["other", "auto_approve"]]);
     chooseApproval(db, "news", undefined);
-    expect(await run(definitions.find("news"))).toEqual({ ...declared, ...notDeclared });
+    expect(yield* definitions.find("news")).toEqual({ ...declared, ...notDeclared });
     expect(chooseApproval(db, "nobody", undefined)).toBe(false);
-  });
+  }));
 });
 
-it("lists every factory but Factorify's own by id, and finds one by exactly its id", async () => {
+it.effect("lists every factory but Factorify's own by id, and finds one by exactly its id", () => Effect.gen(function* () {
   const { db, definitions } = setup();
-  expect(await run(definitions.list())).toEqual([]);
+  expect(yield* definitions.list()).toEqual([]);
   for (const id of ["b", ...BUILT_IN_FACTORIES, "a_", "é", "ab"]) upsertFactory(db, { ...declared, id });
-  expect((await run(definitions.list())).map(({ id }) => id)).toEqual(["a_", "ab", "b", "é"]);
+  expect((yield* definitions.list()).map(({ id }) => id)).toEqual(["a_", "ab", "b", "é"]);
   for (const id of BUILT_IN_FACTORIES) expect(chooseApproval(db, id, { mode: "review_after", minScore: null })).toBe(false);
-  expect((await run(definitions.find("a_")))?.id).toBe("a_");
-  expect(await run(definitions.find("a%"))).toBeUndefined();
-});
+  expect((yield* definitions.find("a_"))?.id).toBe("a_");
+  expect(yield* definitions.find("a%")).toBeUndefined();
+}));

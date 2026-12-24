@@ -1,6 +1,6 @@
+import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
-import { describe, expect, it } from "vitest";
-import { openTestDb, run } from "@factorify/testing/testing";
+import { openTestDb } from "@factorify/testing/testing";
 import { factoryRuns } from "@domains/factory-runs/schema";
 import { insertRuns } from "@domains/factory-runs/testing";
 import {
@@ -33,20 +33,18 @@ const upsert = {
 
 describe("agent sessions", () => {
   // An older worker or script still says "acp" for Antigravity.
-  it("stores a session under its protocol's present name", async () => {
+  it.effect("stores a session under its protocol's present name", () => Effect.gen(function* () {
     const { db, sessions } = setup();
-    await run(sessions.upsert({ ...upsert, protocol: "acp" }));
+    yield* sessions.upsert({ ...upsert, protocol: "acp" });
     openRunSession(db, { sessionId: "ses_2", runId: "run_1", stageId: "generate", protocol: "acp", providerId: "agy", nativeSessionId: "", at: "2026-01-01T00:00:00Z" });
-    for (const id of ["ses_1", "ses_2"]) expect(await run(sessions.get(id))).toMatchObject({ protocol: "agy-stream-json" });
-  });
+    for (const id of ["ses_1", "ses_2"]) expect(yield* sessions.get(id)).toMatchObject({ protocol: "agy-stream-json" });
+  }));
 
-  it("a repeat upsert refreshes the native id and status, keeping the workspace unless one is named", async () => {
+  it.effect("a repeat upsert refreshes the native id and status, keeping the workspace unless one is named", () => Effect.gen(function* () {
     const { sessions } = setup();
-    await run(sessions.upsert(upsert));
-    await run(
-      sessions.upsert({ sessionId: "ses_1", protocol: "codex-app-server", providerId: "codex", nativeSessionId: "native-b", status: "completed" }),
-    );
-    expect(await run(sessions.get("ses_1"))).toMatchObject({
+    yield* sessions.upsert(upsert);
+    yield* sessions.upsert({ sessionId: "ses_1", protocol: "codex-app-server", providerId: "codex", nativeSessionId: "native-b", status: "completed" });
+    expect(yield* sessions.get("ses_1")).toMatchObject({
       run_id: "run_1",
       stage_id: "generate",
       protocol: "claude-agent-rpc",
@@ -58,27 +56,27 @@ describe("agent sessions", () => {
       status: "completed",
     });
 
-    await run(sessions.upsert({ ...upsert, workspacePath: "/work/b" }));
-    expect((await run(sessions.get("ses_1")))?.workspace_path).toBe("/work/b");
-    expect((await run(sessions.get("ses_1")))?.status).toBe("active");
-  });
+    yield* sessions.upsert({ ...upsert, workspacePath: "/work/b" });
+    expect((yield* sessions.get("ses_1"))?.workspace_path).toBe("/work/b");
+    expect((yield* sessions.get("ses_1"))?.status).toBe("active");
+  }));
 
-  it("lists a run's sessions newest first, and the 100 most recent when no run is named", async () => {
+  it.effect("lists a run's sessions newest first, and the 100 most recent when no run is named", () => Effect.gen(function* () {
     const { db, sessions } = setup();
     for (let i = 0; i < 102; i += 1) {
       const at = new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString();
-      await db.insert(agentSessions).values(
+      yield* Effect.promise(() => db.insert(agentSessions).values(
         createAgentSessionsFactory({ session_id: `ses_${i}`, run_id: i < 2 ? "run_a" : "run_b", updated_at: at }),
-      );
+      ));
     }
-    expect((await run(sessions.list("run_a"))).map((s) => s.session_id)).toEqual(["ses_1", "ses_0"]);
-    const recent = await run(sessions.list());
+    expect((yield* sessions.list("run_a")).map((s) => s.session_id)).toEqual(["ses_1", "ses_0"]);
+    const recent = yield* sessions.list();
     expect(recent).toHaveLength(100);
     expect(recent[0]?.session_id).toBe("ses_101");
-    expect(await run(sessions.list(""))).toHaveLength(100);
-  });
+    expect(yield* sessions.list("")).toHaveLength(100);
+  }));
 
-  it("tells of each session in the list what its run makes, how long its agent worked and how much it has in mind", async () => {
+  it.effect("tells of each session in the list what its run makes, how long its agent worked and how much it has in mind", () => Effect.gen(function* () {
     const { db } = openTestDb(agentSessions, agentStreamItems, factoryRuns);
     const sessions = makeAgentSessions(db);
     const at = (second: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, second)).toISOString();
@@ -99,16 +97,16 @@ describe("agent sessions", () => {
     did("busy", 6, { item_type: "context_compaction", used_tokens: 7, max_tokens: 8 });
     did("busy", 7, { item_type: "message_delta", status: "inProgress" });
 
-    const listed = await run(sessions.listInDetail());
+    const listed = yield* sessions.listInDetail();
     const nothing = { run_title: null, run_status: null, worked_ms: null, working_since: null, used_tokens: null, max_tokens: null };
     expect(listed).toEqual([
       expect.objectContaining({ session_id: "busy", run_title: "How tides work", run_status: "running", worked_ms: 60_000, working_since: at(7), used_tokens: 120_000, max_tokens: 400_000 }),
       expect.objectContaining({ session_id: "cleaned-up", ...nothing }),
       expect.objectContaining({ session_id: "silent", ...nothing }),
     ]);
-    expect(listed).toMatchObject([...(await run(sessions.list()))]);
-    expect((await run(sessions.listInDetail("run_1"))).map(({ session_id }) => session_id)).toEqual(["busy"]);
-  });
+    expect(listed).toMatchObject([...(yield* sessions.list())]);
+    expect((yield* sessions.listInDetail("run_1")).map(({ session_id }) => session_id)).toEqual(["busy"]);
+  }));
 
   it("finds, opens and reactivates a run's sessions inside the caller's transaction", () => {
     const { db } = setup();
@@ -151,17 +149,17 @@ describe("agent sessions", () => {
     expect(latestRunSession(db, "run_1")?.session_id).toBe("ses_old");
   });
 
-  it("knows which runs have a conversation to go on with: one that its provider has named", async () => {
+  it.effect("knows which runs have a conversation to go on with: one that its provider has named", () => Effect.gen(function* () {
     const { db, sessions } = setup();
-    await run(sessions.upsert({ ...upsert, runId: "talked" }));
+    yield* sessions.upsert({ ...upsert, runId: "talked" });
     // It was asked, and nothing came of it before the worker was gone.
-    await run(sessions.upsert({ ...upsert, sessionId: "ses_2", nativeSessionId: "ses_2", runId: "silent" }));
+    yield* sessions.upsert({ ...upsert, sessionId: "ses_2", nativeSessionId: "ses_2", runId: "silent" });
     expect([...runsWithConversation(db, ["talked", "silent", "none"])]).toEqual(["talked"]);
     expect([...runsWithConversation(db, [])]).toEqual([]);
-  });
+  }));
 
-  it("reports a database failure as a db_error", async () => {
-    const exit = await Effect.runPromiseExit(makeAgentSessions(openTestDb().db).get("ses_1"));
+  it.effect("reports a database failure as a db_error", () => Effect.gen(function* () {
+    const exit = yield* Effect.exit(makeAgentSessions(openTestDb().db).get("ses_1"));
     expect(JSON.stringify(exit)).toContain('"code":"db_error"');
-  });
+  }));
 });

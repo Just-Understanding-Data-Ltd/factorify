@@ -1,8 +1,8 @@
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { describe, expect, it, onTestFinished, vi } from "@effect/vitest";
 import { guardsOf, isAlive, tempDir } from "@factorify/testing/testing";
-import { Effect } from "effect";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { Effect, Fiber } from "effect";
 import { type ControlPlaneClient, type ProviderCredential, WorkerClientError } from "./client";
 import { createWorkerOAuthManager, OAUTH_LIMITS } from "./oauth-driver";
 import { fakeProgram, linesOf } from "./testing";
@@ -44,7 +44,7 @@ const workerWith = (
   return {
     manager,
     told,
-    poll: () => Effect.runPromise(manager.pollAndDrive()),
+    poll: () => manager.pollAndDrive(),
     /** The first report of this state, once it has come. */
     hears: (status: string) =>
       vi.waitFor(() => {
@@ -66,55 +66,55 @@ const LINK = "https://www.cursor.com/loginDeepControl?a=1";
 const outOfReach = new WorkerClientError({ endpoint: "report", message: "Out of reach" });
 
 describe("a provider's sign-in", () => {
-  it("names the command to run when it needs somebody at the worker", async () => {
+  it.effect("names the command to run when it needs somebody at the worker", () => Effect.gen(function* () {
     const { poll, hears } = workerWith([starts({ protocol: "opencode-acp" })]);
-    await poll();
-    expect((await hears("failed"))?.detailMessage).toContain("opencode auth login");
-  });
+    yield* poll();
+    expect((yield* Effect.promise(() => hears("failed")))?.detailMessage).toContain("opencode auth login");
+  }));
 
-  it("says that the program is not there, whatever the system calls that", async () => {
+  it.effect("says that the program is not there, whatever the system calls that", () => Effect.gen(function* () {
     const { poll, hears } = workerWith([starts({ protocol: "cursor-acp" })]);
-    await poll();
-    expect((await hears("failed"))?.detailMessage).toBe("cursor-agent is not installed on this worker's machine.");
-  });
+    yield* poll();
+    expect((yield* Effect.promise(() => hears("failed")))?.detailMessage).toBe("cursor-agent is not installed on this worker's machine.");
+  }));
 
   // A second account begins with a new folder, and Codex refuses one that is not there.
-  it("makes the settings folder it is for, or says why it could not", async () => {
+  it.effect("makes the settings folder it is for, or says why it could not", () => Effect.gen(function* () {
     const homePath = join(tempDir(), "of-its-own", "cursor");
     const binaryPath = fakeProgram(tempDir(), "login", ['[ -d "$CURSOR_CONFIG_DIR" ]']);
     const { poll, hears } = workerWith([starts({ protocol: "cursor-acp", binaryPath, homePath }), { pendingFlows: [{ flowId: "flow-2", providerId: "p", protocol: "cursor-acp", authMethod: "oauth", homePath: join(binaryPath, "below"), binaryPath }] }]);
-    await poll();
-    expect(await hears("authenticated")).toMatchObject({ flowId: "flow-1" });
+    yield* poll();
+    expect(yield* Effect.promise(() => hears("authenticated"))).toMatchObject({ flowId: "flow-1" });
     expect(statSync(homePath).mode & 0o777).toBe(0o700);
-    await poll();
-    expect((await hears("failed"))?.detailMessage).toMatch(/^The settings folder .*login\/below could not be made: ENOTDIR/);
-  });
+    yield* poll();
+    expect((yield* Effect.promise(() => hears("failed")))?.detailMessage).toMatch(/^The settings folder .*login\/below could not be made: ENOTDIR/);
+  }));
 
   // One list of sites served every provider, so a program could show an operator a link to another vendor's.
-  it("shows only links on the provider's own sites", async () => {
+  it.effect("shows only links on the provider's own sites", () => Effect.gen(function* () {
     const { poll, told, hears } = workerWith([
       program(`echo 'https://claude.ai/x https://evil-cursor.com/x https://cursor.com.evil.example/x ${LINK}'`, "sleep 1"),
     ]);
-    await poll();
-    await hears("awaiting_code");
+    yield* poll();
+    yield* Effect.promise(() => hears("awaiting_code"));
     expect(told.flatMap(({ signInUrl }) => (signInUrl ? [signInUrl] : []))).toEqual([LINK]);
-  });
+  }));
 
-  it.each([
+  it.effect.each([
     ["right", "authenticated"],
     ["wrong", "failed"],
-  ])("gives its program the code that a person pasted, and reports how that ended: %s, %s", async (code, status) => {
+  ] as const)("gives its program the code that a person pasted, and reports how that ended: %s, %s", ([code, status]) => Effect.gen(function* () {
     const { poll, hears } = workerWith([program("IFS= read -r code", '[ "$code" = right ]'), pastes(` ${code}\n`)]);
-    await poll();
-    await poll();
-    expect(await hears(status)).toMatchObject({ flowId: "flow-1" });
-  });
+    yield* poll();
+    yield* poll();
+    expect(yield* Effect.promise(() => hears(status))).toMatchObject({ flowId: "flow-1" });
+  }));
 
   // It ran `agy login`, which waits for a browser on the worker's machine. "Code submitted" then stayed for ever.
-  it.each([
+  it.effect.each([
     ["4/right", "authenticated", "Signed in."],
     ["4/wrong", "failed", 'Signing in failed: token exchange failed: oauth2: "invalid_grant" "Bad Request". The code is wrong, too old or was used before.'],
-  ])("is the one of Antigravity, which ends once it has a code: %s, %s", async (code, status, detailMessage) => {
+  ] as const)("is the one of Antigravity, which ends once it has a code: %s, %s", ([code, status, detailMessage]) => Effect.gen(function* () {
     const dir = tempDir();
     fakeProgram(dir, "agy", [
       '[ "$*" = "login --no-browser" ] || exec sleep 20',
@@ -128,93 +128,93 @@ describe("a provider's sign-in", () => {
     ]);
     vi.stubEnv("PATH", `${dir}:/usr/bin:/bin`);
     const { poll, hears } = workerWith([starts({ protocol: "agy-stream-json" }), pastes(code)]);
-    await poll();
-    expect(await hears("awaiting_code")).toMatchObject({ signInUrl: "https://accounts.google.com/o/oauth2/auth?client_id=1&state=x", userCode: null });
-    await poll();
-    expect(await hears(status)).toMatchObject({ flowId: "flow-1", detailMessage });
-  });
+    yield* poll();
+    expect(yield* Effect.promise(() => hears("awaiting_code"))).toMatchObject({ signInUrl: "https://accounts.google.com/o/oauth2/auth?client_id=1&state=x", userCode: null });
+    yield* poll();
+    expect(yield* Effect.promise(() => hears(status))).toMatchObject({ flowId: "flow-1", detailMessage });
+  }));
 
   // The page said "login sign-in exited with code 1", and nothing of why.
-  it("tells why it failed though the program says so only as it ends", async () => {
+  it.effect("tells why it failed though the program says so only as it ends", () => Effect.gen(function* () {
     const { poll, hears } = workerWith([program("(sleep 0.3; echo 'Error: no such account' >&2) &", "exit 1")]);
-    await poll();
-    expect((await hears("failed"))?.detailMessage).toBe("Signing in failed: no such account.");
-  });
+    yield* poll();
+    expect((yield* Effect.promise(() => hears("failed")))?.detailMessage).toBe("Signing in failed: no such account.");
+  }));
 
-  it("says so when the program did not tell why it failed", async () => {
+  it.effect("says so when the program did not tell why it failed", () => Effect.gen(function* () {
     const { poll, hears } = workerWith([program("exit 3")]);
-    await poll();
-    expect((await hears("failed"))?.detailMessage).toBe("cursor-agent login ended with exit code 3 before anyone was signed in.");
-  });
+    yield* poll();
+    expect((yield* Effect.promise(() => hears("failed")))?.detailMessage).toBe("cursor-agent login ended with exit code 3 before anyone was signed in.");
+  }));
 
   // Each of these went on for ever, or for as long as nobody said a word about it.
-  it.each([
+  it.effect.each([
     ["asks for the code again", ["while IFS= read -r code; do echo 'Invalid code, paste it again:'; done"], { complaintMs: 100 }, "Signing in failed: Invalid code, paste it again."],
     ["does not say what became of the code", ["IFS= read -r code", "exec sleep 20"], { codeMs: 300 }, "cursor-agent login did not say whether it took the code."],
     ["shows no page to sign in on", ["echo 'Which account? [1/2]'", "exec sleep 20"], { pageMs: 400 }, 'cursor-agent login showed no page to sign in on. It last said "Which account? [1/2]".'],
     ["waits for a person who does not come", [`echo '${LINK}'`, "exec sleep 20"], { totalMs: 600 }, "Nobody finished this sign-in in time. Start it again."],
-  ] as const)("ends when its program %s", async (_, lines, limits, detailMessage) => {
+  ] as const)("ends when its program %s", ([, lines, limits, detailMessage]) => Effect.gen(function* () {
     const pidFile = join(tempDir(), "pid");
     const { poll, hears } = workerWith([program(`echo $$ > '${pidFile}'`, ...lines), pastes("abc")], { limits });
-    await poll();
-    if (!("pageMs" in limits) && !("totalMs" in limits)) await poll();
-    expect((await hears("failed"))?.detailMessage).toBe(detailMessage);
-    await vi.waitFor(() => expect(isAlive(Number(linesOf(pidFile)[0]))).toBe(false), { timeout: 4_000 });
-  });
+    yield* poll();
+    if (!("pageMs" in limits) && !("totalMs" in limits)) yield* poll();
+    expect((yield* Effect.promise(() => hears("failed")))?.detailMessage).toBe(detailMessage);
+    yield* Effect.promise(() => vi.waitFor(() => expect(isAlive(Number(linesOf(pidFile)[0]))).toBe(false), { timeout: 4_000 }));
+  }));
 });
 
 describe("a sign-in and the control plane", () => {
-  it("is ended when the control plane says that it is under way and this worker, started again since, has no such program", async () => {
+  it.effect("is ended when the control plane says that it is under way and this worker, started again since, has no such program", () => Effect.gen(function* () {
     const { poll, told, hears } = workerWith([{ openFlowIds: ["flow-9"] }]);
-    await poll();
-    expect(await hears("failed")).toMatchObject({ flowId: "flow-9", detailMessage: "The worker was started again during this sign-in. Start the sign-in again." });
+    yield* poll();
+    expect(yield* Effect.promise(() => hears("failed"))).toMatchObject({ flowId: "flow-9", detailMessage: "The worker was started again during this sign-in. Start the sign-in again." });
     expect(told).toHaveLength(1);
-  });
+  }));
 
   // The code was thrown away without a word.
-  it("is ended when a code comes for a program that this worker no longer has", async () => {
+  it.effect("is ended when a code comes for a program that this worker no longer has", () => Effect.gen(function* () {
     const { poll, hears } = workerWith([pastes("abc", "flow-9")]);
-    await poll();
-    expect(await hears("failed")).toMatchObject({ flowId: "flow-9" });
-  });
+    yield* poll();
+    expect(yield* Effect.promise(() => hears("failed"))).toMatchObject({ flowId: "flow-9" });
+  }));
 
-  it("is told again when the control plane did not hear how it ended, and then no more", async () => {
+  it.live("is told again when the control plane did not hear how it ended, and then no more", () => Effect.gen(function* () {
     let isReachable = false;
     const { poll, told, hears } = workerWith([{ ...program("exit 0"), openFlowIds: ["flow-1"] }, { openFlowIds: ["flow-1"] }, { openFlowIds: ["flow-1"] }], {
       onTheWay: () => (isReachable ? Effect.void : outOfReach),
     });
-    await poll();
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    yield* poll();
+    yield* Effect.sleep(500);
     expect(told).toEqual([]);
     isReachable = true;
-    await poll();
-    expect(await hears("authenticated")).toMatchObject({ flowId: "flow-1" });
+    yield* poll();
+    expect(yield* Effect.promise(() => hears("authenticated"))).toMatchObject({ flowId: "flow-1" });
     expect(told).toHaveLength(1);
-  });
+  }));
 
-  it("is told in the order in which it went", async () => {
+  it.effect("is told in the order in which it went", () => Effect.gen(function* () {
     const { poll, told, hears } = workerWith([program(`echo '${LINK}'`, "sleep 0.2", "exit 1")], {
       onTheWay: ({ status }) => (status === "awaiting_code" ? Effect.sleep("800 millis") : Effect.void),
     });
-    await poll();
-    await hears("failed");
+    yield* poll();
+    yield* Effect.promise(() => hears("failed"));
     expect(told.map(({ status }) => status)).toEqual(["awaiting_code", "failed"]);
-  });
+  }));
 
-  it.each([
+  it.effect.each([
     ["was cancelled", { cancelledFlowIds: ["flow-1"] }],
     ["has ended there", { openFlowIds: [] }],
-  ])("stops its program when it %s, and says nothing more of it", async (_, answer) => {
+  ] as const)("stops its program when it %s, and says nothing more of it", ([, answer]) => Effect.gen(function* () {
     const pidFile = join(tempDir(), "pid");
     const { poll, told, hears } = workerWith([{ ...program(`echo $$ > '${pidFile}'`, `echo '${LINK}'`, "exec sleep 20"), openFlowIds: ["flow-1"] }, answer]);
-    await poll();
-    await hears("awaiting_code");
-    await poll();
-    await vi.waitFor(() => expect(isAlive(Number(linesOf(pidFile)[0]))).toBe(false), { timeout: 4_000 });
+    yield* poll();
+    yield* Effect.promise(() => hears("awaiting_code"));
+    yield* poll();
+    yield* Effect.promise(() => vi.waitFor(() => expect(isAlive(Number(linesOf(pidFile)[0]))).toBe(false), { timeout: 4_000 }));
     expect(told).toHaveLength(1);
-  });
+  }));
 
-  it("is asked about once at a time, however slowly the control plane answers", async () => {
+  it.live("is asked about once at a time, however slowly the control plane answers", () => Effect.gen(function* () {
     let polls = 0;
     const { manager } = workerWith([]);
     const slow = createWorkerOAuthManager(
@@ -224,57 +224,57 @@ describe("a sign-in and the control plane", () => {
         updateOAuthFlow: () => Effect.void,
       },
       "w1",
-      (effect) => void Effect.runPromise(effect),
+      Effect.runForkWith(yield* Effect.context<never>()),
     );
-    const first = Effect.runPromise(slow.pollAndDrive());
-    await Effect.runPromise(slow.pollAndDrive());
-    await first;
+    const first = yield* Effect.forkChild(slow.pollAndDrive(), { startImmediately: true });
+    yield* slow.pollAndDrive();
+    yield* Fiber.join(first);
     expect(polls).toBe(1);
-    await Effect.runPromise(slow.pollAndDrive());
+    yield* slow.pollAndDrive();
     expect(polls).toBe(2);
     manager.stopAll();
-  });
+  }));
 });
 
 describe("the program of a sign-in", () => {
   /** Starts one that writes down its own pid and that of what it starts in the background, and then goes on like this. */
-  const signingIn = async (...then: ReadonlyArray<string>) => {
+  const signingIn = (...then: ReadonlyArray<string>) => Effect.gen(function* () {
     const pidFile = join(tempDir(), "pid");
     const driven = workerWith([program("trap '' TERM", "sleep 20 &", `echo "$$ $!" > '${pidFile}'`, ...then)]);
-    await driven.poll();
-    await vi.waitFor(() => expect(existsSync(pidFile) && readFileSync(pidFile, "utf8").trim()).toBeTruthy(), { timeout: 4_000 });
+    yield* driven.poll();
+    yield* Effect.promise(() => vi.waitFor(() => expect(existsSync(pidFile) && readFileSync(pidFile, "utf8").trim()).toBeTruthy(), { timeout: 4_000 }));
     const [pid = 0, helper = 0] = readFileSync(pidFile, "utf8").trim().split(" ").map(Number);
     return { ...driven, pid, helper };
-  };
+  });
 
   // Without a guard, the program of a worker that was killed stayed for ever, with what it had started.
   // @spec INV-DISPATCH-084
-  it("is not left behind when the worker stops, nor what it started, though they ignore SIGTERM", async () => {
-    const { manager, pid, helper } = await signingIn("wait");
+  it.effect("is not left behind when the worker stops, nor what it started, though they ignore SIGTERM", () => Effect.gen(function* () {
+    const { manager, pid, helper } = yield* signingIn("wait");
     expect(guardsOf(pid)).toHaveLength(1);
     manager.stopAll();
-    await vi.waitFor(() => expect([isAlive(pid), isAlive(helper), ...guardsOf(pid)]).toEqual([false, false]), { timeout: 2_000 });
-  });
+    yield* Effect.promise(() => vi.waitFor(() => expect([isAlive(pid), isAlive(helper), ...guardsOf(pid)]).toEqual([false, false]), { timeout: 2_000 }));
+  }));
 
   // It was waited for until whatever held its output had ended, and the sign-in was given up after five minutes.
-  it.each([
+  it.effect.each([
     ["exit 0", "authenticated"],
     ["exit 1", "failed"],
-  ])("has ended though something it started stays, such as a browser: %s, %s", async (end, status) => {
-    const { hears, pid, helper } = await signingIn(end);
-    await hears(status);
+  ] as const)("has ended though something it started stays, such as a browser: %s, %s", ([end, status]) => Effect.gen(function* () {
+    const { hears, pid, helper } = yield* signingIn(end);
+    yield* Effect.promise(() => hears(status));
     expect(guardsOf(pid)).toEqual([]);
     expect(isAlive(helper)).toBe(true);
     process.kill(helper, "SIGKILL");
-  });
+  }));
 
   // spawn throws at once for a program that is no program. That escaped from the poll and ended the worker, and the
   // sign-in stayed open: the worker that was started again met it at its next poll, and ended again.
-  it("fails its sign-in, and not the worker, when it cannot be started", async () => {
+  it.effect("fails its sign-in, and not the worker, when it cannot be started", () => Effect.gen(function* () {
     const { poll, hears } = workerWith([starts({ protocol: "claude-agent-rpc", binaryPath: "claude\u0000bad" })]);
-    await poll();
-    expect(await hears("failed")).toMatchObject({ flowId: "flow-1" });
-  });
+    yield* poll();
+    expect(yield* Effect.promise(() => hears("failed"))).toMatchObject({ flowId: "flow-1" });
+  }));
 });
 
 describe("who is signed in", () => {
@@ -300,7 +300,7 @@ describe("who is signed in", () => {
     const again = { instances: [instance("claude")] };
     const { poll, told } = workerWith([again, again, again, { instances: [instance("claude", "claude-agent-rpc", "2")] }], { limits: { lookAgainMs: 0 } });
     const look = async (times: number) => {
-      await poll();
+      await Effect.runPromise(poll());
       await vi.waitFor(() => expect(calls().filter((call) => call === "auth status")).toHaveLength(times), { timeout: 10_000 });
       // The look is over once its program has been read and the control plane was told.
       await new Promise((resolve) => setTimeout(resolve, 300));
@@ -314,45 +314,45 @@ describe("who is signed in", () => {
     expect(accounts(told)).toEqual(["claude: first@example.com", "claude: second@example.com", "claude: second@example.com"]);
   });
 
-  it("is not asked at every poll", async () => {
+  it.live("is not asked at every poll", () => Effect.gen(function* () {
     const { calls } = machine();
     const again = { instances: [instance("claude")] };
     const { poll, told } = workerWith([again, again]);
-    await poll();
-    await vi.waitFor(() => expect(accounts(told)).toHaveLength(1), { timeout: 10_000 });
-    await poll();
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    yield* poll();
+    yield* Effect.promise(() => vi.waitFor(() => expect(accounts(told)).toHaveLength(1), { timeout: 10_000 }));
+    yield* poll();
+    yield* Effect.sleep(300);
     expect(calls().filter((call) => call === "auth status")).toHaveLength(1);
-  });
+  }));
 
-  it("is looked at again after a sign-in, however that ended", async () => {
+  it.effect("is looked at again after a sign-in, however that ended", () => Effect.gen(function* () {
     const { signIn } = machine();
     const again = { instances: [instance("claude")] };
     const flow = { pendingFlows: [{ flowId: "flow-1", providerId: "claude", protocol: "claude-agent-rpc", authMethod: "oauth", homePath: null, binaryPath: fakeProgram(tempDir(), "login", ["exit 1"]) }] };
     const { poll, told, hears } = workerWith([again, { ...again, ...flow }, again]);
-    await poll();
-    await vi.waitFor(() => expect(accounts(told)).toHaveLength(1), { timeout: 10_000 });
+    yield* poll();
+    yield* Effect.promise(() => vi.waitFor(() => expect(accounts(told)).toHaveLength(1), { timeout: 10_000 }));
     signIn("second@example.com");
-    await poll();
-    await hears("failed");
-    await poll();
-    await vi.waitFor(() => expect(accounts(told)).toEqual(["claude: first@example.com", "claude: second@example.com"]), { timeout: 10_000 });
-  });
+    yield* poll();
+    yield* Effect.promise(() => hears("failed"));
+    yield* poll();
+    yield* Effect.promise(() => vi.waitFor(() => expect(accounts(told)).toEqual(["claude: first@example.com", "claude: second@example.com"]), { timeout: 10_000 }));
+  }));
 
   // A machine without the agent said "signed out", and that stood in the workbench though another machine was signed in.
-  it("is told only of an agent that this machine has", async () => {
+  it.effect("is told only of an agent that this machine has", () => Effect.gen(function* () {
     machine();
     const { poll, told } = workerWith([{ instances: [instance("codex", "codex-app-server"), instance("cursor", "cursor-acp"), instance("openai-compat", "openai-compat"), instance("claude")] }]);
-    await poll();
-    await vi.waitFor(() => expect(accounts(told)).toEqual(["claude: first@example.com"]), { timeout: 10_000 });
-  });
+    yield* poll();
+    yield* Effect.promise(() => vi.waitFor(() => expect(accounts(told)).toEqual(["claude: first@example.com"]), { timeout: 10_000 }));
+  }));
 
-  it("is told of the built-in providers when the control plane is older and does not name any", async () => {
+  it.effect("is told of the built-in providers when the control plane is older and does not name any", () => Effect.gen(function* () {
     machine();
     const { poll, told } = workerWith([], { isOlder: true });
-    await poll();
-    await vi.waitFor(() => expect(accounts(told)).toEqual(["claude: first@example.com"]), { timeout: 10_000 });
-  });
+    yield* poll();
+    yield* Effect.promise(() => vi.waitFor(() => expect(accounts(told)).toEqual(["claude: first@example.com"]), { timeout: 10_000 }));
+  }));
 
   // The program on the PATH is asked about the default home, so its answer is another account's.
   it.each([
@@ -364,7 +364,7 @@ describe("who is signed in", () => {
     const { poll, told } = workerWith([{ instances: [instance("claude-b"), instance("claude")] }], {
       settings: (providerId) => (providerId === "claude-b" ? own() : Effect.succeed({})),
     });
-    await poll();
+    await Effect.runPromise(poll());
     await vi.waitFor(() => expect(accounts(told)).toEqual(["claude: first@example.com"]), { timeout: 10_000 });
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(accounts(told)).toHaveLength(1);

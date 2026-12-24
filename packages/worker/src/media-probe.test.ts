@@ -1,8 +1,8 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { describe, expect, it } from "@effect/vitest";
 import { tempDir } from "@factorify/testing/testing";
 import { Effect } from "effect";
-import { describe, expect, it } from "vitest";
 import { classifyAspectRatio, parseFfprobeJson, probeImageBuffer, probeSingleMediaFile } from "./media-probe";
 
 const makePngHeader = (width: number, height: number): Uint8Array => {
@@ -59,7 +59,7 @@ describe("what is measured of a media file", () => {
     expect(audioWithArt.hasAudio).toBe(true);
   });
 
-  it("reads the size of pictures from their first bytes", async () => {
+  it.effect("reads the size of pictures from their first bytes", () => Effect.gen(function* () {
     const dir = tempDir();
     const s1 = join(dir, "slide-1.png");
     const s2 = join(dir, "slide-2.png");
@@ -70,13 +70,13 @@ describe("what is measured of a media file", () => {
 
     expect(probeImageBuffer(makePngHeader(1080, 1350))?.width).toBe(1080);
 
-    const items = await Effect.runPromise(Effect.forEach([s1, s2, s3], probeSingleMediaFile));
+    const items = yield* Effect.forEach([s1, s2, s3], probeSingleMediaFile);
     expect(items.length).toBe(3);
     expect(items[0]?.aspectRatioCategory).toBe("4:5");
     expect(items[2]?.aspectRatioCategory).toBe("9:16");
-  });
+  }));
 
-  it("parses 25-byte WebP VP8L, JPEG with 0xFF fill bytes, and handles missing/directory paths safely", async () => {
+  it.effect("parses 25-byte WebP VP8L, JPEG with 0xFF fill bytes, and handles missing/directory paths safely", () => Effect.gen(function* () {
     // 25-byte VP8L buffer (width=100, height=200 => bits = (99) | (199 << 14))
     const webp = new Uint8Array(25);
     webp.set([0x52, 0x49, 0x46, 0x46], 0); // RIFF
@@ -99,8 +99,8 @@ describe("what is measured of a media file", () => {
     const dir = tempDir();
     const fakeImgDir = join(dir, "folder.png");
     writeFileSync(join(dir, "ok.txt"), "hello");
-    const probed = await Effect.runPromise(probeSingleMediaFile(fakeImgDir, 0));
+    const probed = yield* probeSingleMediaFile(fakeImgDir, 0);
     expect(probed.sizeBytes).toBe(0);
     expect(probed.mediaKind).toBe("other");
-  });
+  }));
 });

@@ -1,7 +1,6 @@
 /** What a run's diagnosis says in every state a run can be in, over the control plane that put it there. */
+import { describe, expect, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
-import { test } from "@factorify/testing/testing";
-import { describe, expect } from "vitest";
 import { defaultFactorifyConfig } from "@factorify/config";
 import { pruneClosedRunHistory, timeOutExpiredRuns } from "@domains/factory-runs";
 import { sweepControlPlane } from "../maintenance";
@@ -28,7 +27,7 @@ const heartbeat = (workerId: string, load: object, inFlight = 0) =>
   execute(t.deps, "workers.heartbeat", { workerId, inFlight, load: { queues: [], cpuBusy: 0, ...load } });
 const TOO_MANY = { signature: "provider_rate_limit", message: "Too many requests" };
 
-test("says which run it is about", () => Effect.gen(function* () {
+it.effect("says which run it is about", () => Effect.gen(function* () {
   yield* t.begin("r1");
   expect((yield* diagnose("r1")).run).toEqual({
     id: "r1",
@@ -44,7 +43,7 @@ test("says which run it is about", () => Effect.gen(function* () {
 }));
 
 // @spec INV-WF-082
-test("says when a changed workflow left out something the run had finished", () => Effect.gen(function* () {
+it.effect("says when a changed workflow left out something the run had finished", () => Effect.gen(function* () {
   yield* t.begin("r1");
   yield* t.deps.runWorkflow.startStep("w1", { runId: "r1", attempt: 1, name: "outline", kind: "step", insteadOf: "write" });
   expect(yield* findings("r1")).toEqual([
@@ -59,7 +58,7 @@ test("says when a changed workflow left out something the run had finished", () 
 }));
 
 // @spec INV-WF-084
-test("says when its journal gets long", () => Effect.gen(function* () {
+it.effect("says when its journal gets long", () => Effect.gen(function* () {
   yield* t.begin("r1");
   t.fill("r1", 998);
   expect(yield* findings("r1")).toEqual([expect.objectContaining({ code: "between_steps" })]);
@@ -68,7 +67,7 @@ test("says when its journal gets long", () => Effect.gen(function* () {
 }));
 
 // @spec INV-WF-084
-test("says when its journal gets large", () => Effect.gen(function* () {
+it.effect("says when its journal gets large", () => Effect.gen(function* () {
   const run = yield* t.begin("r1");
   for (let page = 1; page <= 42; page += 1) yield* run.step(`page-${page}`, "x".repeat(250_000));
   // What a person can do something about comes first.
@@ -80,7 +79,7 @@ test("says when its journal gets large", () => Effect.gen(function* () {
 }));
 
 describe("a queued run", () => {
-  test("is next when nothing is in its way, and behind others otherwise", () => Effect.gen(function* () {
+  it.effect("is next when nothing is in its way, and behind others otherwise", () => Effect.gen(function* () {
     yield* t.push("r1");
     expect(yield* said("r1")).toEqual([{ code: "next_in_line", text: "Nothing is in its way: the next worker that asks for work takes it." }]);
     later(SECOND);
@@ -91,7 +90,7 @@ describe("a queued run", () => {
     expect(yield* said("r3")).toEqual([{ code: "queued_behind", text: "2 runs are ahead of it." }]);
   }));
 
-  test("waits to try again, and says why the last attempt failed", () => Effect.gen(function* () {
+  it.effect("waits to try again, and says why the last attempt failed", () => Effect.gen(function* () {
     const attempt = yield* t.begin("r1");
     yield* attempt.startStep("draw");
     yield* attempt.retry("draw", TOO_MANY);
@@ -106,7 +105,7 @@ describe("a queued run", () => {
   }));
 
   // @spec INV-DISPATCH-086
-  test("waits for a provider to have room, and says since when and when it asks again", () => Effect.gen(function* () {
+  it.effect("waits for a provider to have room, and says since when and when it asks again", () => Effect.gen(function* () {
     yield* t.push("r1");
     for (const wait of [30, 60, 120, 240]) {
       const attempt = yield* t.take("r1");
@@ -127,7 +126,7 @@ describe("a queued run", () => {
   }));
 
   // @spec INV-DISPATCH-086
-  test("has used up a try when what found no room had cost something", () => Effect.gen(function* () {
+  it.effect("has used up a try when what found no room had cost something", () => Effect.gen(function* () {
     yield* t.push("r1");
     const error = { signature: "provider_rate_limit_claude", message: "The usage limit is reached" };
     const attempt = yield* t.take("r1");
@@ -139,7 +138,7 @@ describe("a queued run", () => {
     ]);
   }));
 
-  test("waits to try again after its worker went away", () => Effect.gen(function* () {
+  it.effect("waits to try again after its worker went away", () => Effect.gen(function* () {
     yield* t.push("r1");
     yield* (yield* t.take("r1")).startStep("write");
     later(2 * MINUTE);
@@ -150,7 +149,7 @@ describe("a queued run", () => {
     ]);
   }));
 
-  test("was handed back by a worker that stopped, which costs it nothing", () => Effect.gen(function* () {
+  it.effect("was handed back by a worker that stopped, which costs it nothing", () => Effect.gen(function* () {
     yield* t.push("r1");
     yield* (yield* t.take("r1")).startStep("write");
     yield* execute(t.deps, "workers.deregister", { workerId: "w1" });
@@ -161,7 +160,7 @@ describe("a queued run", () => {
     expect((yield* said("r1")).map(({ code }) => code)).toEqual(["queue_paused", "handed_back"]);
   }));
 
-  test("says what its queue does", () => Effect.gen(function* () {
+  it.effect("says what its queue does", () => Effect.gen(function* () {
     yield* t.push("r1");
     const todo = "Resume it: pnpm factorify cp queues.resume --queueId default";
     setQueue("status = 'paused'");
@@ -178,7 +177,7 @@ describe("a queued run", () => {
     ]);
   }));
 
-  test("says that repeated failures slowed its queue", () => Effect.gen(function* () {
+  it.effect("says that repeated failures slowed its queue", () => Effect.gen(function* () {
     yield* t.push("r1");
     yield* t.take("r1");
     yield* t.push("r2");
@@ -192,7 +191,7 @@ describe("a queued run", () => {
     ]);
   }));
 
-  test("says that its queue lowered its own limit", () => Effect.gen(function* () {
+  it.effect("says that its queue lowered its own limit", () => Effect.gen(function* () {
     yield* reopen({ ...defaultFactorifyConfig, adaptiveQueues: { ...defaultFactorifyConfig.adaptiveQueues, enabled: true } });
     setQueue("cwnd = 1, last_signal = 'rate_limit'");
     yield* t.push("r1");
@@ -203,7 +202,7 @@ describe("a queued run", () => {
     ]);
   }));
 
-  test("says when a spend cap is reached, and until when", () => Effect.gen(function* () {
+  it.effect("says when a spend cap is reached, and until when", () => Effect.gen(function* () {
     yield* reopen({ ...defaultFactorifyConfig, spend: { enforced: true, perRunMaxMillicents: null, dailyUtcMaxMillicents: 500_000, allowedBilledProviders: [] } });
     const first = yield* t.begin("r1");
     yield* first.startStep("draw");
@@ -229,7 +228,7 @@ describe("a queued run", () => {
     ]);
   }));
 
-  test("says that no worker is online, and when the others were last heard from", () => Effect.gen(function* () {
+  it.effect("says that no worker is online, and when the others were last heard from", () => Effect.gen(function* () {
     yield* t.push("r1");
     later(3 * HOUR);
     yield* sweepControlPlane(t.deps, new Date());
@@ -239,7 +238,7 @@ describe("a queued run", () => {
     expect(yield* said("r1")).toEqual([{ code: "no_worker", text: "No worker is online.", todo }]);
   }));
 
-  test("says why the workers that have its workflow cannot carry it out", () => Effect.gen(function* () {
+  it.effect("says why the workers that have its workflow cannot carry it out", () => Effect.gen(function* () {
     yield* t.push("r1");
     yield* t.register("w1", { workflows: ["news@1"] });
     yield* t.register("w2", { workflows: ["news@1"] });
@@ -251,7 +250,7 @@ describe("a queued run", () => {
     expect((yield* said("r1")).map(({ code }) => code)).toEqual(["no_workflow"]);
   }));
 
-  test("says which workflows the online workers have when none has its own", () => Effect.gen(function* () {
+  it.effect("says which workflows the online workers have when none has its own", () => Effect.gen(function* () {
     yield* t.push("r1");
     yield* t.register("w1", { workflows: ["article@2", "news@1"] });
     yield* t.register("w2", { workflows: [] });
@@ -264,7 +263,7 @@ describe("a queued run", () => {
     ]);
   }));
 
-  test("says what its next step needs that no worker has", () => Effect.gen(function* () {
+  it.effect("says what its next step needs that no worker has", () => Effect.gen(function* () {
     yield* t.register("w1", { capabilities: ["render"] });
     yield* t.register("w2", { workflows: ["news@1"], capabilities: ["gpu"] });
     const attempt = yield* t.begin("r1");
@@ -278,7 +277,7 @@ describe("a queued run", () => {
     ]);
   }));
 
-  test("says how a worker comes to offer an agent", () => Effect.gen(function* () {
+  it.effect("says how a worker comes to offer an agent", () => Effect.gen(function* () {
     yield* t.register("w1", { capabilities: [] });
     const attempt = yield* t.begin("r1");
     yield* attempt.elsewhere("draft", ["agent:claude"]);
@@ -287,7 +286,7 @@ describe("a queued run", () => {
     );
   }));
 
-  test("says that an agent is no provider that was set up, and which there are", () => Effect.gen(function* () {
+  it.effect("says that an agent is no provider that was set up, and which there are", () => Effect.gen(function* () {
     yield* t.deps.providerCredentials.ensureDefaults();
     const attempt = yield* t.begin("r1");
     yield* attempt.elsewhere("draft", ["agent:claud"]);
@@ -300,7 +299,7 @@ describe("a queued run", () => {
     ]);
   }));
 
-  test("says when the workers that could take it are full, draining or have no room for what it needs", () => Effect.gen(function* () {
+  it.effect("says when the workers that could take it are full, draining or have no room for what it needs", () => Effect.gen(function* () {
     yield* t.register("w1", { capabilities: ["gpu"] });
     const attempt = yield* t.begin("r1");
     yield* attempt.elsewhere("film", ["gpu"]);
@@ -317,14 +316,14 @@ describe("a queued run", () => {
     expect(yield* said("r1")).toEqual([{ code: "worker_full", text: "w1 (host) holds as many runs as it takes: 1 of 1." }]);
   }));
 
-  test("has no trouble with a worker that is busy while another one is free", () => Effect.gen(function* () {
+  it.effect("has no trouble with a worker that is busy while another one is free", () => Effect.gen(function* () {
     yield* t.push("r1");
     yield* t.register("w2");
     yield* execute(t.deps, "workers.drain", { workerId: "w1", caller: "operator" });
     expect(yield* said("r1")).toEqual([{ code: "next_in_line", text: "Nothing is in its way: the next worker that asks for work takes it." }]);
   }));
 
-  test("gives every reason there is, first the ones to act on", () => Effect.gen(function* () {
+  it.effect("gives every reason there is, first the ones to act on", () => Effect.gen(function* () {
     const attempt = yield* t.begin("r1");
     yield* attempt.startStep("draw");
     yield* attempt.retry("draw", TOO_MANY);
@@ -333,7 +332,7 @@ describe("a queued run", () => {
     expect((yield* said("r1")).map(({ code }) => code)).toEqual(["queue_paused", "no_worker", "retry_waits"]);
   }));
 
-  test("of stages can be carried out by nobody", () => Effect.gen(function* () {
+  it.effect("of stages can be carried out by nobody", () => Effect.gen(function* () {
     yield* t.push("r1");
     t.db.raw.exec("UPDATE factory_runs SET manifest_json = '{}'");
     expect(yield* said("r1")).toEqual([
@@ -348,7 +347,7 @@ describe("a queued run", () => {
 });
 
 describe("a running run", () => {
-  test("says which step runs where, since when, and how long that usually takes", () => Effect.gen(function* () {
+  it.effect("says which step runs where, since when, and how long that usually takes", () => Effect.gen(function* () {
     for (const [index, seconds] of [50, 60, 70, 60, 60].entries()) {
       const runId = `earlier-${index}`;
       yield* t.push(runId);
@@ -369,7 +368,7 @@ describe("a running run", () => {
     ]);
   }));
 
-  test("says when no step of it runs, and when that is for a lack of room", () => Effect.gen(function* () {
+  it.effect("says when no step of it runs, and when that is for a lack of room", () => Effect.gen(function* () {
     yield* t.begin("r1");
     later(10 * SECOND);
     yield* heartbeat("w1", {}, 1);
@@ -381,7 +380,7 @@ describe("a running run", () => {
     expect(yield* said("r1")).toEqual([{ code: "waits_for_room", text: `${held} A step waits for room there: gpu runs 1 of at most 1.` }]);
   }));
 
-  test("says that its worker went away, and what then becomes of it", () => Effect.gen(function* () {
+  it.effect("says that its worker went away, and what then becomes of it", () => Effect.gen(function* () {
     const attempt = yield* t.begin("r1");
     yield* attempt.startStep("draw");
     later(MINUTE);
@@ -403,7 +402,7 @@ describe("a running run", () => {
   }));
 
   // How often the control plane looks was taken for how often a worker reports.
-  test("does not say so of a worker that reports in time, however often the control plane looks", () => Effect.gen(function* () {
+  it.effect("does not say so of a worker that reports in time, however often the control plane looks", () => Effect.gen(function* () {
     yield* reopen({ ...defaultFactorifyConfig, workers: { ...defaultFactorifyConfig.workers, heartbeatIntervalSec: 5 } });
     yield* t.push("r1");
     yield* (yield* t.take("r1")).startStep("draw");
@@ -411,7 +410,7 @@ describe("a running run", () => {
     expect(yield* said("r1")).toEqual([{ code: "step_runs", text: '"draw" has run for 30 seconds on w1 (host).' }]);
   }));
 
-  test("says that its last attempt is lost with its worker", () => Effect.gen(function* () {
+  it.effect("says that its last attempt is lost with its worker", () => Effect.gen(function* () {
     yield* reopen({ ...defaultFactorifyConfig, retry: { ...defaultFactorifyConfig.retry, maxAttempts: 1 } });
     yield* t.push("r1");
     yield* (yield* t.take("r1")).startStep("draw");
@@ -421,7 +420,7 @@ describe("a running run", () => {
     expect((yield* said("r1"))[0]?.text).toContain("If that worker stays away, the run ends cancelled in 30 seconds.");
   }));
 
-  test("says that a cancel waits for its step", () => Effect.gen(function* () {
+  it.effect("says that a cancel waits for its step", () => Effect.gen(function* () {
     const attempt = yield* t.begin("r1");
     yield* attempt.startStep("draw");
     yield* execute(t.deps, "runs.cancel", { runId: "r1", reason: "wrong topic" });
@@ -435,7 +434,7 @@ describe("a running run", () => {
 });
 
 describe("a run that waits", () => {
-  test("for a review says its score, and how to decide", () => Effect.gen(function* () {
+  it.effect("for a review says its score, and how to decide", () => Effect.gen(function* () {
     const attempt = yield* t.begin("r1");
     yield* attempt.step("draw");
     yield* attempt.judge("judge", 72);
@@ -452,7 +451,7 @@ describe("a run that waits", () => {
     ]);
   }));
 
-  test("for a review says that something blocks it, whatever its score", () => Effect.gen(function* () {
+  it.effect("for a review says that something blocks it, whatever its score", () => Effect.gen(function* () {
     const attempt = yield* t.begin("r1");
     yield* attempt.judge("judge", 90, 1);
     yield* attempt.ask({ kind: "review", name: "approve" });
@@ -460,7 +459,7 @@ describe("a run that waits", () => {
     expect((yield* findings("r1"))[0]?.text).toContain("It scored 90, and the pass mark is 80. It fails 1 hard blocker.");
   }));
 
-  test("for several reviews at once names each one in its commands", () => Effect.gen(function* () {
+  it.effect("for several reviews at once names each one in its commands", () => Effect.gen(function* () {
     yield* t.push("r1");
     const attempt = yield* t.take("r1");
     yield* attempt.ask({ kind: "review", name: "facts" });
@@ -472,7 +471,7 @@ describe("a run that waits", () => {
     ]);
   }));
 
-  test("for a signal says how to send it", () => Effect.gen(function* () {
+  it.effect("for a signal says how to send it", () => Effect.gen(function* () {
     const attempt = yield* t.begin("r1");
     yield* attempt.ask({ kind: "signal", name: "go" });
     yield* attempt.waitFor("go");
@@ -487,7 +486,7 @@ describe("a run that waits", () => {
     ]);
   }));
 
-  test("for a timer says when it goes on, and names every other thing that would wake it", () => Effect.gen(function* () {
+  it.effect("for a timer says when it goes on, and names every other thing that would wake it", () => Effect.gen(function* () {
     const attempt = yield* t.begin("r1");
     yield* attempt.ask({ kind: "timer", name: "a-day", durationMs: 24 * HOUR });
     yield* attempt.ask({ kind: "signal", name: "go" });
@@ -500,7 +499,7 @@ describe("a run that waits", () => {
   }));
 
   // @spec INV-DISPATCH-052
-  test("says when no online worker has its workflow, for nobody carries it on after that", () => Effect.gen(function* () {
+  it.effect("says when no online worker has its workflow, for nobody carries it on after that", () => Effect.gen(function* () {
     const attempt = yield* t.begin("r1");
     yield* attempt.ask({ kind: "signal", name: "go" });
     yield* attempt.waitFor("go");
@@ -514,7 +513,7 @@ describe("a run that waits", () => {
     expect((yield* findings("r1")).map(({ code }) => code)).toEqual(["waits_for_signal", "layer_failed"]);
   }));
 
-  test("for a child run says how that one is, and where to look", () => Effect.gen(function* () {
+  it.effect("for a child run says how that one is, and where to look", () => Effect.gen(function* () {
     const attempt = yield* t.begin("r1");
     yield* attempt.ask({ kind: "child", name: "pictures", factoryId: "auto", title: "The pictures", input: {} });
     yield* attempt.waitFor("pictures");
@@ -538,7 +537,7 @@ describe("a run that waits", () => {
 describe("a run that ended", () => {
   const resume = "pnpm factorify cp runs.resume --runId r1";
 
-  test("failed at a step, and can go on from there", () => Effect.gen(function* () {
+  it.effect("failed at a step, and can go on from there", () => Effect.gen(function* () {
     const attempt = yield* t.begin("r1");
     yield* attempt.startStep("draw");
     yield* attempt.finishStep("draw", failed("bad_input", "The brief is empty"));
@@ -554,7 +553,7 @@ describe("a run that ended", () => {
     ]);
   }));
 
-  test("names the step that failed, not the one that then undid something", () => Effect.gen(function* () {
+  it.effect("names the step that failed, not the one that then undid something", () => Effect.gen(function* () {
     const attempt = yield* t.begin("r1");
     yield* attempt.startStep("ship");
     yield* attempt.finishStep("ship", failed("no_van", "There is no van"));
@@ -563,7 +562,7 @@ describe("a run that ended", () => {
     expect((yield* said("r1"))[0]?.text).toBe('It failed at "ship" a moment ago: There is no van (no_van).');
   }));
 
-  test("failed after every attempt it had", () => Effect.gen(function* () {
+  it.effect("failed after every attempt it had", () => Effect.gen(function* () {
     let attempt = yield* t.begin("r1");
     for (const wait of [30, 60]) {
       yield* attempt.startStep("draw");
@@ -594,13 +593,13 @@ describe("a run that ended", () => {
     todo: `See in that worker's log what stopped it, then carry on from there: ${resume}`,
   });
 
-  test("failed because its worker went away once too often", () => Effect.gen(function* () {
+  it.effect("failed because its worker went away once too often", () => Effect.gen(function* () {
     yield* loseThreeTimes();
     expect(yield* said("r1")).toEqual([workerLost("", 2)]);
   }));
 
   // @spec INV-DISPATCH-051
-  test("failed because its worker went away once too often during a step, which its workflow was told", () => Effect.gen(function* () {
+  it.effect("failed because its worker went away once too often during a step, which its workflow was told", () => Effect.gen(function* () {
     yield* loseThreeTimes("draw");
     yield* t.register("w2");
     const told = yield* t.take("r1", "w2");
@@ -611,7 +610,7 @@ describe("a run that ended", () => {
   }));
 
   // @spec INV-DUR-059
-  test("failed with a child run, which is where to look", () => Effect.gen(function* () {
+  it.effect("failed with a child run, which is where to look", () => Effect.gen(function* () {
     const parent = yield* t.begin("r1");
     yield* parent.ask({ kind: "child", name: "pictures", factoryId: "auto", title: "The pictures", input: {} });
     yield* parent.waitFor("pictures");
@@ -635,7 +634,7 @@ describe("a run that ended", () => {
   }));
 
   // @spec INV-DUR-053
-  test("failed because a signal could not be read, and waits for it again when it is resumed", () => Effect.gen(function* () {
+  it.effect("failed because a signal could not be read, and waits for it again when it is resumed", () => Effect.gen(function* () {
     const attempt = yield* t.begin("r1");
     yield* attempt.ask({ kind: "signal", name: "reply" });
     yield* t.send("r1", "reply", 42);
@@ -650,7 +649,7 @@ describe("a run that ended", () => {
   }));
 
   // @spec INV-WF-066
-  test("failed because another run has what it published, all of which going on would make once more", () => Effect.gen(function* () {
+  it.effect("failed because another run has what it published, all of which going on would make once more", () => Effect.gen(function* () {
     for (const runId of ["r0", "r1"]) {
       const attempt = yield* t.begin(runId);
       yield* attempt.startStep("post");
@@ -666,7 +665,7 @@ describe("a run that ended", () => {
     ]);
   }));
 
-  test("scored too low, and can have its work done again", () => Effect.gen(function* () {
+  it.effect("scored too low, and can have its work done again", () => Effect.gen(function* () {
     const attempt = yield* t.begin("r1");
     yield* attempt.judge("judge", 60);
     yield* attempt.finish();
@@ -679,7 +678,7 @@ describe("a run that ended", () => {
     ]);
   }));
 
-  test("ran out of time", () => Effect.gen(function* () {
+  it.effect("ran out of time", () => Effect.gen(function* () {
     yield* t.begin("r1");
     t.db.raw.exec("UPDATE factory_runs SET execution_timeout_sec = 3600");
     later(2 * HOUR);
@@ -690,7 +689,7 @@ describe("a run that ended", () => {
   }));
 
   // @spec INV-DUR-050
-  test("failed or ran out of time so long ago that its history was deleted, and has nothing to carry on from", () => Effect.gen(function* () {
+  it.effect("failed or ran out of time so long ago that its history was deleted, and has nothing to carry on from", () => Effect.gen(function* () {
     yield* (yield* t.begin("failed")).finish(failed("no_network", "No network"));
     yield* t.begin("late");
     t.db.raw.exec("UPDATE factory_runs SET execution_timeout_sec = 3600 WHERE id = 'late'");
@@ -703,7 +702,7 @@ describe("a run that ended", () => {
     expect((yield* said("late")).map((finding) => [finding.code, finding.todo])).toEqual([["timed_out", todo]]);
   }));
 
-  test("was turned down, cancelled or terminated by somebody", () => Effect.gen(function* () {
+  it.effect("was turned down, cancelled or terminated by somebody", () => Effect.gen(function* () {
     const attempt = yield* t.begin("r1");
     yield* attempt.ask({ kind: "review", name: "approve" });
     yield* attempt.waitFor("approve");
@@ -718,7 +717,7 @@ describe("a run that ended", () => {
     expect(yield* said("r3")).toEqual([{ code: "terminated", text: "operator terminated it a moment ago." }]);
   }));
 
-  test("was cancelled while its worker held it, or with the run above it", () => Effect.gen(function* () {
+  it.effect("was cancelled while its worker held it, or with the run above it", () => Effect.gen(function* () {
     const parent = yield* t.begin("r1");
     yield* parent.ask({ kind: "child", name: "pictures", factoryId: "auto", title: "The pictures", input: {} });
     yield* parent.waitFor("pictures");
@@ -729,7 +728,7 @@ describe("a run that ended", () => {
     expect(yield* said(child?.id ?? "")).toEqual([{ code: "cancelled", text: "operator cancelled it a moment ago: the run above it had ended." }]);
   }));
 
-  test("passed", () => Effect.gen(function* () {
+  it.effect("passed", () => Effect.gen(function* () {
     const attempt = yield* t.begin("r1");
     yield* attempt.judge("judge", 92);
     yield* attempt.finish();

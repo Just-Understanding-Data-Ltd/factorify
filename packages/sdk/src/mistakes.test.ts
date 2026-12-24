@@ -1,7 +1,7 @@
 /** What is wrong with a workflow's own code ends its run, whatever that code does about it. */
+import { describe, expect, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import { Activity, DurableClock, DurableDeferred, Workflow } from "effect/workflow";
-import { describe, expect, it } from "vitest";
 import { runWorkflow } from "./engine";
 import { humanReview, judge, sleep, step, StepError, type StepFailed, waitForSignal, workflow, type WorkflowServices } from "./index";
 import type { EntryOutcome } from "./protocol";
@@ -44,35 +44,31 @@ describe("a mistake that the workflow's code swallows", () => {
   );
 
   // @spec INV-WF-004
-  it("starts no step after it and asks nobody for a review", () =>
-    Effect.runPromise(
-      Effect.gen(function* () {
-        for (const next of [step("next", Effect.succeed("done")), humanReview("approve")]) {
-          const { status, outcome, entries } = yield* attemptAt((work) => work("draft").pipe(Effect.andThen(Effect.exit(work("draft"))), Effect.andThen(Effect.suspend((): Code => next))));
-          expect(mistakeIn(outcome)).toContain('named "draft"');
-          expect({ status, entries }).toEqual({ status: "failed", entries: ["draft"] });
-        }
-        // At once, before anything else has begun.
-        const { entries } = yield* attemptAt((work) => Effect.andThen(Effect.exit(work("no name?")), work("next")));
-        expect(entries).toEqual([]);
-      }),
-    ));
+  it.effect("starts no step after it and asks nobody for a review", () =>
+    Effect.gen(function* () {
+      for (const next of [step("next", Effect.succeed("done")), humanReview("approve")]) {
+        const { status, outcome, entries } = yield* attemptAt((work) => work("draft").pipe(Effect.andThen(Effect.exit(work("draft"))), Effect.andThen(Effect.suspend((): Code => next))));
+        expect(mistakeIn(outcome)).toContain('named "draft"');
+        expect({ status, entries }).toEqual({ status: "failed", entries: ["draft"] });
+      }
+      // At once, before anything else has begun.
+      const { entries } = yield* attemptAt((work) => Effect.andThen(Effect.exit(work("no name?")), work("next")));
+      expect(entries).toEqual([]);
+    }));
 
   // @spec INV-WF-004
-  it("still undoes what the workflow did", () =>
-    Effect.runPromise(
-      Effect.gen(function* () {
-        const { ran, outcome } = yield* attemptAt((work) =>
-          Effect.gen(function* () {
-            yield* work("reserve").pipe(Workflow.withCompensation(() => Effect.ignore(work("release"))));
-            yield* Effect.exit(work("reserve"));
-            return yield* humanReview("approve");
-          }),
-        );
-        expect(mistakeIn(outcome)).toContain('named "reserve"');
-        expect(ran).toEqual(["reserve", "release"]);
-      }),
-    ));
+  it.effect("still undoes what the workflow did", () =>
+    Effect.gen(function* () {
+      const { ran, outcome } = yield* attemptAt((work) =>
+        Effect.gen(function* () {
+          yield* work("reserve").pipe(Workflow.withCompensation(() => Effect.ignore(work("release"))));
+          yield* Effect.exit(work("reserve"));
+          return yield* humanReview("approve");
+        }),
+      );
+      expect(mistakeIn(outcome)).toContain('named "reserve"');
+      expect(ran).toEqual(["reserve", "release"]);
+    }));
 
   // @spec INV-WF-004
   it.each<[string, string, (work: Work) => Code]>([
@@ -108,27 +104,23 @@ describe("a review that goes back to a step", () => {
   );
 
   // @spec INV-WF-140
-  it("may name one that failed, or one that is still under way beside it", () =>
-    Effect.runPromise(
-      Effect.gen(function* () {
-        const failed = Effect.andThen(Effect.exit(step("draft", new StepError({ signature: "s", message: "m" }))), humanReview("approve", { rewindTo: "draft" }));
-        const beside = Effect.all([humanReview("approve", { rewindTo: "draft" }), made("draft")], { concurrency: 2 });
-        for (const code of [failed, beside]) expect((yield* attemptAt(() => code)).status).toBe("waiting");
-      }),
-    ));
+  it.effect("may name one that failed, or one that is still under way beside it", () =>
+    Effect.gen(function* () {
+      const failed = Effect.andThen(Effect.exit(step("draft", new StepError({ signature: "s", message: "m" }))), humanReview("approve", { rewindTo: "draft" }));
+      const beside = Effect.all([humanReview("approve", { rewindTo: "draft" }), made("draft")], { concurrency: 2 });
+      for (const code of [failed, beside]) expect((yield* attemptAt(() => code)).status).toBe("waiting");
+    }));
 
   // @spec INV-WF-140
-  it("does not end a run whose review was answered before", () =>
-    Effect.runPromise(
-      Effect.gen(function* () {
-        const flow = (rewindTo: string) => workflow("w", options, () => Effect.as(Effect.andThen(made("draft"), Effect.andThen(humanReview("approve", { rewindTo }), humanReview("again"))), "fine"));
-        const memory = memoryRun({ workflow: flow("draft"), input: null });
-        yield* runWorkflow(flow("draft"), { journal: memory.claim(), host: testHost() });
-        memory.answer("approve", { ok: true, value: { by: "ann", automatic: false } });
-        yield* runWorkflow(flow("drafts"), { journal: memory.claim(), host: testHost() });
-        expect({ outcome: memory.outcome(), status: memory.status() }).toEqual({ outcome: undefined, status: "waiting" });
-      }),
-    ));
+  it.effect("does not end a run whose review was answered before", () =>
+    Effect.gen(function* () {
+      const flow = (rewindTo: string) => workflow("w", options, () => Effect.as(Effect.andThen(made("draft"), Effect.andThen(humanReview("approve", { rewindTo }), humanReview("again"))), "fine"));
+      const memory = memoryRun({ workflow: flow("draft"), input: null });
+      yield* runWorkflow(flow("draft"), { journal: memory.claim(), host: testHost() });
+      memory.answer("approve", { ok: true, value: { by: "ann", automatic: false } });
+      yield* runWorkflow(flow("drafts"), { journal: memory.claim(), host: testHost() });
+      expect({ outcome: memory.outcome(), status: memory.status() }).toEqual({ outcome: undefined, status: "waiting" });
+    }));
 });
 
 describe("a replay that asks for a name as another kind of thing than it was", () => {
@@ -166,11 +158,9 @@ describe("a replay that asks for a name as another kind of thing than it was", (
   );
 
   // @spec INV-WF-081
-  it("does not take the result a workflow gave its own deferred for another kind", () =>
-    Effect.runPromise(
-      Effect.gen(function* () {
-        const own = Effect.andThen(DurableDeferred.into(Effect.succeed("own"), deferred), DurableDeferred.await(deferred));
-        expect(yield* changed(own, own)).toEqual({ ok: true, value: "passed" });
-      }),
-    ));
+  it.effect("does not take the result a workflow gave its own deferred for another kind", () =>
+    Effect.gen(function* () {
+      const own = Effect.andThen(DurableDeferred.into(Effect.succeed("own"), deferred), DurableDeferred.await(deferred));
+      expect(yield* changed(own, own)).toEqual({ ok: true, value: "passed" });
+    }));
 });

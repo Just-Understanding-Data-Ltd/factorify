@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
+import { describe, expect, it } from "@effect/vitest";
 import { sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
-import { describe, expect, it } from "vitest";
 import { ControlPlaneError } from "@factorify/runtime";
 import type { ParentClosePolicy } from "@factorify/sdk/protocol";
 import { endedAttempts, openAttempt } from "./run-attempts";
@@ -11,7 +11,7 @@ import { MAX_WORKFLOW_DEPTH } from "./run-scope";
 import { transitionRun, type RunTransitionResult } from "./run-state-machine";
 import { OPEN_RUN_STATUSES, TERMINAL_RUN_STATUSES } from "./run-status";
 import { timeOutExpiredRuns } from "./run-timeouts";
-import { eventsOf, openDurableWorkflowDb, runState, signalsOf } from "./testing";
+import { eventsOf, failureCode, openDurableWorkflowDb, runState, signalsOf } from "./testing";
 
 const AT = "2026-12-21T10:00:00.000Z";
 
@@ -199,7 +199,7 @@ describe("idempotent child spawn", () => {
 });
 
 describe("the activities of child runs", () => {
-  it("are numbered within the parent's step, whatever attempts at the run itself were recorded, and read by step", async () => {
+  it.effect("are numbered within the parent's step, whatever attempts at the run itself were recorded, and read by step", () => Effect.gen(function* () {
     const { raw, db } = openDb();
     seedParent(raw, { id: "run_p" });
     raw
@@ -212,13 +212,13 @@ describe("the activities of child runs", () => {
     const two = childOf(spawn(db, spawnOf({ payloadJson: '{"scene":2}' })));
     const other = childOf(spawn(db, spawnOf({ parentStageId: "render" })));
 
-    const activitiesOf = async (stageId: string) =>
-      (await Effect.runPromise(makeRunHierarchy(db).listActivities("run_p", stageId)))
+    const activitiesOf = (stageId: string) =>
+      Effect.map(makeRunHierarchy(db).listActivities("run_p", stageId), (rows) => rows
         .filter(({ activity_kind }) => activity_kind === "child_workflow")
-        .map(({ id, attempt }) => [id, attempt]);
-    expect(await activitiesOf("draft")).toEqual([[one.activityId, 1], [two.activityId, 2]]);
-    expect(await activitiesOf("render")).toEqual([[other.activityId, 1]]);
-  });
+        .map(({ id, attempt }) => [id, attempt]));
+    expect(yield* activitiesOf("draft")).toEqual([[one.activityId, 1], [two.activityId, 2]]);
+    expect(yield* activitiesOf("render")).toEqual([[other.activityId, 1]]);
+  }));
 });
 
 const CLOSED_AT = "2027-06-01T00:00:00.000Z";
@@ -376,21 +376,18 @@ describe("child settlement", () => {
   });
 
   // @spec INV-DUR-025
-  it("settles in the child's transaction: a settlement that fails rolls the child's transition back", () => {
+  it.effect("settles in the child's transaction: a settlement that fails rolls the child's transition back", () => Effect.gen(function* () {
     const { raw, db } = openDb();
     seedParent(raw, { id: "run_p" });
     const child = childOf(spawn(db, spawnOf()));
     raw.exec(`CREATE TRIGGER refuse_settlement BEFORE UPDATE ON run_activities
       BEGIN SELECT RAISE(ABORT, 'refused'); END`);
 
-    const cancel = requestRunCancel(db, { runId: child.childRunId, actor: "alice", at: CLOSED_AT });
-    expect(Effect.runSync(Effect.match(cancel, { onFailure: (error) => error.code, onSuccess: () => "ok" }))).toBe(
-      "db_error",
-    );
+    expect(yield* failureCode(requestRunCancel(db, { runId: child.childRunId, actor: "alice", at: CLOSED_AT }))).toBe("db_error");
     expect(runState(raw, child.childRunId).status).toBe("queued");
     expect(activityOf(raw, child.childRunId).status).toBe("scheduled");
     expect(eventTypesOf(raw, child.childRunId)).toEqual([]);
-  });
+  }));
 });
 
 /**

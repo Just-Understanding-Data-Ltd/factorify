@@ -1,11 +1,12 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { describe, expect, expectTypeOf, it } from "@effect/vitest";
 import { type MediaAsk, mediaRequest, type SendRequest } from "@factorify/media-core";
 import { makeMedia } from "@factorify/media-core/node";
 import { apiThat, mediaProviderContract, testSite } from "@factorify/media-core/testing";
 import { Effect, Redacted, Schema } from "effect";
-import { afterAll, describe, expect, expectTypeOf, it } from "vitest";
+import { afterAll } from "vitest";
 import {
   elevenFlashV2,
   elevenFlashV25,
@@ -44,22 +45,22 @@ mediaProviderContract("ElevenLabs", {
 const Sent = Schema.fromJsonString(Schema.JsonObject);
 
 /** Make a request against an API that answers, and say what was sent. */
-const sentFor = async <O>(request: MediaAsk<"audio", O>, headers?: Record<string, string>) => {
+const sentFor = <O>(request: MediaAsk<"audio", O>, headers?: Record<string, string>) => Effect.gen(function* () {
   const calls: Array<{ readonly url: string; readonly init: RequestInit }> = [];
   const send: SendRequest = (url, init) => {
     calls.push({ url, init });
     return answer(headers)(url, init);
   };
   const provider = elevenLabs({ apiKey: Redacted.make(KEY), send });
-  const made = await Effect.runPromise(makeMedia(testSite({ providers: [provider], folder }))(ask(request)));
+  const made = yield* makeMedia(testSite({ providers: [provider], folder }))(ask(request));
   expect(calls).toHaveLength(1);
   const { url = "", init = {} } = calls[0] ?? {};
-  return { made, url, headers: init.headers, body: Schema.decodeSync(Sent)(String(init.body)) };
-};
+  return { made, url, headers: init.headers, body: yield* Schema.decodeEffect(Sent)(String(init.body)) };
+});
 
 describe("speech", () => {
-  it("carries on from earlier requests and sends every setting that was given", async () => {
-    const { made, url, headers, body } = await sentFor({
+  it.effect("carries on from earlier requests and sends every setting that was given", () => Effect.gen(function* () {
+    const { made, url, headers, body } = yield* sentFor({
       kind: "audio",
       model: elevenMultilingualV2,
       prompt: "And so it ends",
@@ -79,12 +80,12 @@ describe("speech", () => {
     });
     // The API said 12 characters.
     expect(made).toMatchObject({ requestId: "req-9", costMillicents: 96, model: "elevenlabs/eleven_multilingual_v2" });
-  });
+  }));
 
-  it("does not guess the voice's settings", async () => {
-    const { body } = await sentFor({ kind: "audio", model: elevenV4, prompt: "Hi", options: voice });
+  it.effect("does not guess the voice's settings", () => Effect.gen(function* () {
+    const { body } = yield* sentFor({ kind: "audio", model: elevenV4, prompt: "Hi", options: voice });
     expect(body).toEqual({ text: "Hi", model_id: "eleven_v4" });
-  });
+  }));
 
   it("refuses to carry on with eleven_v3, and names the models that can", () => {
     expect(refused({ kind: "audio", model: elevenV3, prompt: "Hi", continueFrom: ["req-1"], options: voice }).message).toBe(
@@ -115,22 +116,22 @@ describe("speech", () => {
     expect(refused({ kind: "audio", model: elevenMultilingualV2, prompt: "Hi", options: { ...voice, speed: 2 } }).message).toContain("speed");
   });
 
-  it("does not take Flash for cheaper than its price, however the API counts", async () => {
-    const cost = async (characters: string) =>
-      (await sentFor({ kind: "audio", model: elevenFlashV25, prompt: "x".repeat(100), options: voice }, { "character-cost": characters })).made.costMillicents;
-    expect(await cost("50")).toBe(400);
-    expect(await cost("100")).toBe(400);
-  });
+  it.effect("does not take Flash for cheaper than its price, however the API counts", () => Effect.gen(function* () {
+    const cost = (characters: string) =>
+      Effect.map(sentFor({ kind: "audio", model: elevenFlashV25, prompt: "x".repeat(100), options: voice }, { "character-cost": characters }), ({ made }) => made.costMillicents);
+    expect(yield* cost("50")).toBe(400);
+    expect(yield* cost("100")).toBe(400);
+  }));
 
-  it("falls back on the estimate when the API does not say what it cost", async () => {
-    const { made } = await sentFor({ kind: "audio", model: elevenV4, prompt: "x".repeat(100), options: voice }, { "character-cost": "" });
+  it.effect("falls back on the estimate when the API does not say what it cost", () => Effect.gen(function* () {
+    const { made } = yield* sentFor({ kind: "audio", model: elevenV4, prompt: "x".repeat(100), options: voice }, { "character-cost": "" });
     expect(made.costMillicents).toBe(800);
-  });
+  }));
 });
 
 describe("sound effects and music", () => {
-  it("sends a sound effect, and takes its cost from the answer", async () => {
-    const { made, url, body } = await sentFor(
+  it.effect("sends a sound effect, and takes its cost from the answer", () => Effect.gen(function* () {
+    const { made, url, body } = yield* sentFor(
       { kind: "audio", model: elevenSoundV3, prompt: "Waves", durationSec: 5, options: { loop: false, promptInfluence: 0.6, outputFormat: "wav_48000" } },
       { "character-cost": "200" },
     );
@@ -138,21 +139,21 @@ describe("sound effects and music", () => {
     expect(body).toEqual({ text: "Waves", model_id: "eleven_text_to_sound_v3", duration_seconds: 5, loop: false, prompt_influence: 0.6 });
     expect(made.costMillicents).toBe(1000);
     expect(made.path).toMatch(/\.wav$/);
-  });
+  }));
 
   it("refuses a loop as wav", () => {
     expect(refused({ kind: "audio", model: elevenSoundV3, prompt: "Waves", options: { loop: true, outputFormat: "wav_48000" } }).message).toContain("a loop as mp3 only");
   });
 
-  it("composes music for as long as was asked, at its price", async () => {
-    const { made, url, body } = await sentFor(
+  it.effect("composes music for as long as was asked, at its price", () => Effect.gen(function* () {
+    const { made, url, body } = yield* sentFor(
       { kind: "audio", model: elevenMusicV25, prompt: "A slow waltz", durationSec: 30, options: { instrumental: true } },
       { "song-id": "song-1" },
     );
     expect(url).toBe("https://api.elevenlabs.io/v1/music?output_format=mp3_44100_128");
     expect(body).toEqual({ prompt: "A slow waltz", model_id: "music_v2_5", music_length_ms: 30_000, force_instrumental: true });
     expect(made).toMatchObject({ requestId: "song-1", costMillicents: 7500 });
-  });
+  }));
 
   it("must know how long the music is", () => {
     expect(refused({ kind: "audio", model: elevenMusicV2, prompt: "A slow waltz" }).message).toContain("must be told the duration");

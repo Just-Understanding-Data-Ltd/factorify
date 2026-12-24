@@ -1,10 +1,11 @@
+import { describe, expect, it } from "@effect/vitest";
 import { eq, getTableColumns } from "drizzle-orm";
-import { describe, expect, it } from "vitest";
+import { Effect } from "effect";
 import { factoryRuns } from "@domains/factory-runs/schema";
 import { spendEntries } from "@domains/spend/schema";
 import { inTransaction, refuse } from "@factorify/runtime";
 import { rowBuilder } from "@factorify/testing";
-import { failureOf, openTestDb, run } from "@factorify/testing/testing";
+import { openTestDb } from "@factorify/testing/testing";
 import { QueueSchema } from "./api";
 import { queueRefusal, queueSpendLeft, spentToday } from "./control-plane-queues";
 import { clearQueueFailures, countQueueFailure, ensureIntakeQueue, findQueue, listQueues, setQueueStatus, upsertQueue } from "./queue-rows";
@@ -42,7 +43,7 @@ describe("a queue that a run needs", () => {
     expect(findQueue(db, "q")).toEqual(before);
   });
 
-  it("joins the caller's transaction: it is not there when a check before it refuses, nor when a later write fails", async () => {
+  it.effect("joins the caller's transaction: it is not there when a check before it refuses, nor when a later write fails", () => Effect.gen(function* () {
     const db = open();
     const push = (runId: string, refused: boolean) =>
       inTransaction(db, (tx) => {
@@ -52,13 +53,13 @@ describe("a queue that a run needs", () => {
         return runId;
       });
     db.insert(factoryRuns).values(aRun({ id: "taken", queue_id: "other" })).run();
-    expect(await failureOf(push("new", true))).toMatchObject({ code: "bad_request" });
+    expect(yield* Effect.flip(push("new", true))).toMatchObject({ code: "bad_request" });
     expect(findQueue(db, "typo")).toBeUndefined();
-    expect(await failureOf(push("taken", false))).toMatchObject({ code: "conflict" });
+    expect(yield* Effect.flip(push("taken", false))).toMatchObject({ code: "conflict" });
     expect(findQueue(db, "typo")).toBeUndefined();
-    expect(await run(push("new", false))).toBe("new");
+    expect(yield* push("new", false)).toBe("new");
     expect(findQueue(db, "typo")?.max_concurrency).toBe(3);
-  });
+  }));
 });
 
 describe("the settings of a queue", () => {

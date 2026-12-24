@@ -1,10 +1,10 @@
 /** What older runs cost, of which less was kept, and how the rows are looked up. How runs of today are split is tested where they are carried out. */
+import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
-import { describe, expect, it } from "vitest";
 import { tellEconomics, TotalsSum } from "@domains/spend";
 import { spendEntries, stepUsage } from "@domains/spend/schema";
 import { createSpendEntriesFactory } from "@domains/spend/testing";
-import { openTestDb, plansOf, run } from "@factorify/testing/testing";
+import { openTestDb, plansOf } from "@factorify/testing/testing";
 import { readEconomics } from "./run-economics";
 import { entryKey } from "./run-entries";
 import { billedOfFactory } from "./run-spend";
@@ -31,17 +31,15 @@ const setup = (...rows: ReadonlyArray<RunRow>) => {
       db.insert(spendEntries).values(createSpendEntriesFactory({ id, run_id: "r1", factory_id: "f1", cost_kind: "billed", created_at: at(0), millicents, ...more })).run();
     },
     read: () =>
-      run(
-        readEconomics(db, { factoryId: "f1" }).pipe(
-          Effect.map(({ own, byArm }) => ({ ...tellEconomics(TotalsSum.combineAll(byArm.values()), true), own: tellEconomics(own, true) })),
-        ),
+      readEconomics(db, { factoryId: "f1" }).pipe(
+        Effect.map(({ own, byArm }) => ({ ...tellEconomics(TotalsSum.combineAll(byArm.values()), true), own: tellEconomics(own, true) })),
       ),
   };
 };
 
 describe("what an older run cost", () => {
   // @spec INV-DUR-075
-  it("is of the last try that had begun, when the end of a step does not say which one it is of", async () => {
+  it.effect("is of the last try that had begun, when the end of a step does not say which one it is of", () => Effect.gen(function* () {
     const { event, paid, read } = setup({ id: "r1" });
     event("run_stage_started", { attempt: 1 });
     event("run_stage_completed", { ok: false });
@@ -49,11 +47,11 @@ describe("what an older run cost", () => {
     event("run_stage_completed", { ok: true });
     paid("spd_r1_a1_write", 7);
     paid("spd_r1_a2_write", 20);
-    expect(await read()).toMatchObject({ making: { billed: 20, tries: 1 }, rework: { billed: 7, tries: 1 } });
-  });
+    expect(yield* read()).toMatchObject({ making: { billed: 20, tries: 1 }, rework: { billed: 7, tries: 1 } });
+  }));
 
   // @spec INV-DUR-075
-  it("is of the attempt that was claimed last, when a step does not say which one it is in", async () => {
+  it.effect("is of the attempt that was claimed last, when a step does not say which one it is in", () => Effect.gen(function* () {
     const { event, paid, read } = setup({ id: "r1" });
     event("run_claimed", { attempt: 1 }, { stage_id: null });
     event("run_stage_started", {});
@@ -68,11 +66,11 @@ describe("what an older run cost", () => {
     paid("spd_r1_a1_write", 7);
     paid("spd_r1_a2_write", 20);
     paid("spd_r1_a2_bind", 3);
-    expect(await read()).toMatchObject({ making: { billed: 20, tries: 2, unpriced: { billed: 1, listPrice: 2 } }, rework: { billed: 10, tries: 2 } });
-  });
+    expect(yield* read()).toMatchObject({ making: { billed: 20, tries: 2, unpriced: { billed: 1, listPrice: 2 } }, rework: { billed: 10, tries: 2 } });
+  }));
 
   // @spec INV-DUR-075
-  it("is what the last good try of a step cost, also when nothing says that the work of the one before was thrown away", async () => {
+  it.effect("is what the last good try of a step cost, also when nothing says that the work of the one before was thrown away", () => Effect.gen(function* () {
     const { event, paid, read } = setup({ id: "r1" });
     for (const attempt of [1, 2, 3]) {
       event("run_claimed", { attempt }, { stage_id: null });
@@ -85,11 +83,11 @@ describe("what an older run cost", () => {
     // And of two that no event tells of.
     paid("spd_r1_a1_print", 4);
     paid("spd_r1_a2_print", 5);
-    expect(await read()).toMatchObject({ making: { billed: 25, tries: 2 }, rework: { billed: 12, tries: 3 } });
-  });
+    expect(yield* read()).toMatchObject({ making: { billed: 25, tries: 2 }, rework: { billed: 12, tries: 3 } });
+  }));
 
   // @spec INV-DUR-075
-  it("is all that was paid, also when no event tells of the step or the entry names none", async () => {
+  it.effect("is all that was paid, also when no event tells of the step or the entry names none", () => Effect.gen(function* () {
     const { paid, read } = setup({ id: "r1" });
     paid("spd_r1_a1_write", 5);
     paid("an-older-entry", 3);
@@ -97,22 +95,22 @@ describe("what an older run cost", () => {
     paid("spd_r2_a1_write", 2);
     // What a subscription would have cost is no cash.
     paid("spd_r1_a2_write", 1000, { cost_kind: "subscription-equivalent" });
-    expect(await read()).toMatchObject({ making: { billed: 10, tries: 1 }, total: { billed: 10 }, own: { total: { billed: 10 } } });
-  });
+    expect(yield* read()).toMatchObject({ making: { billed: 10, tries: 1 }, total: { billed: 10 }, own: { total: { billed: 10 } } });
+  }));
 
   // @spec INV-DUR-075
-  it("is not split by what a program outside reported", async () => {
+  it.effect("is not split by what a program outside reported", () => Effect.gen(function* () {
     const { event, paid, read } = setup({ id: "r1" });
     event("run_stage_started", { attempt: 1 });
     event("run_stage_completed", { attempt: 1, ok: true });
     event("run_stage_completed", { attempt: 1, ok: false }, { source: "a-program" });
     event("run_reset", { attempt: 1, invalidatedJournalKeys: [entryKey("r1", "write")] }, { source: "a-program" });
     paid("spd_r1_a1_write", 5);
-    expect(await read()).toMatchObject({ making: { billed: 5 }, rework: { billed: 0, tries: 0 } });
-  });
+    expect(yield* read()).toMatchObject({ making: { billed: 5 }, rework: { billed: 0, tries: 0 } });
+  }));
 
   // @spec INV-DUR-075
-  it("was approved by whoever judged it since, or else by its review if it had one", async () => {
+  it.effect("was approved by whoever judged it since, or else by its review if it had one", () => Effect.gen(function* () {
     const { db, read } = setup({ id: "judged", human_verdict: "good" }, { id: "sent-back-once", human_verdict: "rewind" }, { id: "reviewed" }, { id: "plain" }, { id: "bad", human_verdict: "bad" });
     const gate = (run_id: string, decision: string) => db.insert(approvalGates).values(createApprovalGatesFactory({ run_id, status: "resolved", decision })).run();
     gate("judged", "approved");
@@ -120,18 +118,18 @@ describe("what an older run cost", () => {
     gate("reviewed", "approved");
     gate("sent-back-once", "approved");
     gate("plain", "rejected");
-    expect(await read()).toMatchObject({ runs: { good: 4, scrap: 1 }, units: { made: 4, approvedByPerson: 1, approvedByRule: 2, notJudgedYet: 0, noReview: 1 } });
-  });
+    expect(yield* read()).toMatchObject({ runs: { good: 4, scrap: 1 }, units: { made: 4, approvedByPerson: 1, approvedByRule: 2, notJudgedYet: 0, noReview: 1 } });
+  }));
 
   // @spec INV-DUR-076
-  it("was done again when the run above it was sent back past it later, also if no event names it", async () => {
+  it.effect("was done again when the run above it was sent back past it later, also if no event names it", () => Effect.gen(function* () {
     const child = (id: string, minute: number): RunRow => ({ id, parent_run_id: "r1", root_run_id: "r1", parent_stage_id: "cover", created_at: at(minute), factory_id: "f2" });
     const { event, paid, read } = setup({ id: "r1" }, child("first", 1), child("second", 9));
     event("run_reset", { attempt: 1, invalidatedJournalKeys: [entryKey("r1", "cover")] }, { occurred_at: at(5) });
     paid("spd_first_a1_paint", 30, { run_id: "first", factory_id: "f2" });
     paid("spd_second_a1_paint", 31, { run_id: "second", factory_id: "f2" });
-    expect(await read()).toMatchObject({ making: { billed: 31 }, rework: { billed: 30 }, own: { total: { billed: 0 } } });
-  });
+    expect(yield* read()).toMatchObject({ making: { billed: 31 }, rework: { billed: 30 }, own: { total: { billed: 0 } } });
+  }));
 });
 
 // @spec INV-DISPATCH-102

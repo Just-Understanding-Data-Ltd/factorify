@@ -1,5 +1,5 @@
+import { describe, expect, it } from "@effect/vitest";
 import { Effect, Result } from "effect";
-import { describe, expect, it } from "vitest";
 import { controlPlaneCatalog, findCatalogEntry } from "./contracts";
 import { decodeMcpArguments, deriveControlPlaneMcpTools, mcpToolName } from "./mcp";
 
@@ -48,35 +48,35 @@ describe("MCP tools derived from the catalog", () => {
     });
   });
 
-  it("reads null for an absent optional field and refuses a missing required one", async () => {
+  it.effect("reads null for an absent optional field and refuses a missing required one", () => Effect.gen(function* () {
     const register = entry("workers.register");
     const base = { workerId: "w-1", hostSlug: "studio", name: "Studio", capabilities: ["render"] };
-    expect(await Effect.runPromise(decodeMcpArguments(register, { ...base, maxConcurrency: null, version: null }))).toEqual(base);
-    expect(await Effect.runPromise(decodeMcpArguments(register, { ...base, maxConcurrency: 2 }))).toEqual({
+    expect(yield* decodeMcpArguments(register, { ...base, maxConcurrency: null, version: null })).toEqual(base);
+    expect(yield* decodeMcpArguments(register, { ...base, maxConcurrency: 2 })).toEqual({
       ...base,
       maxConcurrency: 2,
     });
-    const refused = await Effect.runPromise(Effect.result(decodeMcpArguments(register, { workerId: "w-1" })));
+    const refused = yield* Effect.result(decodeMcpArguments(register, { workerId: "w-1" }));
     expect(Result.isFailure(refused) && refused.failure.code).toBe("bad_request");
     expect(Result.isFailure(refused) && refused.failure.message.startsWith("workers.register: ")).toBe(true);
-  });
+  }));
 
-  it("refuses a non-finite number as bad_request, as the HTTP route does, for every numeric field", async () => {
-    const codeOf = async (id: string, args: Parameters<typeof decodeMcpArguments>[1]) => {
-      const out = await Effect.runPromise(Effect.result(decodeMcpArguments(entry(id), args)));
+  it.effect("refuses a non-finite number as bad_request, as the HTTP route does, for every numeric field", () => Effect.gen(function* () {
+    const codeOf = (id: string, args: Parameters<typeof decodeMcpArguments>[1]) => Effect.gen(function* () {
+      const out = yield* Effect.result(decodeMcpArguments(entry(id), args));
       return Result.isFailure(out) ? out.failure.code : "accepted";
-    };
+    });
     for (const value of ["NaN", "Infinity", "-Infinity"]) {
-      expect(await codeOf("queues.create", { id: "q", maxConcurrency: value }), value).toBe("bad_request");
-      expect(await codeOf("queues.create", { id: "q", spendCapMillicents: value }), value).toBe("bad_request");
+      expect(yield* codeOf("queues.create", { id: "q", maxConcurrency: value }), value).toBe("bad_request");
+      expect(yield* codeOf("queues.create", { id: "q", spendCapMillicents: value }), value).toBe("bad_request");
       expect(
-        await codeOf("workers.complete", { workerId: "w", runId: "r", attempt: 1, stageId: "s", ok: false, durationMs: 1, costMillicents: value }),
+        yield* codeOf("workers.complete", { workerId: "w", runId: "r", attempt: 1, stageId: "s", ok: false, durationMs: 1, costMillicents: value }),
         value,
       ).toBe("bad_request");
     }
-    expect(await codeOf("queues.create", { id: "q", maxConcurrency: 3, spendCapMillicents: 100 })).toBe("accepted");
+    expect(yield* codeOf("queues.create", { id: "q", maxConcurrency: 3, spendCapMillicents: 100 })).toBe("accepted");
     expect(
-      await codeOf("workers.complete", { workerId: "w", runId: "r", attempt: 1, stageId: "s", ok: false, durationMs: 1, costMillicents: 5 }),
+      yield* codeOf("workers.complete", { workerId: "w", runId: "r", attempt: 1, stageId: "s", ok: false, durationMs: 1, costMillicents: 5 }),
     ).toBe("accepted");
-  });
+  }));
 });

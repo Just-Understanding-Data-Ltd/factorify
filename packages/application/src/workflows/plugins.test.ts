@@ -1,7 +1,7 @@
 import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { describe, expect, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
-import { describe, expect, it } from "vitest";
 import type { PublicProviderView } from "@domains/agents";
 import { makeReviewSettings } from "@domains/annotations";
 import { makeArms } from "@domains/bandit-arms";
@@ -77,16 +77,16 @@ const writeVertical = (root: string, folder: string, source: string): void => {
 const vertical = (over: object) => ({ id: "v", name: "V", version: "1", rubrics: [], arms: [], factories: [], ...over });
 
 describe("vertical plugin loading", () => {
-  it("skips an arm that sets an agent its factory does not declare", async () => {
+  it.effect("skips an arm that sets an agent its factory does not declare", () => Effect.gen(function* () {
     const root = tempDir();
     const arm = (slug: string, agent: string) => ({ id: slug, factoryId: "f", slug, status: "active", configJson: JSON.stringify({ agents: { [agent]: { reasoning: "low" } } }) });
     const factories = [factory("f", { agents: [{ name: "writer" }] })];
     writeVertical(root, "v", `export default ${JSON.stringify(vertical({ factories, arms: [arm("good", "writer"), arm("typo", "writter")] }))}`);
-    const db = await Effect.runPromise(openTestDb());
-    const [loaded] = await Effect.runPromise(loadVerticalPluginsFromDir(db, root));
+    const db = yield* openTestDb();
+    const [loaded] = yield* loadVerticalPluginsFromDir(db, root);
     expect(loaded?.warnings).toEqual([expect.stringMatching(/arm typo was skipped: .*"writter"/)]);
     expect(db.raw.prepare(`SELECT id FROM bandit_arms`).all()).toMatchObject([{ id: "good" }]);
-  });
+  }));
 
   it("keeps a factory whose `improve` cannot be used, without it, and says why", () => {
     const improved = (id: string, improve: object) => ({ ...factory(id, { agents: [{ name: "writer" }] }), improve });
@@ -99,15 +99,15 @@ describe("vertical plugin loading", () => {
     ]);
   });
 
-  it("stores the supervisor of a factory, and keeps a factory without one that cannot be used, and says why", async () => {
+  it.effect("stores the supervisor of a factory, and keeps a factory without one that cannot be used, and says why", () => Effect.gen(function* () {
     const supervised = (id: string, supervisor: object) => ({ ...factory(id), supervisor });
     const usual = { agent: { name: "supervisor" }, every: "30 minutes", prompt: "Look." };
     const ofT3 = { ...usual, agent: { name: "supervisor", instanceId: "t3", model: "codex/large" } };
     const factories = [supervised("good", usual), supervised("unclear", { ...usual, every: 5 }), supervised("without-tools", ofT3), supervised("ours", { ...usual, agent: { name: "supervisor", instanceId: "our-cursor" } })];
     const root = tempDir();
     writeVertical(root, "v", `export default ${JSON.stringify(vertical({ factories }))}`);
-    const db = await Effect.runPromise(openTestDb());
-    const [loaded] = await Effect.runPromise(loadVerticalPluginsFromDir(db, root, [OUR_CURSOR]));
+    const db = yield* openTestDb();
+    const [loaded] = yield* loadVerticalPluginsFromDir(db, root, [OUR_CURSOR]);
     expect(loaded?.warnings).toEqual([
       expect.stringMatching(/factory unclear has an invalid supervisor .*; nobody looks after it/s),
       expect.stringMatching(/factory without-tools has a supervisor that asks "t3", whose agents take no tools\. .*Claude Code.*; nobody looks after it/),
@@ -115,7 +115,7 @@ describe("vertical plugin loading", () => {
     ]);
     const stored = db.raw.prepare(`SELECT id, supervisor_json FROM factories ORDER BY id`).all();
     expect(stored).toMatchObject([{ id: "good", supervisor_json: JSON.stringify(usual) }, ...["ours", "unclear", "without-tools"].map((id) => ({ id, supervisor_json: null }))]);
-  });
+  }));
 
   it("validates improve.learnFrom and refuses it when reward has no metrics", () => {
     const base = (id: string, extra: object) => ({ ...factory(id, { agents: [{ name: "writer" }] }), ...extra });
@@ -159,33 +159,33 @@ describe("vertical plugin loading", () => {
     expect(bad.warnings[1]).toMatch(/score-only.*reward.*metrics/i);
   });
 
-  it("loads a vertical through a link, as a linked worktree has them", async () => {
+  it.effect("loads a vertical through a link, as a linked worktree has them", () => Effect.gen(function* () {
     const [root, elsewhere] = [tempDir(), tempDir()];
     writeFileSync(join(elsewhere, "index.ts"), VERTICAL);
     symlinkSync(elsewhere, join(root, "linked"), "dir");
-    const db = await Effect.runPromise(openTestDb());
-    expect((await Effect.runPromise(loadVerticalPluginsFromDir(db, root))).map((entry) => entry.pluginId)).toEqual(["broken-vertical"]);
-  });
+    const db = yield* openTestDb();
+    expect((yield* loadVerticalPluginsFromDir(db, root)).map((entry) => entry.pluginId)).toEqual(["broken-vertical"]);
+  }));
 
-  it("loads the valid parts of a vertical and warns about the broken ones", async () => {
+  it.effect("loads the valid parts of a vertical and warns about the broken ones", () => Effect.gen(function* () {
     const root = tempDir();
     writeVertical(root, "broken", VERTICAL);
-    const db = await Effect.runPromise(openTestDb());
+    const db = yield* openTestDb();
 
-    const loaded = await Effect.runPromise(loadVerticalPluginsFromDir(db, root));
+    const loaded = yield* loadVerticalPluginsFromDir(db, root);
 
     expect(loaded).toHaveLength(1);
     expect(loaded[0]?.factoriesCount).toBe(2);
     expect(loaded[0]?.warnings).toEqual([expect.stringMatching(/fac-ok has an invalid review .*quickTags/s), expect.stringContaining("arm-bad")]);
 
     const settings = makeReviewSettings(db.orm);
-    expect(await Effect.runPromise(settings.get("fac-ok"))).toEqual(DEFAULT_REVIEW_SETTINGS);
-    expect(await Effect.runPromise(settings.get("fac-tagged"))).toEqual({ mode: "single", quickTags: ["hands"], autoPlay: false, autoAdvance: true });
+    expect(yield* settings.get("fac-ok")).toEqual(DEFAULT_REVIEW_SETTINGS);
+    expect(yield* settings.get("fac-tagged")).toEqual({ mode: "single", quickTags: ["hands"], autoPlay: false, autoAdvance: true });
     const arms = db.raw.prepare(`SELECT id FROM bandit_arms WHERE factory_id = 'fac-ok' ORDER BY id`).all();
     expect(arms.map((a) => String(a["id"]))).toEqual(["arm-ok"]);
-  });
+  }));
 
-  it("changes a factory that is loaded again, but not an arm that is there", async () => {
+  it.effect("changes a factory that is loaded again, but not an arm that is there", () => Effect.gen(function* () {
     const plugin = {
       id: "v",
       name: "V",
@@ -194,19 +194,19 @@ describe("vertical plugin loading", () => {
       factories: [factory("f", { autoApproveMinScore: 90, unit: { name: "article" } })],
       arms: [{ id: "a", factoryId: "f", slug: "a", status: "active", configJson: "{}" }],
     } as const;
-    const db = await Effect.runPromise(openTestDb());
+    const db = yield* openTestDb();
     const row = (table: string) => db.raw.prepare(`SELECT * FROM ${table}`).get();
-    await Effect.runPromise(registerVerticalPlugin(db, plugin));
+    yield* registerVerticalPlugin(db, plugin);
     expect(row("factories")).toMatchObject({ version: "1.0.0", auto_approve_min_score: 90, reward_json: null, improve_json: null, unit_name: "article", agents_json: "[]" });
 
     db.raw.exec(`UPDATE bandit_arms SET status = 'retired', config_json = '{"tone":"dry"}', trials = 7`);
     const arm = row("bandit_arms");
-    await Effect.runPromise(registerVerticalPlugin(db, {
+    yield* registerVerticalPlugin(db, {
       ...plugin,
       rubrics: [{ ...plugin.rubrics[0], passThreshold: 60 }],
       factories: [factory("f", { version: "2", improve: { agents: ["writer"] }, agents: [{ name: "writer" }] })],
       arms: [{ ...plugin.arms[0], configJson: '{"tone":"warm"}' }],
-    }));
+    });
     expect(row("bandit_arms")).toEqual(arm);
     expect(row("rubrics")).toMatchObject({ pass_threshold: 60 });
     // A setting that the vertical takes back is gone: the column's own default (88) is for old rows only.
@@ -217,24 +217,24 @@ describe("vertical plugin loading", () => {
       unit_name: null,
       agents_json: '[{"name":"writer"}]',
     });
-  });
+  }));
 
   /** What the workflow of a factory says of its arms. */
   const settings = acceptedBy(Schema.Struct({ tone: Schema.Literals(["direct", "dry"]), words: Schema.optionalKey(Schema.Int) }));
   const armOf = (slug: string, config: object) => ({ id: `f-${slug}`, factoryId: "f", slug, status: "active", configJson: JSON.stringify(config) }) as const;
 
   // @spec INV-WF-124
-  it("stores what a workflow says of its runs and arms, as the vertical said it last", async () => {
-    const db = await Effect.runPromise(openTestDb());
-    const load = (over: object) => Effect.runPromise(registerVerticalPlugin(db, vertical({ factories: [factory("f", over)] })));
+  it.effect("stores what a workflow says of its runs and arms, as the vertical said it last", () => Effect.gen(function* () {
+    const db = yield* openTestDb();
+    const load = (over: object) => registerVerticalPlugin(db, vertical({ factories: [factory("f", over)] }));
     const stored = () => db.raw.prepare(`SELECT payload_schema_json FROM factories`).get();
     const schemas = { input: acceptedBy(Schema.Struct({ topic: Schema.String })), settings };
-    await load({ schemas });
+    yield* load({ schemas });
     expect(stored()).toEqual({ payload_schema_json: JSON.stringify(schemas) });
     // Its next version says less.
-    await load({});
+    yield* load({});
     expect(stored()).toEqual({ payload_schema_json: "{}" });
-  });
+  }));
 
   it("keeps a factory whose schemas make no sense, without them, and says why", () => {
     const checked = (schemas: object) => checkVerticalPlugin("news", vertical({ factories: [{ ...factory("f"), schemas }] }));
@@ -267,61 +267,61 @@ describe("vertical plugin loading", () => {
   });
 
   // @spec INV-WF-125
-  it("says which stored arms a new version of the workflow can no longer read", async () => {
-    const db = await Effect.runPromise(openTestDb());
-    const load = async (name: string, schemas: object, arms: ReadonlyArray<ReturnType<typeof armOf>>) => {
+  it.effect("says which stored arms a new version of the workflow can no longer read", () => Effect.gen(function* () {
+    const db = yield* openTestDb();
+    const load = (name: string, schemas: object, arms: ReadonlyArray<ReturnType<typeof armOf>>) => Effect.gen(function* () {
       const root = tempDir();
       writeVertical(root, name, `export default ${JSON.stringify(vertical({ arms, factories: [{ ...factory("f"), schemas }] }))}`);
-      const [loaded] = await Effect.runPromise(loadVerticalPluginsFromDir(db, root));
+      const [loaded] = yield* loadVerticalPluginsFromDir(db, root);
       return loaded?.warnings;
-    };
-    expect(await load("before", {}, [armOf("direct", { tone: "direct" }), armOf("warm", { tone: "warm" }), armOf("old", { tone: "warm" })])).toEqual([]);
+    });
+    expect(yield* load("before", {}, [armOf("direct", { tone: "direct" }), armOf("warm", { tone: "warm" }), armOf("old", { tone: "warm" })])).toEqual([]);
     db.raw.exec(`UPDATE bandit_arms SET status = 'retired' WHERE slug = 'old'`);
     // The code has a tone that fits by now, but the stored arm keeps the one that its results were counted for.
-    expect(await load("after", { settings }, [armOf("direct", { tone: "direct" }), armOf("warm", { tone: "dry" })])).toEqual([
+    expect(yield* load("after", { settings }, [armOf("direct", { tone: "direct" }), armOf("warm", { tone: "dry" })])).toEqual([
       'verticals/after: the stored arm f-warm no longer fits the workflow of f, so its runs will fail: Expected "direct" | "dry" at ["tone"]. An arm keeps its settings, because results were counted for them: retire this one, and give an arm with another name those that fit',
     ]);
-  });
+  }));
 
   // An arm that was renamed to change its settings, or taken out of the code, went on getting runs, and nothing said so.
-  it("says which arms still get runs although the code names them no more", async () => {
-    const db = await Effect.runPromise(openTestDb());
-    const load = async (arms: ReadonlyArray<ReturnType<typeof armOf>>) => {
+  it.effect("says which arms still get runs although the code names them no more", () => Effect.gen(function* () {
+    const db = yield* openTestDb();
+    const load = (arms: ReadonlyArray<ReturnType<typeof armOf>>) => Effect.gen(function* () {
       const root = tempDir();
       writeVertical(root, "news", `export default ${JSON.stringify(vertical({ arms, factories: [{ ...factory("f"), schemas: { settings } }] }))}`);
-      const [loaded] = await Effect.runPromise(loadVerticalPluginsFromDir(db, root));
+      const [loaded] = yield* loadVerticalPluginsFromDir(db, root);
       return loaded?.hints;
-    };
+    });
     const [direct, dry] = [armOf("direct", { tone: "direct" }), armOf("dry", { tone: "dry" })];
-    expect(await load([direct, dry])).toEqual([]);
+    expect(yield* load([direct, dry])).toEqual([]);
     // Made on the Bandits page, so the code never named it.
-    await Effect.runPromise(makeArms(db.orm).create({ factoryId: "f", slug: "mine", status: "active", configJson: '{"tone":"dry"}' }));
-    expect(await load([direct])).toEqual([
+    yield* makeArms(db.orm).create({ factoryId: "f", slug: "mine", status: "active", configJson: '{"tone":"dry"}' });
+    expect(yield* load([direct])).toEqual([
       "verticals/news: the arm f-dry of factory f is no longer in the code, but it is stored and active, so it still gets runs. To stop that: pnpm factorify cp bandits.setArmStatus --armId f-dry --status retired",
     ]);
     // Its new settings are wrong, which a warning says. The code does name it.
-    expect(await load([direct, armOf("dry", { tone: "bold" })])).toEqual([]);
+    expect(yield* load([direct, armOf("dry", { tone: "bold" })])).toEqual([]);
     db.raw.exec(`UPDATE bandit_arms SET status = 'retired' WHERE slug = 'dry'`);
-    expect(await load([direct])).toEqual([]);
-  });
+    expect(yield* load([direct])).toEqual([]);
+  }));
 
   // Nothing said why a factory that got another id, or was copied with its arms, had none: its runs were made without the settings of any.
-  it("says which arms are not stored, because an arm of another factory has their id", async () => {
-    const db = await Effect.runPromise(openTestDb());
-    const load = async (factoryId: string) => {
+  it.effect("says which arms are not stored, because an arm of another factory has their id", () => Effect.gen(function* () {
+    const db = yield* openTestDb();
+    const load = (factoryId: string) => Effect.gen(function* () {
       const root = tempDir();
       const arms = [{ id: "arm-dry", factoryId, slug: "dry", status: "active", configJson: "{}" }];
       writeVertical(root, "news", `export default ${JSON.stringify(vertical({ arms, factories: [factory(factoryId)] }))}`);
-      const [loaded] = await Effect.runPromise(loadVerticalPluginsFromDir(db, root));
+      const [loaded] = yield* loadVerticalPluginsFromDir(db, root);
       return loaded?.warnings;
-    };
-    expect(await load("article")).toEqual([]);
-    expect(await load("article")).toEqual([]);
-    expect(await load("short-article")).toEqual([
+    });
+    expect(yield* load("article")).toEqual([]);
+    expect(yield* load("article")).toEqual([]);
+    expect(yield* load("short-article")).toEqual([
       'verticals/news: arm arm-dry of factory short-article was skipped: an arm of factory article has this id, with the results of its runs. Give it an id of its own',
     ]);
     expect(db.raw.prepare(`SELECT factory_id FROM bandit_arms`).all()).toEqual([{ factory_id: "article" }]);
-  });
+  }));
 
   // Earlier versions are code that only workers use, and code need not fit into JSON.
   it("takes no notice of a factory's earlier workflows", () => {
@@ -377,21 +377,21 @@ describe("vertical plugin loading", () => {
   });
 
   // It was held to be "person", which nobody was told.
-  it("says who can approve when a factory names somebody else", async () => {
+  it.effect("says who can approve when a factory names somebody else", () => Effect.gen(function* () {
     const root = tempDir();
     const approvals = ['"never"', "{ form: 90 }", '"auto"'];
     for (const [place, approval] of approvals.entries()) {
       writeVertical(root, `v${place}`, `import { defineFactory, TextOf, workflow } from ${JSON.stringify(import.meta.resolve("@factorify/sdk"))};
 defineFactory({ workflow: workflow("note", { version: 1, input: TextOf("text/csv") }, () => {}), approval: ${approval} });`);
     }
-    const problems = (await Effect.runPromise(importPluginFiles(root))).map(({ problem }) => problem);
+    const problems = (yield* importPluginFiles(root)).map(({ problem }) => problem);
     const instead = 'It must be "person", "auto", "afterwards", or a score from which work passes by itself, such as { from: 90 }';
     expect(problems).toEqual([
       `Failed to load vertical plugin v0: A factory has the approval "never". ${instead}`,
       `Failed to load vertical plugin v1: A factory has the approval {"form":90}. ${instead}`,
       undefined,
     ]);
-  });
+  }));
 
   // The control plane could not list it: JSON has no such number.
   it("skips a factory whose score is no number that can be sent", () => {
@@ -449,13 +449,13 @@ defineFactory({ workflow: workflow("note", { version: 1, input: TextOf("text/csv
   });
 
   // @spec INV-WF-121
-  it("names two factories that have one id, says what to write, and takes the last one as before", async () => {
+  it.effect("names two factories that have one id, says what to write, and takes the last one as before", () => Effect.gen(function* () {
     const named = (id: string, names: ReadonlyArray<string>) => vertical({ id, factories: names.map((name) => factory("article", { name })) });
     const root = tempDir();
     writeVertical(root, "a-news", `export default ${JSON.stringify(named("news", ["Article", "Short notes"]))}`);
     writeVertical(root, "b-notes", `export default ${JSON.stringify(named("notes", ["Long notes"]))}`);
-    const db = await Effect.runPromise(openTestDb());
-    const loaded = await Effect.runPromise(loadVerticalPluginsFromDir(db, root));
+    const db = yield* openTestDb();
+    const loaded = yield* loadVerticalPluginsFromDir(db, root);
     const and = 'has too. They become one factory, with the arms of both and all else from the last one. Give one an id of its own: defineFactory({ id: "article-2", ... })';
     expect(loaded.map(({ hints }) => hints)).toEqual([
       [`verticals/a-news: "Short notes" has the id "article", which "Article" in verticals/a-news ${and}`],
@@ -463,10 +463,10 @@ defineFactory({ workflow: workflow("note", { version: 1, input: TextOf("text/csv
     ]);
     expect(loaded.flatMap(({ warnings }) => warnings)).toEqual([]);
     expect(db.raw.prepare(`SELECT id, name FROM factories WHERE id = 'article'`).all()).toMatchObject([{ id: "article", name: "Long notes" }]);
-  });
+  }));
 
   // A copy that keeps the id of the rubric it was copied with was judged by the other's criteria and pass mark, and nothing said so.
-  it("names a rubric that takes the place of another one with its id, and says nothing of one that is shared", async () => {
+  it.effect("names a rubric that takes the place of another one with its id, and says nothing of one that is shared", () => Effect.gen(function* () {
     const withRubric = (id: string, passThreshold: number, name = "House style") => {
       const rubrics = [{ id: "house-style", name, version: "1", passThreshold, criteriaJson: "[]" }];
       return `export default ${JSON.stringify(vertical({ id, rubrics, factories: [factory(id, { defaultRubricId: "house-style" })] }))}`;
@@ -475,8 +475,8 @@ defineFactory({ workflow: workflow("note", { version: 1, input: TextOf("text/csv
     writeVertical(root, "a-news", withRubric("news", 95));
     writeVertical(root, "b-notes", withRubric("notes", 95, "Notes rubric"));
     writeVertical(root, "c-example", withRubric("example", 60));
-    const db = await Effect.runPromise(openTestDb());
-    const loaded = await Effect.runPromise(loadVerticalPluginsFromDir(db, root));
+    const db = yield* openTestDb();
+    const loaded = yield* loadVerticalPluginsFromDir(db, root);
     expect(loaded.map(({ hints }) => hints)).toEqual([
       [],
       [],
@@ -484,7 +484,7 @@ defineFactory({ workflow: workflow("note", { version: 1, input: TextOf("text/csv
     ]);
     expect(loaded.flatMap(({ warnings }) => warnings)).toEqual([]);
     expect(db.raw.prepare(`SELECT pass_threshold FROM rubrics WHERE id = 'house-style'`).all()).toEqual([{ pass_threshold: 60 }]);
-  });
+  }));
 
   it("names it also when both are in one vertical, whose factories were made with `definePlugin`", () => {
     const write = workflow("write", { version: 1, input: Schema.Null }, () => Effect.succeed("done"));
@@ -497,7 +497,7 @@ defineFactory({ workflow: workflow("note", { version: 1, input: TextOf("text/csv
   });
 
   // Nothing checks the types of a vertical before it is loaded.
-  it("says what to write when a workflow leaves out what a run is given, or gives something that is no schema", async () => {
+  it.effect("says what to write when a workflow leaves out what a run is given, or gives something that is no schema", () => Effect.gen(function* () {
     const root = tempDir();
     const wrong = [
       ["input", "{ version: 1 }"],
@@ -508,47 +508,47 @@ defineFactory({ workflow: workflow("note", { version: 1, input: TextOf("text/csv
     for (const [place, [, options]] of wrong.entries()) {
       writeVertical(root, `v${place}`, `import { TextOf, workflow } from ${JSON.stringify(import.meta.resolve("@factorify/sdk"))};\nworkflow("note", ${options}, () => {});\n`);
     }
-    const problems = (await Effect.runPromise(importPluginFiles(root))).map(({ problem }) => problem);
+    const problems = (yield* importPluginFiles(root)).map(({ problem }) => problem);
     expect(problems).toEqual(wrong.map(([field], place) => {
       const says = `Failed to load vertical plugin v${place}: The workflow "note" needs a schema for its ${field}, such as Schema.Struct({ topic: Schema.String })`;
       return field === "input" ? `${says}, or Schema.Struct({}) when the title of a run is enough` : says;
     }));
-  });
+  }));
 
   // Otherwise a syntax error in one vertical would keep the whole control plane from starting.
-  it("a vertical that fails to import is skipped, and the others still load", async () => {
+  it.effect("a vertical that fails to import is skipped, and the others still load", () => Effect.gen(function* () {
     const root = tempDir();
     writeVertical(root, "a-typo", "export const plugin = { id: 'typo', factories: [ };\n");
     writeVertical(root, "b-good", VERTICAL);
-    const db = await Effect.runPromise(openTestDb());
+    const db = yield* openTestDb();
 
-    const loaded = await Effect.runPromise(loadVerticalPluginsFromDir(db, root));
+    const loaded = yield* loadVerticalPluginsFromDir(db, root);
 
     expect(loaded.map((l) => l.pluginId)).toEqual([null, "broken-vertical"]);
     expect(loaded[0]?.warnings).toEqual([expect.stringContaining("Failed to load vertical plugin a-typo: ")]);
-  });
+  }));
 
-  it("says of a folder with code that it has no index file, and goes on with the others", async () => {
+  it.effect("says of a folder with code that it has no index file, and goes on with the others", () => Effect.gen(function* () {
     const root = tempDir();
     writeVertical(root, "good", VERTICAL);
     mkdirSync(join(root, "notes"));
     writeFileSync(join(root, "notes", "notes.ts"), "");
     // To a private vertical that is no longer there.
     symlinkSync(join(root, "gone"), join(root, "old"));
-    const loaded = await Effect.runPromise(loadVerticalPluginsFromDir(await Effect.runPromise(openTestDb()), root));
+    const loaded = yield* loadVerticalPluginsFromDir(yield* openTestDb(), root);
     expect(loaded.map(({ pluginId, hints }) => [pluginId, hints])).toEqual([["broken-vertical", []], [null, [expect.stringMatching(/^verticals\/notes has no index\.ts/)]]]);
-  });
+  }));
 
   // The control plane did not start for one, such as the "lost+found" of a disk that holds the verticals.
   // @spec INV-WF-149
-  it("goes on beside a folder that it may not look into", async () => {
+  it.effect("goes on beside a folder that it may not look into", () => Effect.gen(function* () {
     const root = tempDir();
     writeVertical(root, "good", VERTICAL);
     const closed = join(root, "lost+found");
     mkdirSync(closed, { mode: 0 });
-    const loaded = await Effect.runPromise(loadVerticalPluginsFromDir(await Effect.runPromise(openTestDb()), root)).finally(() => chmodSync(closed, 0o700));
+    const loaded = yield* Effect.ensuring(loadVerticalPluginsFromDir(yield* openTestDb(), root), Effect.sync(() => chmodSync(closed, 0o700)));
     expect(loaded.map(({ pluginId, hints }) => [pluginId, hints])).toEqual([["broken-vertical", []]]);
-  });
+  }));
 });
 
 describe("a vertical's review settings", () => {
@@ -574,7 +574,7 @@ describe("a vertical's review settings", () => {
 });
 
 describe("importPluginFiles", () => {
-  it("answers each plugin with its problem beside it, and skips folders that hold none", async () => {
+  it.effect("answers each plugin with its problem beside it, and skips folders that hold none", () => Effect.gen(function* () {
     const dir = tempDir();
     for (const [name, text] of [
       ["empty", undefined],
@@ -585,17 +585,17 @@ describe("importPluginFiles", () => {
       mkdirSync(join(dir, name));
       if (text !== undefined) writeFileSync(join(dir, name, "index.mjs"), text);
     }
-    const files = await Effect.runPromise(importPluginFiles(dir));
+    const files = yield* importPluginFiles(dir);
     expect(files.map(({ source, exported, problem }) => [source, exported, problem !== undefined])).toEqual([
       ["verticals/broken", undefined, true],
       ["verticals/good", { id: "good" }, false],
       ["verticals/nothing", undefined, false],
     ]);
-    expect(await Effect.runPromise(importPluginFiles(join(dir, "absent")))).toEqual([]);
-  });
+    expect(yield* importPluginFiles(join(dir, "absent"))).toEqual([]);
+  }));
 
   // @spec INV-WF-161
-  it("refuses one that has another version of Effect beside it, unless only the last number differs", async () => {
+  it.effect("refuses one that has another version of Effect beside it, unless only the last number differs", () => Effect.gen(function* () {
     const dir = tempDir();
     const [major = 0, minor = 0, patch = 0] = (effectVersion ?? "").split(".").map(Number);
     for (const [name, version] of Object.entries({ same: effectVersion, later: `${major}.${minor}.${patch + 7}`, older: `${major}.${minor + 1}.0` })) {
@@ -604,7 +604,7 @@ describe("importPluginFiles", () => {
       writeFileSync(join(effect, "package.json"), JSON.stringify({ name: "effect", version }));
       writeFileSync(join(dir, name, "index.mjs"), `export default { id: "${name}" };`);
     }
-    const files = await Effect.runPromise(importPluginFiles(dir));
+    const files = yield* importPluginFiles(dir);
     expect(files.map(({ exported, problem }) => ({ exported, problem }))).toEqual([
       { exported: { id: "later" }, problem: undefined },
       {
@@ -613,5 +613,5 @@ describe("importPluginFiles", () => {
       },
       { exported: { id: "same" }, problem: undefined },
     ]);
-  });
+  }));
 });

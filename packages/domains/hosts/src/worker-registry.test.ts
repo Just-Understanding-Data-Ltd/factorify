@@ -1,6 +1,7 @@
+import { describe, expect, it } from "@effect/vitest";
 import { eq } from "drizzle-orm";
-import { describe, expect, it } from "vitest";
-import { minutesAgo, openTestDb, run } from "@factorify/testing/testing";
+import { Effect } from "effect";
+import { minutesAgo, openTestDb } from "@factorify/testing/testing";
 import { workers } from "./schema";
 import { createWorkersFactory } from "./testing";
 import { makeWorkerRegistry, markWorkerOffline, removeWorker, staleWorkerIds } from "./worker-registry";
@@ -14,10 +15,10 @@ const setup = () => {
 const register = { workerId: "w1", hostSlug: "studio", name: "Studio 1", capabilities: ["video"] };
 
 describe("worker registry", () => {
-  it("registers with defaults, and a repeat refreshes the worker without resetting its history", async () => {
+  it.effect("registers with defaults, and a repeat refreshes the worker without resetting its history", () => Effect.gen(function* () {
     const { db, registry } = setup();
-    await run(registry.register(register));
-    const [first] = await run(registry.list());
+    yield* registry.register(register);
+    const [first] = yield* registry.list();
     expect(first).toMatchObject({
       host_slug: "studio",
       status: "online",
@@ -29,10 +30,8 @@ describe("worker registry", () => {
     });
 
     db.update(workers).set({ status: "offline", in_flight: 3, cwnd: 5 }).where(eq(workers.worker_id, "w1")).run();
-    await run(
-      registry.register({ ...register, hostSlug: "studio-2", name: "Studio 2", capabilities: ["image"], maxConcurrency: 6, version: "2.0.0" }),
-    );
-    const [again] = await run(registry.list());
+    yield* registry.register({ ...register, hostSlug: "studio-2", name: "Studio 2", capabilities: ["image"], maxConcurrency: 6, version: "2.0.0" });
+    const [again] = yield* registry.list();
     expect(again).toMatchObject({
       host_slug: "studio-2",
       name: "Studio 2",
@@ -44,16 +43,16 @@ describe("worker registry", () => {
       cwnd: 5,
       registered_at: first?.registered_at,
     });
-  });
+  }));
 
-  it("a heartbeat brings an offline worker online, keeps a draining one draining and keeps omitted measurements", async () => {
+  it.effect("a heartbeat brings an offline worker online, keeps a draining one draining and keeps omitted measurements", () => Effect.gen(function* () {
     const { db, registry, statusOf } = setup();
-    await run(registry.register(register));
-    await run(registry.heartbeat("w1", { inFlight: 1, cwnd: 3, ramFreeGb: 8, swapUsedMb: 10, diskFreeGb: 100 }));
+    yield* registry.register(register);
+    yield* registry.heartbeat("w1", { inFlight: 1, cwnd: 3, ramFreeGb: 8, swapUsedMb: 10, diskFreeGb: 100 });
     markWorkerOffline(db, "w1");
 
-    expect(await run(registry.heartbeat("w1", { inFlight: 2 }))).toBe(true);
-    expect((await run(registry.list()))[0]).toMatchObject({
+    expect(yield* registry.heartbeat("w1", { inFlight: 2 })).toBe(true);
+    expect((yield* registry.list())[0]).toMatchObject({
       status: "online",
       in_flight: 2,
       cwnd: 3,
@@ -62,111 +61,111 @@ describe("worker registry", () => {
       disk_free_gb: 100,
     });
 
-    expect(await run(registry.drain("w1"))).toBe(true);
-    await run(registry.heartbeat("w1", { inFlight: 0 }));
+    expect(yield* registry.drain("w1")).toBe(true);
+    yield* registry.heartbeat("w1", { inFlight: 0 });
     expect(statusOf("w1")).toBe("draining");
-  });
+  }));
 
-  it("keeps a drained worker drained when it only changes what it offers, until it starts again", async () => {
+  it.effect("keeps a drained worker drained when it only changes what it offers, until it starts again", () => Effect.gen(function* () {
     const { db, registry, statusOf } = setup();
-    await run(registry.register(register));
-    await run(registry.drain("w1"));
-    await run(registry.register({ ...register, capabilities: ["video", "agent:codex"], refresh: true }));
-    expect((await run(registry.list()))[0]).toMatchObject({ status: "draining", capabilities_json: '["video","agent:codex"]' });
+    yield* registry.register(register);
+    yield* registry.drain("w1");
+    yield* registry.register({ ...register, capabilities: ["video", "agent:codex"], refresh: true });
+    expect((yield* registry.list())[0]).toMatchObject({ status: "draining", capabilities_json: '["video","agent:codex"]' });
 
-    await run(registry.register(register));
+    yield* registry.register(register);
     expect(statusOf("w1")).toBe("online");
     markWorkerOffline(db, "w1");
-    await run(registry.register({ ...register, refresh: true }));
+    yield* registry.register({ ...register, refresh: true });
     expect(statusOf("w1")).toBe("online");
-  });
+  }));
 
   // @spec INV-DISPATCH-099
-  it("keeps a drained worker drained while it is away, until it is resumed or starts again", async () => {
+  it.effect("keeps a drained worker drained while it is away, until it is resumed or starts again", () => Effect.gen(function* () {
     const { db, registry, statusOf } = setup();
-    const back = async () => {
-      await run(registry.heartbeat("w1", { inFlight: 0 }));
+    const back = () => Effect.gen(function* () {
+      yield* registry.heartbeat("w1", { inFlight: 0 });
       return statusOf("w1");
-    };
-    await run(registry.register(register));
-    await run(registry.drain("w1"));
+    });
+    yield* registry.register(register);
+    yield* registry.drain("w1");
     // Twice, as it may lose its connection again.
     for (const _ of [1, 2]) {
       markWorkerOffline(db, "w1");
-      expect([statusOf("w1"), await back()]).toEqual(["offline", "draining"]);
+      expect([statusOf("w1"), yield* back()]).toEqual(["offline", "draining"]);
     }
     markWorkerOffline(db, "w1");
-    await run(registry.register({ ...register, capabilities: ["video", "agent:codex"], refresh: true }));
+    yield* registry.register({ ...register, capabilities: ["video", "agent:codex"], refresh: true });
     expect(statusOf("w1")).toBe("draining");
 
     markWorkerOffline(db, "w1");
-    expect([await run(registry.resume("w1")), await back()]).toEqual(["offline", "online"]);
+    expect([yield* registry.resume("w1"), yield* back()]).toEqual(["offline", "online"]);
 
-    await run(registry.drain("w1"));
+    yield* registry.drain("w1");
     markWorkerOffline(db, "w1");
-    await run(registry.register(register));
+    yield* registry.register(register);
     expect(statusOf("w1")).toBe("online");
     markWorkerOffline(db, "w1");
-    expect(await back()).toBe("online");
-  });
+    expect(yield* back()).toBe("online");
+  }));
 
-  it("lists the last load a worker reported since it started, and none for one that reports none", async () => {
+  it.effect("lists the last load a worker reported since it started, and none for one that reports none", () => Effect.gen(function* () {
     const { db, registry } = setup();
-    const loadOf = async () => (await run(registry.list()))[0]?.load;
+    const loadOf = () => Effect.map(registry.list(), (rows) => rows[0]?.load);
     const film = { name: "film", resource: "gpu", limit: 1, slots: 2, running: 1, waiting: 3 } as const;
-    await run(registry.register(register));
-    await run(registry.heartbeat("w1", { inFlight: 1 }));
-    expect(await loadOf()).toBeNull();
+    yield* registry.register(register);
+    yield* registry.heartbeat("w1", { inFlight: 1 });
+    expect(yield* loadOf()).toBeNull();
 
-    await run(registry.heartbeat("w1", { inFlight: 1, load: { queues: [film], cpuBusy: 0.4, gpuBusy: 0.9, gpuMemoryFull: 0.5, gpuMemoryTotalGb: 24 } }));
-    await run(registry.heartbeat("w1", { inFlight: 1, load: { queues: [film], cpuBusy: 0.5 } }));
-    await run(registry.register({ ...register, refresh: true }));
+    yield* registry.heartbeat("w1", { inFlight: 1, load: { queues: [film], cpuBusy: 0.4, gpuBusy: 0.9, gpuMemoryFull: 0.5, gpuMemoryTotalGb: 24 } });
+    yield* registry.heartbeat("w1", { inFlight: 1, load: { queues: [film], cpuBusy: 0.5 } });
+    yield* registry.register({ ...register, refresh: true });
     // What the last one leaves out is not known any more.
-    expect(await loadOf()).toEqual({ queues: [film], cpuBusy: 0.5 });
+    expect(yield* loadOf()).toEqual({ queues: [film], cpuBusy: 0.5 });
 
     db.update(workers).set({ load_json: '{"queues":"of a newer version"}' }).run();
-    expect(await loadOf()).toBeNull();
-    await run(registry.heartbeat("w1", { inFlight: 1, load: { queues: [film], cpuBusy: 0.5 } }));
-    await run(registry.register(register));
-    expect(await loadOf()).toBeNull();
-  });
+    expect(yield* loadOf()).toBeNull();
+    yield* registry.heartbeat("w1", { inFlight: 1, load: { queues: [film], cpuBusy: 0.5 } });
+    yield* registry.register(register);
+    expect(yield* loadOf()).toBeNull();
+  }));
 
-  it("lets a drained worker take runs again, but brings no worker back that is gone", async () => {
+  it.effect("lets a drained worker take runs again, but brings no worker back that is gone", () => Effect.gen(function* () {
     const { db, registry, statusOf } = setup();
-    await run(registry.register(register));
-    await run(registry.drain("w1"));
-    expect(await run(registry.resume("w1"))).toBe("online");
+    yield* registry.register(register);
+    yield* registry.drain("w1");
+    expect(yield* registry.resume("w1")).toBe("online");
     expect(statusOf("w1")).toBe("online");
     markWorkerOffline(db, "w1");
-    expect(await run(registry.resume("w1"))).toBe("offline");
+    expect(yield* registry.resume("w1")).toBe("offline");
     expect(statusOf("w1")).toBe("offline");
-  });
+  }));
 
   // A worker that is gone would keep its runs for ever if another one's heartbeat counted for it too.
-  it("changes nothing of another worker, whatever one says or is told", async () => {
+  it.effect("changes nothing of another worker, whatever one says or is told", () => Effect.gen(function* () {
     const { db, registry } = setup();
-    await run(registry.register(register));
+    yield* registry.register(register);
     db.insert(workers).values(createWorkersFactory({ worker_id: "gone", status: "draining", last_heartbeat_at: minutesAgo(60) })).run();
     const gone = () => db.select().from(workers).where(eq(workers.worker_id, "gone")).get();
     const before = gone();
-    await run(registry.heartbeat("w1", { inFlight: 1 }));
-    await run(registry.drain("w1"));
-    await run(registry.resume("w1"));
+    yield* registry.heartbeat("w1", { inFlight: 1 });
+    yield* registry.drain("w1");
+    yield* registry.resume("w1");
     markWorkerOffline(db, "w1");
-    await run(registry.register(register));
+    yield* registry.register(register);
     removeWorker(db, "w1");
     expect(gone()).toEqual(before);
-  });
+  }));
 
-  it("refuses a heartbeat or drain from an unknown worker and records nothing", async () => {
+  it.effect("refuses a heartbeat or drain from an unknown worker and records nothing", () => Effect.gen(function* () {
     const { registry } = setup();
-    expect(await run(registry.heartbeat("ghost", { inFlight: 0 }))).toBe(false);
-    expect(await run(registry.drain("ghost"))).toBe(false);
-    expect(await run(registry.resume("ghost"))).toBeUndefined();
-    expect(await run(registry.list())).toEqual([]);
-  });
+    expect(yield* registry.heartbeat("ghost", { inFlight: 0 })).toBe(false);
+    expect(yield* registry.drain("ghost")).toBe(false);
+    expect(yield* registry.resume("ghost")).toBeUndefined();
+    expect(yield* registry.list()).toEqual([]);
+  }));
 
-  it("lists workers by status, then host, then id", async () => {
+  it.effect("lists workers by status, then host, then id", () => Effect.gen(function* () {
     const { db, registry } = setup();
     for (const [worker_id, host_slug, status] of [
       ["w3", "b", "online"],
@@ -176,10 +175,10 @@ describe("worker registry", () => {
     ] as const) {
       db.insert(workers).values(createWorkersFactory({ worker_id, host_slug, status })).run();
     }
-    expect((await run(registry.list())).map((w) => w.worker_id)).toEqual(["w0", "w1", "w2", "w3"]);
-  });
+    expect((yield* registry.list()).map((w) => w.worker_id)).toEqual(["w0", "w1", "w2", "w3"]);
+  }));
 
-  it("finds live workers whose last beat is older than the cutoff, and removes a worker", async () => {
+  it.effect("finds live workers whose last beat is older than the cutoff, and removes a worker", () => Effect.gen(function* () {
     const { db, registry } = setup();
     const rows = [
       ["stale-online", "online", minutesAgo(10)],
@@ -193,6 +192,6 @@ describe("worker registry", () => {
     expect([...staleWorkerIds(db, minutesAgo(5))].sort()).toEqual(["stale-draining", "stale-online"]);
 
     removeWorker(db, "stale-online");
-    expect((await run(registry.list())).map((w) => w.worker_id).sort()).toEqual(["fresh", "stale-draining", "stale-offline"]);
-  });
+    expect((yield* registry.list()).map((w) => w.worker_id).sort()).toEqual(["fresh", "stale-draining", "stale-offline"]);
+  }));
 });

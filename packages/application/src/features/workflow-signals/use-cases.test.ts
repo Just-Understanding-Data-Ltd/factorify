@@ -1,12 +1,11 @@
+import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
-import { describe, expect, it } from "vitest";
-import { run } from "@factorify/testing/testing";
 import { decodeUseCaseInput } from "../../platform/use-case";
 import { claimForW1, openQueuedRunTestDeps } from "../../workflows/run-workflow/testing";
 import { execute, failureCode, type UseCaseTestDeps } from "../../platform/testing";
 import { sendRunSignal } from "./use-cases";
 
-const setup = () => run(openQueuedRunTestDeps("run_root"));
+const setup = () => openQueuedRunTestDeps("run_root");
 
 /** Decode the input as every adapter does, then send. */
 const send = (deps: UseCaseTestDeps["deps"], raw: object) =>
@@ -27,55 +26,55 @@ const signalStatuses = (testDeps: UseCaseTestDeps) =>
 
 describe("workflow signal use cases", () => {
   // @spec INV-DUR-013
-  it("answers a retried request id with the first signal and records no second audit entry or event", async () => {
-    const testDeps = await setup();
+  it.effect("answers a retried request id with the first signal and records no second audit entry or event", () => Effect.gen(function* () {
+    const testDeps = yield* setup();
     const { db, deps, events, auditFor } = testDeps;
-    const first = await run(send(deps, { signalName: "tweak", payloadJson: '{"v":1}', requestId: "req-1" }));
+    const first = yield* send(deps, { signalName: "tweak", payloadJson: '{"v":1}', requestId: "req-1" });
     expect(first.duplicate).toBe(false);
     for (let i = 0; i < 3; i += 1) {
-      const retry = await run(send(deps, { signalName: "tweak", payloadJson: '{"v":2}', requestId: "req-1" }));
+      const retry = yield* send(deps, { signalName: "tweak", payloadJson: '{"v":2}', requestId: "req-1" });
       expect(retry).toMatchObject({ ok: true, duplicate: true, signal: { id: first.signal.id, payload_json: '{"v":1}' } });
     }
     expect(auditFor("run_root").filter((action) => action === "workflow.signal.sent")).toHaveLength(1);
     expect(signalEvents(testDeps)).toBe(1);
     expect(events.filter((event) => event.type === "workflow.signal")).toHaveLength(1);
     expect(db.raw.prepare(`SELECT COUNT(*) AS n FROM workflow_signals WHERE run_id = 'run_root'`).get()?.["n"]).toBe(1);
-  });
+  }));
 
   // @spec INV-DUR-015
-  it("refuses a payload over the configured 64 KiB with payload_too_large and stores nothing", async () => {
-    const testDeps = await setup();
+  it.effect("refuses a payload over the configured 64 KiB with payload_too_large and stores nothing", () => Effect.gen(function* () {
+    const testDeps = yield* setup();
     const { deps, auditFor } = testDeps;
     const payloadOfBytes = (bytes: number) => JSON.stringify({ p: "x".repeat(bytes - 8) });
-    expect(await run(failureCode(send(deps, { signalName: "big", payloadJson: payloadOfBytes(65_537) })))).toBe(
+    expect(yield* failureCode(send(deps, { signalName: "big", payloadJson: payloadOfBytes(65_537) }))).toBe(
       "payload_too_large",
     );
     expect(auditFor("run_root")).not.toContain("workflow.signal.sent");
     expect(signalEvents(testDeps)).toBe(0);
-    expect(await run(failureCode(send(deps, { signalName: "big", payloadJson: payloadOfBytes(65_536) })))).toBe(
+    expect(yield* failureCode(send(deps, { signalName: "big", payloadJson: payloadOfBytes(65_536) }))).toBe(
       "succeeded",
     );
-  });
+  }));
 
   // @spec INV-DUR-011
-  it("times out a waiting signal when its run completes, then refuses sends with conflict", async () => {
-    const testDeps = await setup();
+  it.effect("times out a waiting signal when its run completes, then refuses sends with conflict", () => Effect.gen(function* () {
+    const testDeps = yield* setup();
     const { db, deps } = testDeps;
-    await run(claimForW1(deps));
-    await run(execute(deps, "workers.askWait", { workerId: "w1", runId: "run_root", attempt: 1, wait: { kind: "signal", name: "go" } }));
+    yield* claimForW1(deps);
+    yield* execute(deps, "workers.askWait", { workerId: "w1", runId: "run_root", attempt: 1, wait: { kind: "signal", name: "go" } });
     expect(signalStatuses(testDeps)).toEqual([["go", "waiting"]]);
-    await run(send(deps, { signalName: "note" }));
-    await run(execute(deps, "workers.finishRun", { workerId: "w1", runId: "run_root", attempt: 1, outcome: { ok: true, value: null } }));
+    yield* send(deps, { signalName: "note" });
+    yield* execute(deps, "workers.finishRun", { workerId: "w1", runId: "run_root", attempt: 1, outcome: { ok: true, value: null } });
     expect(db.raw.prepare(`SELECT status FROM factory_runs WHERE id = 'run_root'`).get()?.["status"]).toBe("passed");
     expect(signalStatuses(testDeps)).toEqual([
       ["go", "timed_out"],
       ["note", "delivered"],
     ]);
 
-    expect(await run(failureCode(send(deps, { signalName: "go" })))).toBe("conflict");
+    expect(yield* failureCode(send(deps, { signalName: "go" }))).toBe("conflict");
     expect(signalStatuses(testDeps)).toEqual([
       ["go", "timed_out"],
       ["note", "delivered"],
     ]);
-  });
+  }));
 });

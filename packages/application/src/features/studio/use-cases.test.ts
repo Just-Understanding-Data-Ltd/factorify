@@ -1,5 +1,5 @@
+import { describe, expect, it, vi } from "@effect/vitest";
 import { Effect, type Scope } from "effect";
-import { describe, expect, it, vi } from "vitest";
 import { auditLog } from "@domains/audit/schema";
 import { createAuditLogFactory } from "@domains/audit/testing";
 import { factoryEvents } from "@domains/factory-runs/schema";
@@ -8,16 +8,16 @@ import { spendEntries } from "@domains/spend/schema";
 import { createSpendEntriesFactory } from "@domains/spend/testing";
 import { execute, openUseCaseTestDeps } from "../../platform/testing";
 
-it("says nothing and zeros on the dashboard before there is a run", () => Effect.runPromise(Effect.gen(function* () {
+it.effect("says nothing and zeros on the dashboard before there is a run", () => Effect.gen(function* () {
   const { deps } = yield* openUseCaseTestDeps();
   const { output } = yield* execute(deps, "analytics.get", {});
   // All that it shows: an open dashboard asks up to once a second, and whatever is counted besides holds up everybody else.
   expect(output).toEqual({
     bucketCounts: { "human-approval": 0, unjudged: 0, "in-flight": 0, queued: 0, paused: 0, passed: 0, all: 0 },
   });
-})));
+}));
 
-it("counts only billed calls in the spend totals, and every kind by provider, the most first", () => Effect.runPromise(Effect.gen(function* () {
+it.effect("counts only billed calls in the spend totals, and every kind by provider, the most first", () => Effect.gen(function* () {
   const { db, deps } = yield* openUseCaseTestDeps();
   const summary = () => execute(deps, "spend.get", {}).pipe(Effect.map(({ output }) => output));
   expect(yield* summary()).toMatchObject({ summary: { dailyUtcMillicents: 0, totalMillicents: 0, byProvider: [] } });
@@ -40,9 +40,9 @@ it("counts only billed calls in the spend totals, and every kind by provider, th
       ],
     },
   });
-})));
+}));
 
-it("gives at most 200 runs or audit entries at a time, however many are asked for", () => Effect.runPromise(Effect.gen(function* () {
+it.effect("gives at most 200 runs or audit entries at a time, however many are asked for", () => Effect.gen(function* () {
   const { db, deps } = yield* openUseCaseTestDeps();
   for (let n = 0; n <= 200; n += 1) {
     insertRuns(db.orm, { id: `r${n}` });
@@ -52,7 +52,7 @@ it("gives at most 200 runs or audit entries at a time, however many are asked fo
   expect(runs.output).toMatchObject({ runs: { length: 200 }, hasMore: true, totalCount: 201 });
   const entries = yield* execute(deps, "audit.list", { limit: 500 });
   expect(entries.output).toMatchObject({ items: { length: 200 }, hasMore: true });
-})));
+}));
 
 describe("what came of the runs in a range of days", () => {
   const LONDON = { timeZone: "Europe/London" };
@@ -71,9 +71,9 @@ describe("what came of the runs in a range of days", () => {
       for (const [created_at, millicents] of bills) db.orm.insert(spendEntries).values(createSpendEntriesFactory({ cost_kind: "billed", millicents, created_at })).run();
       return { db, ask: (input: object) => execute(deps, "analytics.outcomes", input).pipe(Effect.map(({ output }) => output)) };
     });
-  const check = <A, E>(body: Effect.Effect<A, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(body));
+  const check = <A, E>(body: Effect.Effect<A, E, Scope.Scope>) => Effect.scoped(body);
 
-  it("has a step for every hour of a day, and the figures of all of it", () => check(Effect.gen(function* () {
+  it.live("has a step for every hour of a day, and the figures of all of it", () => check(Effect.gen(function* () {
     const { ask } = yield* open(
       [["run_passed", "2026-12-23T09:10:00.000Z"], ["run_passed", "2026-12-23T09:50:00.000Z"], ["run_rejected", "2026-12-23T11:00:00.000Z"], ["run_stage_completed", "2026-12-23T09:05:00.000Z", 70], ["run_stage_completed", "2026-12-23T11:05:00.000Z", 90]],
       [["2026-12-23T09:00:00.000Z", 500], ["2026-12-22T09:00:00.000Z", 7]],
@@ -91,7 +91,7 @@ describe("what came of the runs in a range of days", () => {
     expect(answer).toHaveProperty("range.steps.10", { start: "2026-12-23T10:00:00.000Z", passed: 0, failed: 0, scores: null, spentMillicents: 0 });
   })));
 
-  it("holds a day that is not over against as much of the day before, whose own steps are whole", () => check(Effect.gen(function* () {
+  it.live("holds a day that is not over against as much of the day before, whose own steps are whole", () => check(Effect.gen(function* () {
     const { ask } = yield* open([["run_passed", "2026-12-22T13:39:00.000Z"], ["run_passed", "2026-12-22T13:41:00.000Z"], ["run_failed", "2026-12-22T20:00:00.000Z"]], [["2026-12-22T13:39:00.000Z", 3], ["2026-12-22T13:41:00.000Z", 4]]);
     const answer = yield* ask({ ...today, ...yesterday });
     expect(answer).toMatchObject({ compared: { passed: 1, failed: 0, spentMillicents: 3, end: "2026-12-23T00:00:00.000Z" } });
@@ -99,19 +99,19 @@ describe("what came of the runs in a range of days", () => {
     expect(answer).toHaveProperty("compared.steps.20.failed", 1);
   })));
 
-  it("counts all of the compared days once the range is over", () => check(Effect.gen(function* () {
+  it.live("counts all of the compared days once the range is over", () => check(Effect.gen(function* () {
     const { ask } = yield* open([["run_failed", "2026-12-21T23:59:59.999Z"], ["run_passed", "2026-12-22T00:00:00.000Z"]]);
     const answer = yield* ask({ from: "2026-12-22", to: "2026-12-22", compareFrom: "2026-12-21", compareTo: "2026-12-21", ...LONDON });
     expect(answer).toMatchObject({ until: "2026-12-23T00:00:00.000Z", range: { passed: 1, failed: 0 }, compared: { passed: 0, failed: 1 } });
   })));
 
-  it("begins its days where the reader's do", () => check(Effect.gen(function* () {
+  it.live("begins its days where the reader's do", () => check(Effect.gen(function* () {
     const { ask } = yield* open([["run_passed", "2026-12-22T19:00:00.000Z"]]);
     expect(yield* ask({ ...today, timeZone: "Asia/Kolkata" })).toMatchObject({ range: { passed: 1, steps: { 0: { start: "2026-12-22T18:30:00.000Z", passed: 1 } } } });
     expect(yield* ask(today)).toMatchObject({ range: { passed: 0 } });
   })));
 
-  it("begins all time on the day of the first run, and today without one", () => check(Effect.gen(function* () {
+  it.live("begins all time on the day of the first run, and today without one", () => check(Effect.gen(function* () {
     const { db, ask } = yield* open([]);
     const allTime = { to: "2026-12-23", ...LONDON };
     expect(yield* ask(allTime)).toMatchObject({ by: "hour", range: { steps: { length: 24, 0: { start: "2026-12-23T00:00:00.000Z" } } } });
@@ -120,7 +120,7 @@ describe("what came of the runs in a range of days", () => {
     expect(yield* ask({ ...allTime, timeZone: "Asia/Kolkata" })).toMatchObject({ range: { steps: { length: 22, 0: { start: "2026-12-01T18:30:00.000Z" } } } });
   })));
 
-  it("refuses a time zone that it does not know, days that are none, and more steps than a line can show", () => check(Effect.gen(function* () {
+  it.live("refuses a time zone that it does not know, days that are none, and more steps than a line can show", () => check(Effect.gen(function* () {
     const { ask } = yield* open([]);
     const refusal = (input: object) => ask({ ...today, ...input }).pipe(Effect.flip, Effect.map(({ code, message }) => `${code}: ${message}`));
     expect(yield* refusal({ timeZone: "Europe/Atlantis" })).toBe('bad_request: No time zone is called "Europe/Atlantis". Give one such as Europe/London.');

@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { describe, expect, it } from "@effect/vitest";
 import { Effect, Exit, Record } from "effect";
-import { describe, expect, it } from "vitest";
 import { insertRuns } from "@domains/factory-runs/testing";
 import { PROPOSAL_FACTORY_ID } from "@factorify/optimizer/proposal";
 import { closeWithTest, tempDir } from "@factorify/testing/testing";
@@ -25,7 +25,7 @@ const changedTables = (before: Readonly<Record<string, string>>, after: Readonly
   [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((table) => before[table] !== after[table]);
 
 /** Run a write use case for seeding; it must succeed. */
-const seed = (deps: ControlPlaneDeps, id: string, raw: object) => Effect.runPromise(Effect.asVoid(execute(deps, id, raw)));
+const seed = (deps: ControlPlaneDeps, id: string, raw: object) => Effect.asVoid(execute(deps, id, raw));
 
 const getEntries = controlPlaneCatalog.filter((entry) => entry.http.method === "GET");
 
@@ -39,21 +39,21 @@ const QUERIES: Readonly<Record<string, object>> = {
 };
 
 /** Run every GET entry, each against its own before/after snapshot. */
-const runEveryGet = async (deps: ControlPlaneDeps, ids: Readonly<Record<string, string>>) => {
+const runEveryGet = (deps: ControlPlaneDeps, ids: Readonly<Record<string, string>>) => Effect.gen(function* () {
   const results: Array<{ readonly id: string; readonly changed: ReadonlyArray<string>; readonly outcome: string }> = [];
   for (const entry of getEntries) {
     const before = snapshot(deps.db);
-    const exit = await Effect.runPromiseExit(execute(deps, entry.id, { ...QUERIES[entry.id], ...pathInput(entry.http.path, ids) }));
+    const exit = yield* Effect.exit(execute(deps, entry.id, { ...QUERIES[entry.id], ...pathInput(entry.http.path, ids) }));
     const failure = Exit.isFailure(exit) ? exit.cause.reasons.find((reason) => reason._tag === "Fail") : undefined;
     const outcome = Exit.isSuccess(exit) ? "ok" : failure?._tag === "Fail" ? failure.error.code : "defect";
     results.push({ id: entry.id, changed: changedTables(before, snapshot(deps.db)), outcome });
   }
   return results;
-};
+});
 
 /** What the server does at boot before it serves anything. */
 const boot = (deps: ControlPlaneDeps) =>
-  Effect.runPromise(addQueue(deps, "default", 4));
+  addQueue(deps, "default", 4);
 
 const BASE_IDS = {
   factoryId: "f-read",
@@ -68,14 +68,14 @@ const REF = { system: "cms", kind: "article", externalId: "ext-read" };
  * Seed every area through its write use cases (factories, rubrics, approval gates and alerts have
  * none, so they are inserted); returns the ids of the records the GETs read.
  */
-const seedDatabase = async (deps: ControlPlaneDeps, db: SqliteDb): Promise<Readonly<Record<string, string>>> => {
+const seedDatabase = (deps: ControlPlaneDeps, db: SqliteDb) => Effect.gen(function* () {
   const IDS = BASE_IDS;
   db.raw
     .prepare(`INSERT INTO rubrics (id, name, version, pass_threshold, criteria_json, updated_at) VALUES ('rb', 'R', '1', 85, '[]', '2026-12-01T00:00:00Z')`)
     .run();
-  await Effect.runPromise(addFactories(db, IDS.factoryId));
-  await seed(deps, "workers.register", { workerId: "w-read", hostSlug: "studio", name: "Reader", capabilities: [], workflows: ["article@1"], caller: "worker" });
-  await seed(deps, "queues.push", {
+  yield* addFactories(db, IDS.factoryId);
+  yield* seed(deps, "workers.register", { workerId: "w-read", hostSlug: "studio", name: "Reader", capabilities: [], workflows: ["article@1"], caller: "worker" });
+  yield* seed(deps, "queues.push", {
     queueId: "default",
     factoryId: IDS.factoryId,
     items: [
@@ -83,9 +83,9 @@ const seedDatabase = async (deps: ControlPlaneDeps, db: SqliteDb): Promise<Reado
       { runId: "run-read-2", title: "Second run", payloadJson: "{}" },
     ],
   });
-  await seed(deps, "workers.heartbeat", { workerId: "w-read", inFlight: 0, caller: "worker" });
-  await seed(deps, "workers.claim", { workerId: "w-read", caller: "worker" });
-  await seed(deps, "sessions.upsert", {
+  yield* seed(deps, "workers.heartbeat", { workerId: "w-read", inFlight: 0, caller: "worker" });
+  yield* seed(deps, "workers.claim", { workerId: "w-read", caller: "worker" });
+  yield* seed(deps, "sessions.upsert", {
     sessionId: IDS.sessionId,
     runId: IDS.runId,
     stageId: "script",
@@ -93,37 +93,37 @@ const seedDatabase = async (deps: ControlPlaneDeps, db: SqliteDb): Promise<Reado
     providerId: "claude",
     nativeSessionId: "native-1",
   });
-  await seed(deps, "runs.recordMetric", { runId: IDS.runId, metricKey: "views", value: 3, unit: "count", source: "manual" });
-  await seed(deps, "refs.record", { runId: IDS.runId, ...REF, publishedAt: "2026-12-01T00:00:00Z" });
-  await seed(deps, "transcripts.recordMessage", {
+  yield* seed(deps, "runs.recordMetric", { runId: IDS.runId, metricKey: "views", value: 3, unit: "count", source: "manual" });
+  yield* seed(deps, "refs.record", { runId: IDS.runId, ...REF, publishedAt: "2026-12-01T00:00:00Z" });
+  yield* seed(deps, "transcripts.recordMessage", {
     runId: IDS.runId,
     sessionId: IDS.sessionId,
     stageId: "script",
     role: "assistant",
     contentText: "Hello",
   });
-  await seed(deps, "transcripts.recordStreamItem", {
+  yield* seed(deps, "transcripts.recordStreamItem", {
     runId: IDS.runId,
     sessionId: IDS.sessionId,
     stageId: "script",
     itemType: "reasoning",
     detailText: "Thinking",
   });
-  await seed(deps, "signals.send", { runId: IDS.runId, signalName: "go", stageId: "script" });
-  await seed(deps, "enrichments.upsert", { runId: IDS.runId, enricherId: "probe", tags: ["a"] });
-  await seed(deps, "annotations.create", { runId: IDS.runId, factoryId: IDS.factoryId, verdict: "note", reviewer: "operator", data: { likeness: 7 } });
-  await seed(deps, "bandits.createArm", { factoryId: IDS.factoryId, slug: "arm-b", configJson: "{}" });
-  await seed(deps, "serviceAccounts.create", { name: "ci", role: "operator" });
-  await seed(deps, "schedules.create", {
+  yield* seed(deps, "signals.send", { runId: IDS.runId, signalName: "go", stageId: "script" });
+  yield* seed(deps, "enrichments.upsert", { runId: IDS.runId, enricherId: "probe", tags: ["a"] });
+  yield* seed(deps, "annotations.create", { runId: IDS.runId, factoryId: IDS.factoryId, verdict: "note", reviewer: "operator", data: { likeness: 7 } });
+  yield* seed(deps, "bandits.createArm", { factoryId: IDS.factoryId, slug: "arm-b", configJson: "{}" });
+  yield* seed(deps, "serviceAccounts.create", { name: "ci", role: "operator" });
+  yield* seed(deps, "schedules.create", {
     id: IDS.scheduleId,
     name: "Read schedule",
     factoryId: IDS.factoryId,
     cronExpr: "0 9 * * *",
   });
-  await seed(deps, "schedules.trigger", { scheduleId: IDS.scheduleId });
+  yield* seed(deps, "schedules.trigger", { scheduleId: IDS.scheduleId });
   const held = { workerId: "w-read", runId: IDS.runId, attempt: 1 };
-  await seed(deps, "workers.startStep", { ...held, name: "script", kind: "eval" });
-  await seed(deps, "workers.finishStep", {
+  yield* seed(deps, "workers.startStep", { ...held, name: "script", kind: "eval" });
+  yield* seed(deps, "workers.finishStep", {
     ...held,
     name: "script",
     kind: "eval",
@@ -136,7 +136,7 @@ const seedDatabase = async (deps: ControlPlaneDeps, db: SqliteDb): Promise<Reado
     artifact: { uri: "file:///tmp/read.mp4", sha256: "abc", mimeType: "video/mp4", bytes: 10 },
     sessionId: IDS.sessionId,
   });
-  await seed(deps, "workers.finishRun", { ...held, outcome: { ok: true, value: null } });
+  yield* seed(deps, "workers.finishRun", { ...held, outcome: { ok: true, value: null } });
   db.raw
     .prepare(
       `INSERT INTO approval_gates (id, run_id, factory_id, gate_id, mode, status, deferred_token, created_at)
@@ -144,8 +144,8 @@ const seedDatabase = async (deps: ControlPlaneDeps, db: SqliteDb): Promise<Reado
     )
     .run(IDS.factoryId);
   db.raw.prepare(`UPDATE factory_runs SET status = 'waiting-human-review' WHERE id = 'run-read-2'`).run();
-  const { comparisonId } = await Effect.runPromise(openComparison.run(deps, { runId: IDS.runId, withRunId: "run-read-2" }));
-  await Effect.runPromise(answerComparison.run(deps, { comparisonId, better: "a", reviewer: "operator" }));
+  const { comparisonId } = yield* openComparison.run(deps, { runId: IDS.runId, withRunId: "run-read-2" });
+  yield* answerComparison.run(deps, { comparisonId, better: "a", reviewer: "operator" });
   db.raw
     .prepare(
       `INSERT INTO alerts (id, dedupe_key, kind, severity, title, detail, from_address, created_at)
@@ -171,16 +171,16 @@ const seedDatabase = async (deps: ControlPlaneDeps, db: SqliteDb): Promise<Reado
     INSERT INTO supervisors (factory_id, first_seen_at, next_look_at, updated_at)
       VALUES ('f-read', '2026-12-01T00:00:00Z', '2026-12-01T00:30:00Z', '2026-12-01T00:00:00Z');
   `);
-  await seed(deps, "factories.stop", { factoryId: IDS.factoryId, reason: "The captions are cut off" });
-  await seed(deps, "factories.saveReviewSettings", { factoryId: IDS.factoryId, quickTags: ["hands"], autoPlay: true, autoAdvance: true });
-  const { config: workflowView } = await Effect.runPromise(getWorkflowView.run(deps, { factoryId: IDS.factoryId }));
-  await Effect.runPromise(saveWorkflowView.run(deps, { ...workflowView, factoryId: IDS.factoryId }));
-  const { suite } = await Effect.runPromise(createBenchmark.run(deps, { name: "Read suite", factoryId: IDS.factoryId }));
-  await Effect.runPromise(addBenchmarkCase.run(deps, { suiteId: suite.id, runId: IDS.runId }));
-  await seed(deps, "benchmarks.replay", { suiteId: suite.id });
-  const { trigger } = await Effect.runPromise(createWebhook.run(deps, { name: "Read hook", factoryId: IDS.factoryId }));
-  await Effect.runPromise(testWebhook.run(deps, { triggerId: trigger.id, rawBody: "{\"a\":1}" }));
-  const { flow } = await Effect.runPromise(startProviderOAuth.run(deps, { providerId: IDS.providerId }));
+  yield* seed(deps, "factories.stop", { factoryId: IDS.factoryId, reason: "The captions are cut off" });
+  yield* seed(deps, "factories.saveReviewSettings", { factoryId: IDS.factoryId, quickTags: ["hands"], autoPlay: true, autoAdvance: true });
+  const { config: workflowView } = yield* getWorkflowView.run(deps, { factoryId: IDS.factoryId });
+  yield* saveWorkflowView.run(deps, { ...workflowView, factoryId: IDS.factoryId });
+  const { suite } = yield* createBenchmark.run(deps, { name: "Read suite", factoryId: IDS.factoryId });
+  yield* addBenchmarkCase.run(deps, { suiteId: suite.id, runId: IDS.runId });
+  yield* seed(deps, "benchmarks.replay", { suiteId: suite.id });
+  const { trigger } = yield* createWebhook.run(deps, { name: "Read hook", factoryId: IDS.factoryId });
+  yield* testWebhook.run(deps, { triggerId: trigger.id, rawBody: "{\"a\":1}" });
+  const { flow } = yield* startProviderOAuth.run(deps, { providerId: IDS.providerId });
   // A sign-in nobody finished, long ago: reading it must not expire it.
   db.raw
     .prepare(`UPDATE provider_oauth_flows SET created_at = '2026-01-01T00:00:00Z', updated_at = '2026-01-01T00:00:00Z'`)
@@ -189,47 +189,47 @@ const seedDatabase = async (deps: ControlPlaneDeps, db: SqliteDb): Promise<Reado
   const payload = { targetFactoryId: IDS.factoryId, parentArmId: "arm-read", agent: "writer", instructions: "", keep: [], traces: [], goodExamples: [], proposer: { instanceId: "claude" } };
   insertRuns(db.orm, { id: proposalId, factory_id: PROPOSAL_FACTORY_ID, manifest_json: JSON.stringify({ payload }) });
   return { ...IDS, ...REF, comparisonId, proposalId, suiteId: suite.id, triggerId: trigger.id, flowId: flow.flowId };
-};
+});
 
 describe("GET use cases are read-only", () => {
   // @spec INV-DISPATCH-023
-  it("changes no table when every GET runs against a freshly booted database", async () => {
-    const { deps } = await Effect.runPromise(openUseCaseTestDeps());
-    await boot(deps);
+  it.effect("changes no table when every GET runs against a freshly booted database", () => Effect.gen(function* () {
+    const { deps } = yield* openUseCaseTestDeps();
+    yield* boot(deps);
 
-    const results = await runEveryGet(deps, BASE_IDS);
+    const results = yield* runEveryGet(deps, BASE_IDS);
 
     expect(results.filter((r) => r.changed.length > 0)).toEqual([]);
-  });
+  }));
 
   // @spec INV-DISPATCH-023
-  it("changes no table when every GET runs against a seeded database", async () => {
-    const { db, deps } = await Effect.runPromise(openUseCaseTestDeps());
-    await boot(deps);
-    const ids = await seedDatabase(deps, db);
+  it.effect("changes no table when every GET runs against a seeded database", () => Effect.gen(function* () {
+    const { db, deps } = yield* openUseCaseTestDeps();
+    yield* boot(deps);
+    const ids = yield* seedDatabase(deps, db);
     const emptyTables = Object.entries(snapshot(db)).filter(([, rows]) => rows === "[]");
     expect(emptyTables).toEqual([]);
 
-    const results = await runEveryGet(deps, ids);
+    const results = yield* runEveryGet(deps, ids);
 
     expect(results.filter((r) => r.changed.length > 0)).toEqual([]);
     expect(results.filter((r) => r.outcome !== "ok").map((r) => `${r.id}: ${r.outcome}`)).toEqual([]);
     expect(results).toHaveLength(getEntries.length);
-  });
+  }));
 
   // @spec INV-DISPATCH-023
-  it("answers every GET while another connection is writing", async () => {
+  it.effect("answers every GET while another connection is writing", () => Effect.gen(function* () {
     const folder = tempDir();
     const dbPath = join(folder, "factorify.sqlite");
-    const { db, deps } = await Effect.runPromise(openUseCaseTestDeps(undefined, { dbPath }));
-    await boot(deps);
-    const ids = await seedDatabase(deps, db);
+    const { db, deps } = yield* openUseCaseTestDeps(undefined, { dbPath });
+    yield* boot(deps);
+    const ids = yield* seedDatabase(deps, db);
     db.raw.exec("PRAGMA busy_timeout = 0");
     const writer = closeWithTest(new DatabaseSync(dbPath));
     writer.exec("BEGIN IMMEDIATE");
 
-    const results = await runEveryGet(deps, ids);
+    const results = yield* runEveryGet(deps, ids);
 
     expect(results.filter((r) => r.outcome !== "ok").map((r) => `${r.id}: ${r.outcome}`)).toEqual([]);
-  });
+  }));
 });

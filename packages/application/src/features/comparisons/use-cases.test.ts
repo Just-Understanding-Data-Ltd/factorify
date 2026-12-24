@@ -1,5 +1,5 @@
+import { expect, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
-import { expect, it } from "vitest";
 import { ComparisonSchema, ReviewSubjectSchema } from "@factorify/sdk/protocol";
 import { t, useWorkflowTest } from "../../workflows/run-workflow/testing";
 import { execute, failureCode } from "../../platform/testing";
@@ -24,7 +24,7 @@ const answer = (comparisonId: string, input: object) => execute(t.deps, "compari
 const review = (runId: string) =>
   execute(t.deps, "runs.review", { runId }).pipe(Effect.map(({ output }) => Schema.decodeUnknownSync(ReviewSubjectSchema)(output)));
 
-it("puts two results of a title side by side, and keeps the answer in the list of everything that was said", () => Effect.runPromise(Effect.gen(function* () {
+it.effect("puts two results of a title side by side, and keeps the answer in the list of everything that was said", () => Effect.gen(function* () {
   yield* t.deps.reviewSettings.save("fac", { mode: "blind-comparison", quickTags: ["dull"], autoPlay: true, autoAdvance: true });
   yield* waiting("r1", "arm-1");
   yield* waiting("r2", "arm-2");
@@ -56,9 +56,9 @@ it("puts two results of a title side by side, and keeps the answer in the list o
 
   expect(yield* failureCode(answer(comparisonId, { better: "b" }))).toBe("conflict");
   expect(yield* review("r1")).toMatchObject({ compareWith: null, annotations: [{ comparison: comparisonId }] });
-})));
+}));
 
-it("counts how often one arm's results were preferred over another's", () => Effect.runPromise(Effect.gen(function* () {
+it.effect("counts how often one arm's results were preferred over another's", () => Effect.gen(function* () {
   yield* waiting("r1", "arm-1");
   yield* waiting("r2", "arm-2");
   const { comparisonId } = yield* open("r1", "r2");
@@ -67,16 +67,16 @@ it("counts how often one arm's results were preferred over another's", () => Eff
   yield* answer(comparisonId, { better: "same" });
   expect(yield* counted({ factoryId: "fac" })).toEqual({ contests: [{ factoryId: "fac", by: "arm", one: "arm-1", other: "arm-2", oneBetter: 0, otherBetter: 0, same: 1, chance: 1 }] });
   expect(yield* counted({ factoryId: "auto" })).toEqual({ contests: [] });
-})));
+}));
 
-it("refuses what cannot be compared, and an answer that says nothing", () => Effect.runPromise(Effect.gen(function* () {
+it.effect("refuses what cannot be compared, and an answer that says nothing", () => Effect.gen(function* () {
   yield* waiting("r1", "arm-1");
   expect(yield* failureCode(open("r1", "r1"))).toBe("bad_request");
   expect(yield* failureCode(open("r1", "nobody"))).toBe("not_found");
   expect(yield* failureCode(read("cmp_none"))).toBe("not_found");
   expect(yield* failureCode(answer("cmp_none", { better: "a" }))).toBe("not_found");
   expect(yield* failureCode(answer("cmp_none", { better: "left" }))).toBe("bad_request");
-})));
+}));
 
 /** Send a run back to its writing and have it made anew, up to its review. */
 const makeAnew = Effect.fnUntraced(function* (runId: string) {
@@ -88,7 +88,7 @@ const makeAnew = Effect.fnUntraced(function* (runId: string) {
 });
 
 // @spec INV-DUR-033
-it("offers to decide only what was compared, not what a run has made since", () => Effect.runPromise(Effect.gen(function* () {
+it.effect("offers to decide only what was compared, not what a run has made since", () => Effect.gen(function* () {
   yield* waiting("r1", "arm-1");
   yield* waiting("r2", "arm-2");
   const { comparisonId } = yield* open("r1", "r2");
@@ -98,10 +98,10 @@ it("offers to decide only what was compared, not what a run has made since", () 
   yield* makeAnew("r1");
   expect(yield* of("r1")).toMatchObject({ status: "waiting-human-review", approvalId: null, wentOn: true });
   expect(yield* of("r2")).toMatchObject({ approvalId: yield* t.gate("r2", "look"), wentOn: false });
-})));
+}));
 
 // @spec INV-DUR-033
-it("takes no answer about a run that was sent back since, and compares what it is now anew", () => Effect.runPromise(Effect.gen(function* () {
+it.effect("takes no answer about a run that was sent back since, and compares what it is now anew", () => Effect.gen(function* () {
   yield* waiting("r1", "arm-1");
   yield* waiting("r2", "arm-2");
   const { comparisonId } = yield* open("r1", "r2");
@@ -113,4 +113,4 @@ it("takes no answer about a run that was sent back since, and compares what it i
   expect(again.comparisonId).not.toBe(comparisonId);
   yield* answer(again.comparisonId, { better: "a" });
   expect((yield* read(again.comparisonId)).outcome).toMatchObject({ a: { wentOn: false }, b: { wentOn: false } });
-})));
+}));

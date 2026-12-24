@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { failureOf, openTestDb, run } from "@factorify/testing/testing";
+import { describe, expect, it } from "@effect/vitest";
+import { Effect } from "effect";
+import { openTestDb } from "@factorify/testing/testing";
 import {
   currentAddress,
   listRunAttachmentArtifacts,
@@ -31,40 +32,40 @@ const input = (overrides: Partial<RunArtifactInput> = {}): RunArtifactInput => (
 });
 
 describe("run artifacts", () => {
-  it("finds the run's newest artifact with a filename, and nothing for another run or name", async () => {
+  it.effect("finds the run's newest artifact with a filename, and nothing for another run or name", () => Effect.gen(function* () {
     const { db, runArtifacts } = setup();
     recordArtifact(db, input({ id: "art_old" }), "2026-01-01T00:00:00.000Z");
     recordArtifact(db, input({ id: "art_new" }), "2026-01-03T00:00:00.000Z");
     recordArtifact(db, input({ id: "art_mid" }), "2026-01-02T00:00:00.000Z");
     recordArtifact(db, input({ id: "art_other_run", runId: "run_b" }), "2026-01-09T00:00:00.000Z");
 
-    expect((await run(runArtifacts.latestByFilename("run_a", "final.mp4")))?.id).toBe("art_new");
-    expect(await run(runArtifacts.latestByFilename("run_a", "other.mp4"))).toBeUndefined();
-    expect(await run(runArtifacts.latestByFilename("run_c", "final.mp4"))).toBeUndefined();
-  });
+    expect((yield* runArtifacts.latestByFilename("run_a", "final.mp4"))?.id).toBe("art_new");
+    expect(yield* runArtifacts.latestByFilename("run_a", "other.mp4")).toBeUndefined();
+    expect(yield* runArtifacts.latestByFilename("run_c", "final.mp4")).toBeUndefined();
+  }));
 
-  it("lists a run's artifacts newest first", async () => {
+  it.effect("lists a run's artifacts newest first", () => Effect.gen(function* () {
     const { db, runArtifacts } = setup();
     recordArtifact(db, input({ id: "art_1" }), "2026-01-01T00:00:00.000Z");
     recordArtifact(db, input({ id: "art_3", filename: "b.png" }), "2026-01-03T00:00:00.000Z");
     recordArtifact(db, input({ id: "art_2", filename: "a.png" }), "2026-01-02T00:00:00.000Z");
     recordArtifact(db, input({ id: "art_x", runId: "run_b" }), "2026-01-04T00:00:00.000Z");
 
-    expect((await run(runArtifacts.listForRun("run_a"))).map((a) => a.id)).toEqual(["art_3", "art_2", "art_1"]);
-  });
+    expect((yield* runArtifacts.listForRun("run_a")).map((a) => a.id)).toEqual(["art_3", "art_2", "art_1"]);
+  }));
 
-  it("records an artifact now, with a generated id unless one is given, and a duplicate id is a conflict", async () => {
+  it.effect("records an artifact now, with a generated id unless one is given, and a duplicate id is a conflict", () => Effect.gen(function* () {
     const { runArtifacts } = setup();
-    const generated = await run(runArtifacts.record(input()));
+    const generated = yield* runArtifacts.record(input());
     expect(generated.id).toMatch(/^art_/);
     expect(generated).toMatchObject({ run_id: "run_a", storage_key: "final.mp4", retention_class: "final", bytes: 1 });
     expect(Date.parse(generated.created_at)).not.toBeNaN();
 
-    await run(runArtifacts.record(input({ id: "art_fixed", retentionClass: "attachment" })));
-    const error = await failureOf(runArtifacts.record(input({ id: "art_fixed" })));
+    yield* runArtifacts.record(input({ id: "art_fixed", retentionClass: "attachment" }));
+    const error = yield* Effect.flip(runArtifacts.record(input({ id: "art_fixed" })));
     expect(error._tag).toBe("ControlPlaneError");
     expect(error.code).toBe("conflict");
-  });
+  }));
 
   // @spec INV-WF-052
   it("knows a file that has moved to R2 by its old address, for the run that made it and for one that returns it", () => {

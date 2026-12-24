@@ -1,11 +1,11 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "@effect/vitest";
 import { asc, eq } from "drizzle-orm";
 import type { Schema } from "effect";
-import { describe, expect, it } from "vitest";
+import { Effect } from "effect";
 import type { ControlPlaneSqlite } from "@factorify/runtime";
-import { run } from "@factorify/testing/testing";
 import { makeDurableWorkflow } from "./durable-workflow";
 import { cancelRunInTransaction } from "./run-cancellation";
 import { entryOutcome, findEntry, finishEntry, forgetEntries, forgottenValue, liveEntries, markAwaited, startEntry } from "./run-entries";
@@ -103,7 +103,7 @@ describe("durable clocks", () => {
   const now = "2000-01-02T00:00:00.000Z";
 
   // @spec INV-DUR-021
-  it("finishes the timers due at the injected time, and wakes only the runs put down for one", async () => {
+  it.effect("finishes the timers due at the injected time, and wakes only the runs put down for one", () => Effect.gen(function* () {
     const { raw, db } = openDurableWorkflowDb();
     const workflow = makeDurableWorkflow(db);
     const sleep = (runId: string, status: string, wakeAt: string) => {
@@ -119,7 +119,7 @@ describe("durable clocks", () => {
     sleep("cancelled", "sleeping", "2000-01-01T00:00:00.000Z");
     cancelRunInTransaction(db, { runId: "cancelled", actor: "operator", reason: "not needed", at: AT });
 
-    expect(await run(workflow.wakeDueClocks({ now }))).toMatchObject({ wokenCount: 2, events: [{ eventType: "run_transitioned" }, { eventType: "run_transitioned" }] });
+    expect(yield* workflow.wakeDueClocks({ now })).toMatchObject({ wokenCount: 2, events: [{ eventType: "run_transitioned" }, { eventType: "run_transitioned" }] });
     const runs = ["overdue", "on-time", "later", "busy", "cancelled"];
     expect(runs.map((id) => runState(raw, id).status)).toEqual(["queued", "queued", "sleeping", "running", "cancelled"]);
     expect(runState(raw, "overdue").leased_by_worker).toBeNull();
@@ -128,6 +128,6 @@ describe("durable clocks", () => {
       ["completed", now], ["completed", now], ["sleeping", null], ["completed", now], ["invalidated", null],
     ]);
 
-    expect(await run(workflow.wakeDueClocks({ now }))).toEqual({ wokenCount: 0, events: [] });
-  });
+    expect(yield* workflow.wakeDueClocks({ now })).toEqual({ wokenCount: 0, events: [] });
+  }));
 });

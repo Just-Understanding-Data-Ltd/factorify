@@ -1,6 +1,5 @@
-import { run } from "@factorify/testing/testing";
+import { expect, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
-import { expect, it } from "vitest";
 import { contract } from "./contract";
 import { useCase } from "./use-case";
 import { openUseCaseTestDeps } from "./testing";
@@ -21,13 +20,13 @@ const answered = (signals: ReadonlyArray<typeof Signal.Type>) =>
     return yield* useCase({ ...listSignals, deps: [], run: () => Effect.succeed({ signals }) }).execute(deps, {});
   });
 
-it("sends the fields that the contract declares, and no other that a row happens to have", async () => {
+it.effect("sends the fields that the contract declares, and no other that a row happens to have", () => Effect.gen(function* () {
   const row = { id: "sig_1", status: "a status nobody lists", deferred_token: "secret" };
-  expect(await run(answered([row]))).toEqual({ output: { signals: [{ id: "sig_1", status: row.status }] }, httpStatus: 200 });
-});
+  expect(yield* answered([row])).toEqual({ output: { signals: [{ id: "sig_1", status: row.status }] }, httpStatus: 200 });
+}));
 
-it("refuses to send an answer that is not as declared, and names the operation and the field, not the value", async () => {
+it.effect("refuses to send an answer that is not as declared, and names the operation and the field, not the value", () => Effect.gen(function* () {
   // JSON has no such number: a client would get null.
-  const { code, message } = await run(Effect.flip(answered([{ id: "sig_1", status: "waiting", score: Number.NaN }])));
+  const { code, message } = yield* Effect.flip(answered([{ id: "sig_1", status: "waiting", score: Number.NaN }]));
   expect({ code, message }).toEqual({ code: "external_error", message: 'signals.example: the answer is not as declared: Expected a finite number\n  at ["signals"][0]["score"]' });
-});
+}));

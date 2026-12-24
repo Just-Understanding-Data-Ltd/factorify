@@ -1,7 +1,7 @@
 /** What a step took of its worker: what it needs, told as it starts, and how long it had run, also when it was stopped. */
+import { describe, expect, it } from "@effect/vitest";
 import { StartStepInputSchema, StopStepInputSchema } from "@factorify/sdk/protocol";
 import { Effect, Schema, Struct } from "effect";
-import { describe, expect, it } from "vitest";
 import { defaultFactorifyConfig } from "@factorify/config";
 import { sweepControlPlane } from "../maintenance";
 import { later, ok, t, useWorkflowTest } from "./testing";
@@ -16,7 +16,7 @@ const stopped = () => t.eventsOf("r1", "run_stage_stopped");
 describe("what a step took of its worker", () => {
   // It says no more after that: neither that the step ended, nor what it had held on to until then.
   // @spec INV-DUR-073
-  it("is known of a worker that was killed, because it is told when the step starts", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("is known of a worker that was killed, because it is told when the step starts", () => Effect.gen(function* () {
     yield* t.push("r1");
     const killed = yield* t.take("r1");
     yield* killed.startStep("render", "step", film);
@@ -36,10 +36,10 @@ describe("what a step took of its worker", () => {
     expect(t.eventsOf("r1", "run_attempt_closed")).toMatchObject([{ attempt: 1 }]);
     expect(t.eventsOf("r1", "run_stage_completed")).toMatchObject([{ stageId: "render", attempt: 2, ok: true }]);
     expect(stopped()).toEqual([]);
-  })));
+  }));
 
   // @spec INV-DUR-073
-  it("is told once of a step that was stopped, also when the run is no longer that worker's", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("is told once of a step that was stopped, also when the run is no longer that worker's", () => Effect.gen(function* () {
     yield* t.push("r1");
     const run = yield* t.take("r1");
     yield* run.startStep("render", "step", film);
@@ -53,9 +53,9 @@ describe("what a step took of its worker", () => {
     expect(yield* t.code(t.attemptOf("r1", 5).stopStep("cut", 0, { durationMs: 9_000 }))).toBe("conflict");
     expect(stopped().slice(1)).toEqual([{ stageId: "cut", attempt: 1, durationMs: 9_000, costMillicents: 7 }]);
     expect(t.spendOf("r1")).toBe(7);
-  })));
+  }));
 
-  it("is nothing that an older worker need tell, or that an older control plane need know", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("is nothing that an older worker need tell, or that an older control plane need know", () => Effect.gen(function* () {
     yield* t.push("r1");
     const run = yield* t.take("r1");
     expect(yield* run.startStep("render")).toMatchObject({ next: "run" });
@@ -67,5 +67,5 @@ describe("what a step took of its worker", () => {
     const before = [Struct.omit(StartStepInputSchema.fields, ["needs", "resources"]), Struct.omit(StopStepInputSchema.fields, ["durationMs"])] as const;
     expect(yield* Schema.decodeUnknownEffect(Schema.Struct(before[0]))({ ...start, ...film })).toEqual(start);
     expect(yield* Schema.decodeUnknownEffect(Schema.Struct(before[1]))({ ...stop, durationMs: 5 })).toEqual(stop);
-  })));
+  }));
 });

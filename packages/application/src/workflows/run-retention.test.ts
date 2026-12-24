@@ -1,5 +1,5 @@
+import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
-import { describe, expect, it } from "vitest";
 import { pruneClosedRunHistory } from "@domains/factory-runs";
 import { auditLog } from "@domains/audit/schema";
 import { createAuditLogFactory } from "@domains/audit/testing";
@@ -15,7 +15,7 @@ import {
 } from "@domains/factory-runs/testing";
 import { stepUsage } from "@domains/spend/schema";
 import { createStepUsageFactory } from "@domains/spend/testing";
-import { plansOf } from "@factorify/testing/testing";
+import { plansOfEffect } from "@factorify/testing/testing";
 import type { SqliteDb } from "../platform/db/sqlite";
 import { openTestDb } from "../platform/testing";
 
@@ -55,16 +55,14 @@ const openStatuses = ["queued", "running", "waiting-human-review", "sleeping", "
 
 describe("closed-run history retention", () => {
   // @spec INV-DISPATCH-024
-  it("prunes history only of runs closed longer than the retention period, never of an open run", async () => {
-    const db = await Effect.runPromise(openTestDb());
+  it.effect("prunes history only of runs closed longer than the retention period, never of an open run", () => Effect.gen(function* () {
+    const db = yield* openTestDb();
     for (const status of closedStatuses) seedRun(db, `old-${status}`, status, OLD);
     for (const status of openStatuses) seedRun(db, `open-${status}`, status, OLD);
     seedRun(db, "recent-passed", "passed", RECENT);
 
     // Batches of two: six old closed runs take three full batches and one empty one.
-    const result = await Effect.runPromise(
-      pruneClosedRunHistory(db.orm, { now: NOW, retainDays: 90, batchSize: 2 }),
-    );
+    const result = yield* pruneClosedRunHistory(db.orm, { now: NOW, retainDays: 90, batchSize: 2 });
 
     expect(result).toEqual({
       prunedRuns: closedStatuses.length,
@@ -76,27 +74,25 @@ describe("closed-run history retention", () => {
 
     // A second sweep finds nothing left to prune.
     expect(
-      (await Effect.runPromise(pruneClosedRunHistory(db.orm, { now: NOW, retainDays: 90, batchSize: 2 }))).prunedRuns,
+      (yield* pruneClosedRunHistory(db.orm, { now: NOW, retainDays: 90, batchSize: 2 })).prunedRuns,
     ).toBe(0);
-  });
+  }));
 
   // @spec INV-DISPATCH-024
-  it("keeps a closed run's history until it is older than the period, measured from updated_at", async () => {
-    const db = await Effect.runPromise(openTestDb());
+  it.effect("keeps a closed run's history until it is older than the period, measured from updated_at", () => Effect.gen(function* () {
+    const db = yield* openTestDb();
     seedRun(db, "edge", "failed", "2026-09-22T12:00:00.000Z"); // exactly 90 days before NOW
 
-    await Effect.runPromise(pruneClosedRunHistory(db.orm, { now: NOW, retainDays: 90, batchSize: 10 }));
+    yield* pruneClosedRunHistory(db.orm, { now: NOW, retainDays: 90, batchSize: 10 });
     expect(runsWithRows(db, "workflow_journal")).toEqual(["edge"]);
 
-    await Effect.runPromise(
-      pruneClosedRunHistory(db.orm, { now: new Date(NOW.getTime() + 1), retainDays: 90, batchSize: 10 }),
-    );
+    yield* pruneClosedRunHistory(db.orm, { now: new Date(NOW.getTime() + 1), retainDays: 90, batchSize: 10 });
     expect(runsWithRows(db, "workflow_journal")).toEqual([]);
-  });
+  }));
 
   // @spec INV-DISPATCH-106
-  it("goes through the closed runs once, each batch from where the last one ended, and lets others have a turn between two", async () => {
-    const db = await Effect.runPromise(openTestDb());
+  it.effect("goes through the closed runs once, each batch from where the last one ended, and lets others have a turn between two", () => Effect.gen(function* () {
+    const db = yield* openTestDb();
     // Those that have nothing left to prune are not asked about again either.
     insertRuns(db.orm, ...["a", "b", "c", "d"].map((id) => ({ id, status: "passed", created_at: OLD, updated_at: OLD })));
     for (const id of ["e", "f", "g"]) seedRun(db, id, "failed", OLD);
@@ -107,23 +103,23 @@ describe("closed-run history retention", () => {
       turns += 1;
       others = setImmediate(next);
     });
-    expect((await Effect.runPromise(prune)).prunedRuns).toBe(3);
+    expect((yield* prune).prunedRuns).toBe(3);
     clearImmediate(others);
     expect(turns).toBeGreaterThanOrEqual(3);
 
-    const choices = plansOf(db.raw, () => Effect.runSync(prune)).filter((plan) => plan.includes("factory_runs") && !plan.includes("(id=?)"));
+    const choices = (yield* plansOfEffect(db.raw, prune)).filter((plan) => plan.includes("factory_runs") && !plan.includes("(id=?)"));
     expect(choices).toEqual(Array.from({ length: 4 }, () => "SEARCH factory_runs USING INDEX sqlite_autoindex_factory_runs_1 (id>?)"));
-  });
+  }));
 
   // @spec INV-DISPATCH-025
-  it("never prunes factory_events, audit_log, spend_entries, step_usage or run_closings, and their triggers refuse every UPDATE and DELETE", async () => {
-    const db = await Effect.runPromise(openTestDb());
+  it.effect("never prunes factory_events, audit_log, spend_entries, step_usage or run_closings, and their triggers refuse every UPDATE and DELETE", () => Effect.gen(function* () {
+    const db = yield* openTestDb();
     for (const status of closedStatuses) seedRun(db, `old-${status}`, status, OLD);
     db.raw.exec(`INSERT INTO spend_entries (id, provider_id, cost_kind, millicents, created_at) VALUES ('spd', 'p', 'billed', 7, '${OLD}')`);
     db.orm.insert(stepUsage).values(createStepUsageFactory({ run_id: "old-passed", list_price_millicents: 9, created_at: OLD })).run();
     db.orm.insert(runClosings).values(createRunClosingsFactory({ run_id: "old-passed", pass_mark: 80, closed_at: OLD })).run();
 
-    await Effect.runPromise(pruneClosedRunHistory(db.orm, { now: NOW, retainDays: 1, batchSize: 100 }));
+    yield* pruneClosedRunHistory(db.orm, { now: NOW, retainDays: 1, batchSize: 100 });
 
     expect(count(db, "workflow_journal")).toBe(0);
     expect(count(db, "factory_events")).toBe(closedStatuses.length);
@@ -143,5 +139,5 @@ describe("closed-run history retention", () => {
     expect(() => db.raw.exec(`UPDATE run_closings SET pass_mark = 0`)).toThrow(/run_closings is immutable/);
     expect(() => db.raw.exec(`DELETE FROM run_closings`)).toThrow(/run_closings is immutable/);
     expect(db.raw.prepare(`SELECT pass_mark FROM run_closings`).all()).toEqual([{ pass_mark: 80 }]);
-  });
+  }));
 });

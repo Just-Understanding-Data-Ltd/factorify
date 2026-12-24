@@ -1,6 +1,7 @@
 /** What the work of a factory costs, of runs that go as they do: workers fail or are killed, people send work back, runs start others. */
+import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach } from "vitest";
 import { defaultFactorifyConfig } from "@factorify/config";
 import { pruneClosedRunHistory } from "@domains/factory-runs";
 import { spendEntries } from "@domains/spend/schema";
@@ -91,7 +92,7 @@ const costs = (factoryId = "articles", asked: Partial<Parameters<typeof getEcono
 
 describe("what one good unit cost", () => {
   // @spec INV-DUR-075
-  it("is what stands of the work and what was done again after a reviewer sent it back", () => run(Effect.gen(function* () {
+  it.effect("is what stands of the work and what was done again after a reviewer sent it back", () => Effect.gen(function* () {
     const first = yield* begin("a");
     yield* work(first, "outline", 5);
     yield* work(first, "write", 40);
@@ -112,10 +113,10 @@ describe("what one good unit cost", () => {
       rework: { billed: 40, tries: 1 },
       perUnit: { making: { billed: 93 }, rework: { billed: 40 }, scrap: { billed: 0 }, total: { billed: 133 } },
     });
-  })));
+  }));
 
   // @spec INV-DUR-075
-  it("goes when the run is sent back from its end and fails: everything it cost is scrap, and while it goes on it is open", () => run(Effect.gen(function* () {
+  it.effect("goes when the run is sent back from its end and fails: everything it cost is scrap, and while it goes on it is open", () => Effect.gen(function* () {
     const first = yield* begin("a");
     yield* work(first, "write", 93);
     yield* first.finish();
@@ -133,10 +134,10 @@ describe("what one good unit cost", () => {
     yield* t.resume("a");
     yield* (yield* t.take("a")).finish();
     expect(yield* costs()).toMatchObject({ units: { made: 1 }, making: { billed: 35 }, rework: { billed: 93 }, scrap: { billed: 0 }, perUnit: { total: { billed: 128 } } });
-  })));
+  }));
 
   // @spec INV-DUR-075
-  it("holds the tries that failed, were stopped or were cut off, whenever their cost was told, and says which nobody told of", () => run(Effect.gen(function* () {
+  it.effect("holds the tries that failed, were stopped or were cut off, whenever their cost was told, and says which nobody told of", () => Effect.gen(function* () {
     const fails = yield* begin("a");
     yield* work(fails, "print", 7, { outcome: failed("jam"), retryable: true });
     yield* fails.retry("print", { signature: "jam", message: "jam" });
@@ -164,10 +165,10 @@ describe("what one good unit cost", () => {
       rework: { billed: 14, tries: 4, unpriced: { billed: 1, listPrice: 1 } },
       total: { tries: 5, unpriced: { billed: 1 } },
     });
-  })));
+  }));
 
   // @spec INV-DUR-075
-  it("takes each thing that a step bought and noted by itself, so what a later try did not buy again was no rework", () => run(Effect.gen(function* () {
+  it.effect("takes each thing that a step bought and noted by itself, so what a later try did not buy again was no rework", () => Effect.gen(function* () {
     const first = yield* begin("a");
     yield* first.startStep("film", "step", { needs: [] });
     yield* work(first, "film##shot-1", 100);
@@ -186,10 +187,10 @@ describe("what one good unit cost", () => {
     yield* work(third, "film", 8);
     yield* third.finish();
     expect(yield* costs()).toMatchObject({ making: { billed: 198, tries: 1 }, rework: { billed: 6, tries: 2 }, perUnit: { total: { billed: 204 } } });
-  })));
+  }));
 
   // @spec INV-DUR-075
-  it("has what a step bought before it was sent back as rework once the step bought it anew", () => run(Effect.gen(function* () {
+  it.effect("has what a step bought before it was sent back as rework once the step bought it anew", () => Effect.gen(function* () {
     /** The step `film`, with a shot that it buys for this much, or with those it has. */
     const film = Effect.fnUntraced(function* (attempt: Attempt, shotMillicents?: number) {
       yield* attempt.startStep("film", "step", { needs: [] });
@@ -214,10 +215,10 @@ describe("what one good unit cost", () => {
     yield* film(fourth);
     yield* fourth.finish();
     expect(yield* costs()).toMatchObject({ making: { billed: 81, tries: 1 }, rework: { billed: 193, tries: 3 }, perUnit: { total: { billed: 274 } } });
-  })));
+  }));
 
   // @spec INV-DUR-075
-  it("has no rework in what a step had bought when it failed, for its next try goes on with that and buys the rest", () => run(Effect.gen(function* () {
+  it.effect("has no rework in what a step had bought when it failed, for its next try goes on with that and buys the rest", () => Effect.gen(function* () {
     const first = yield* begin("a");
     yield* first.startStep("film", "step", { needs: [] });
     yield* work(first, "film##shot-1", 100);
@@ -230,10 +231,10 @@ describe("what one good unit cost", () => {
     yield* second.finishStep("film", ok(), { costMillicents: 2 });
     yield* second.finish();
     expect(yield* costs()).toMatchObject({ making: { billed: 192, tries: 1 }, rework: { billed: 1, tries: 1 } });
-  })));
+  }));
 
   // @spec INV-DUR-075
-  it("is only of what a person has not called bad since, and what nobody has looked at yet is told apart", () => run(Effect.gen(function* () {
+  it.effect("is only of what a person has not called bad since, and what nobody has looked at yet is told apart", () => Effect.gen(function* () {
     const say = (runId: string, verdict: "good" | "bad") => createAnnotation.run(t.deps, { runId, factoryId: "trusted", reviewer: "alice", verdict });
     for (const runId of ["a", "b"]) {
       const attempt = yield* begin(runId, "trusted");
@@ -249,20 +250,20 @@ describe("what one good unit cost", () => {
     // Somebody who thinks again brings it back.
     yield* say("b", "good");
     expect(yield* costs("trusted")).toMatchObject({ runs: { good: 2, scrap: 0 }, units: { made: 2, approvedByPerson: 2 }, perUnit: { total: { billed: 50 } } });
-  })));
+  }));
 
   // @spec INV-DUR-075
-  it("says who approved it: a person, the factory's rule, or nobody because nothing asks", () => run(Effect.gen(function* () {
+  it.effect("says who approved it: a person, the factory's rule, or nobody because nothing asks", () => Effect.gen(function* () {
     const ruled = yield* begin("r", "ruled");
     yield* ruled.judge("judge", 95);
     yield* ruled.ask(review("ok"));
     yield* ruled.finish();
     yield* (yield* begin("r-2", "ruled")).finish();
     expect(yield* costs("ruled")).toMatchObject({ units: { made: 2, approvedByPerson: 0, approvedByRule: 1, notJudgedYet: 0, noReview: 1 } });
-  })));
+  }));
 
   // @spec INV-DUR-075
-  it("holds what runs cost that were rejected, failed or were cancelled, of which only the last is no scrap", () => run(Effect.gen(function* () {
+  it.effect("holds what runs cost that were rejected, failed or were cancelled, of which only the last is no scrap", () => Effect.gen(function* () {
     const good = yield* begin("good");
     yield* work(good, "write", 100);
     yield* good.finish();
@@ -284,23 +285,23 @@ describe("what one good unit cost", () => {
       stopped: { billed: 7 },
       perUnit: { making: { billed: 100 }, scrap: { billed: 50 }, stopped: { billed: 7 }, total: { billed: 157 } },
     });
-  })));
+  }));
 
-  it("is not told of a factory that does not say what a run makes, and is no number while nothing was made", () => run(Effect.gen(function* () {
+  it.effect("is not told of a factory that does not say what a run makes, and is no number while nothing was made", () => Effect.gen(function* () {
     const plain = yield* begin("a", "fac");
     yield* work(plain, "write", 9);
     yield* plain.finish();
     expect(yield* costs("fac")).toMatchObject({ unit: null, units: null, perUnit: null, making: { billed: 9 } });
     expect(yield* costs()).toMatchObject({ unit: "approved article", units: { made: 0 }, perUnit: null, arms: [], runs: { good: 0 }, total: { billed: 0, tries: 0 } });
     expect(yield* failureCode(getEconomics.run(t.deps, { factoryId: "gone", timeZone: "UTC" }))).toBe("not_found");
-  })));
+  }));
 });
 
 describe("what is not known", () => {
   const usage = (over: Partial<StepUsage>): StepUsage => ({ providerId: "claude", authMode: "oauth", ok: true, durationMs: 5, ...over });
 
   // @spec INV-DUR-075
-  it("is told as such and never as free, beside what a subscription covered at its list price", () => run(Effect.gen(function* () {
+  it.effect("is told as such and never as free, beside what a subscription covered at its list price", () => Effect.gen(function* () {
     const attempt = yield* begin("a");
     yield* work(attempt, "write", 0, { usage: [usage({ listPriceMillicents: 700 })] });
     yield* work(attempt, "check", 0, { usage: [usage({ providerId: "codex" })] });
@@ -314,22 +315,22 @@ describe("what is not known", () => {
     yield* work(keyed, "paint", 0, { usage: [usage({ providerId: "codex", authMode: "api_key" })] });
     yield* keyed.finish();
     expect(yield* costs("pictures")).toMatchObject({ making: { billed: null, listPrice: null, unpriced: { billed: 1, listPrice: 1 } }, perUnit: { total: { billed: null } } });
-  })));
+  }));
 
   // @spec INV-DUR-075
-  it("is what the steps of an older worker used, which tells only what was paid", () => run(Effect.gen(function* () {
+  it.effect("is what the steps of an older worker used, which tells only what was paid", () => Effect.gen(function* () {
     const attempt = yield* begin("a");
     yield* attempt.step("outline");
     yield* attempt.startStep("write");
     yield* attempt.finishStep("write", ok(), { costMillicents: 12 });
     yield* attempt.finish();
     expect(yield* costs()).toMatchObject({ making: { billed: 12, listPrice: 12, tries: 2, unpriced: { billed: 1, listPrice: 2 } } });
-  })));
+  }));
 });
 
 describe("runs that start others", () => {
   // @spec INV-DUR-076
-  it("cost what the runs below them did too, and each run is counted once by its own factory", () => run(Effect.gen(function* () {
+  it.effect("cost what the runs below them did too, and each run is counted once by its own factory", () => Effect.gen(function* () {
     const parent = yield* begin("a");
     yield* work(parent, "write", 50);
     const cover = yield* withPicture(parent);
@@ -342,10 +343,10 @@ describe("runs that start others", () => {
     expect(articles).toMatchObject({ runs: { good: 1 }, units: { made: 1 }, making: { billed: 85, tries: 3 }, perUnit: { total: { billed: 85 } } });
     expect(articles.own).toMatchObject({ runs: { good: 1 }, making: { billed: 55, tries: 2 }, total: { billed: 55 } });
     expect(yield* costs("pictures")).toMatchObject({ runs: { good: 1 }, units: { made: 1 }, making: { billed: 30 }, perUnit: { total: { billed: 30 } }, own: { total: { billed: 30 } } });
-  })));
+  }));
 
   // @spec INV-DUR-076
-  it("lose what was made for them when they fail, though for the factory that made it that was good", () => run(Effect.gen(function* () {
+  it.effect("lose what was made for them when they fail, though for the factory that made it that was good", () => Effect.gen(function* () {
     const parent = yield* begin("a");
     const cover = yield* withPicture(parent);
     yield* work(cover, "paint", 30);
@@ -354,10 +355,10 @@ describe("runs that start others", () => {
     yield* (yield* t.take("a")).finish(failed("no_stock"));
     expect(yield* costs()).toMatchObject({ runs: { scrap: 1 }, scrap: { billed: 30 }, own: { scrap: { billed: 0, tries: 0 } }, perUnit: null });
     expect(yield* costs("pictures")).toMatchObject({ runs: { good: 1 }, making: { billed: 30 }, perUnit: { total: { billed: 30 } } });
-  })));
+  }));
 
   // @spec INV-DUR-076
-  it("had work done again when a run below them failed and another took its place", () => run(Effect.gen(function* () {
+  it.effect("had work done again when a run below them failed and another took its place", () => Effect.gen(function* () {
     const parent = yield* begin("a");
     const cover = yield* withPicture(parent);
     yield* work(cover, "paint", 30);
@@ -368,10 +369,10 @@ describe("runs that start others", () => {
     yield* (yield* t.take("a")).finish();
     expect(yield* costs()).toMatchObject({ units: { made: 1 }, making: { billed: 20 }, rework: { billed: 30 }, scrap: { billed: 0 }, perUnit: { total: { billed: 50 } } });
     expect(yield* costs("pictures")).toMatchObject({ runs: { good: 1, scrap: 1 }, making: { billed: 20 }, scrap: { billed: 30 }, perUnit: { total: { billed: 50 } } });
-  })));
+  }));
 
   // @spec INV-DUR-076
-  it("had a good one done again when they were sent back past it, which then is none of what its factory made", () => run(Effect.gen(function* () {
+  it.effect("had a good one done again when they were sent back past it, which then is none of what its factory made", () => Effect.gen(function* () {
     const parent = yield* begin("a");
     yield* work(parent, "write", 10);
     const cover = yield* withPicture(parent);
@@ -387,10 +388,10 @@ describe("runs that start others", () => {
     yield* (yield* t.take("a")).finish();
     expect(yield* costs()).toMatchObject({ units: { made: 1 }, making: { billed: 42 }, rework: { billed: 40 }, own: { making: { billed: 11 }, rework: { billed: 10 } } });
     expect(yield* costs("pictures")).toMatchObject({ runs: { good: 1, replaced: 1 }, units: { made: 1 }, making: { billed: 31 }, rework: { billed: 30 }, perUnit: { total: { billed: 61 } } });
-  })));
+  }));
 
   // @spec INV-DUR-076
-  it("keep one that goes on where it had failed, with what it had done by then", () => run(Effect.gen(function* () {
+  it.effect("keep one that goes on where it had failed, with what it had done by then", () => Effect.gen(function* () {
     const parent = yield* begin("a");
     const cover = yield* withPicture(parent);
     yield* work(cover, "sketch", 3);
@@ -405,10 +406,10 @@ describe("runs that start others", () => {
     yield* (yield* t.take("a")).finish();
     expect(yield* costs()).toMatchObject({ units: { made: 1 }, making: { billed: 34 }, rework: { billed: 30 } });
     expect(yield* costs("pictures")).toMatchObject({ runs: { good: 1, replaced: 0 }, making: { billed: 34 }, rework: { billed: 30 } });
-  })));
+  }));
 
   // @spec INV-DUR-076
-  it("make one unit together with runs of the same factory that they start, and leave out one that still goes on", () => run(Effect.gen(function* () {
+  it.effect("make one unit together with runs of the same factory that they start, and leave out one that still goes on", () => Effect.gen(function* () {
     const parent = yield* begin("a");
     yield* work(parent, "write", 1);
     const part = yield* withPicture(parent, "part", "articles");
@@ -430,12 +431,12 @@ describe("runs that start others", () => {
       own: { runs: { good: 2 }, making: { billed: 3 }, open: { billed: 0 } },
     });
     expect(yield* costs("pictures")).toMatchObject({ runs: { good: 1, open: 1 }, making: { billed: 4 }, open: { billed: 8 } });
-  })));
+  }));
 });
 
 // The journal of a closed run is deleted after 90 days, and its events are not.
 // @spec INV-DUR-075
-it("tells the same of runs whose history was deleted", () => run(Effect.gen(function* () {
+it.effect("tells the same of runs whose history was deleted", () => Effect.gen(function* () {
   const first = yield* begin("a");
   yield* work(first, "write", 40);
   yield* first.ask(picture("cover"));
@@ -457,7 +458,7 @@ it("tells the same of runs whose history was deleted", () => run(Effect.gen(func
   yield* pruneClosedRunHistory(t.db.orm, { now: new Date(), retainDays: 90, batchSize: 50 });
   expect([yield* t.entries("a"), yield* t.entries(cover.runId)]).toEqual([[], []]);
   expect([yield* costs(), yield* costs("pictures")]).toEqual(before);
-})));
+}));
 
 describe("which runs", () => {
   const made = Effect.fnUntraced(function* (runId: string, cost: number, armId?: string) {
@@ -469,7 +470,7 @@ describe("which runs", () => {
   const billed = (answer: Effect.Success<ReturnType<typeof costs>>) => [answer.total.billed, answer.own.total.billed, answer.spentMillicents];
 
   // @spec INV-DUR-077
-  it("are those that started in the days asked for, where these begin and end in that time zone, with all that they cost since", () => run(Effect.gen(function* () {
+  it.effect("are those that started in the days asked for, where these begin and end in that time zone, with all that they cost since", () => Effect.gen(function* () {
     // Noon in London on the 1st of June is T0 and an hour.
     yield* made("noon", 1);
     later(11 * 3_600_000 + 30 * 60_000);
@@ -493,10 +494,10 @@ describe("which runs", () => {
 
     expect(yield* failureCode(costs("articles", { from: "2026-06-02", to: "2026-06-01" }))).toBe("bad_request");
     expect(yield* failureCode(costs("articles", { timeZone: "Mars/Olympus" }))).toBe("bad_request");
-  })));
+  }));
 
   // @spec INV-DUR-077
-  it("are not the others that the same run started on another day", () => run(Effect.gen(function* () {
+  it.effect("are not the others that the same run started on another day", () => Effect.gen(function* () {
     const cover = yield* withPicture(yield* begin("a"));
     yield* work(cover, "paint", 3);
     yield* cover.finish();
@@ -507,10 +508,10 @@ describe("which runs", () => {
     expect(billed(yield* costs("pictures", { to: "2026-06-01" }))).toEqual([3, 3, 3]);
     expect(billed(yield* costs("pictures", { from: "2026-06-02" }))).toEqual([4, 4, 4]);
     expect(yield* costs()).toMatchObject({ runs: { open: 1 }, open: { billed: 7 } });
-  })));
+  }));
 
   // @spec INV-DUR-077
-  it("are told arm by arm, whichever of its two names a run has, or are those of one", () => run(Effect.gen(function* () {
+  it.effect("are told arm by arm, whichever of its two names a run has, or are those of one", () => Effect.gen(function* () {
     yield* made("a", 10, "arm-dry");
     yield* made("b", 20, "dry");
     yield* made("c", 40, "warm");
@@ -527,11 +528,11 @@ describe("which runs", () => {
       expect([...billed(one), one.arms.map((arm) => arm.armId)]).toEqual([30, 30, 30, ["arm-dry"]]);
     }
     expect(yield* failureCode(costs("articles", { armId: "arm-pictures" }))).toBe("not_found");
-  })));
+  }));
 });
 
 // Far more runs than are read at a time, some of which start others.
-it("adds up any number of runs", () => run(Effect.gen(function* () {
+it.effect("adds up any number of runs", () => Effect.gen(function* () {
   yield* reopen(NEVER_SLOWS);
   yield* press;
   const at = new Date(T0).toISOString();
@@ -550,4 +551,4 @@ it("adds up any number of runs", () => run(Effect.gen(function* () {
     .run(at);
   expect(yield* costs()).toMatchObject({ runs: { good: 800 }, units: { made: 800, noReview: 800 }, total: { billed: 12_000, tries: 1_200 }, own: { total: { billed: 8_000 } }, perUnit: { total: { billed: 15 } } });
   expect(yield* costs("pictures")).toMatchObject({ units: { made: 400 }, total: { billed: 4_000 }, perUnit: { total: { billed: 10 } } });
-})));
+}));

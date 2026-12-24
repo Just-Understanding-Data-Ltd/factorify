@@ -3,7 +3,7 @@ import { Effect, Schema } from "effect";
 import { annotations } from "@domains/annotations/schema";
 import type { ControlPlaneSqlite } from "@factorify/runtime";
 import { rowBuilder } from "@factorify/testing";
-import { openTestDb, run } from "@factorify/testing/testing";
+import { openTestDb } from "@factorify/testing/testing";
 import { openReviewGate } from "./approval-gates";
 import { holdRunForReview } from "./control-plane-runs";
 import type { SignalLimits } from "./durable-workflow";
@@ -165,5 +165,5 @@ export const eventsOf = (raw: DatabaseSync, runId: string) =>
   ).map(({ event_type, actor, payload_json }) => ({ ...payload_json, type: event_type, actor }));
 
 /** The error code an effect fails with, or "succeeded". */
-export const failureCode = <A, E extends { readonly code: string }>(effect: Effect.Effect<A, E>): Promise<string> =>
-  run(effect.pipe(Effect.match({ onFailure: (error) => error.code, onSuccess: () => "succeeded" })));
+export const failureCode = <A, E extends { readonly code: string }>(effect: Effect.Effect<A, E>): Effect.Effect<string> =>
+  effect.pipe(Effect.match({ onFailure: (error) => error.code, onSuccess: () => "succeeded" }));

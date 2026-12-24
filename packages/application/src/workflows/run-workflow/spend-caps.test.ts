@@ -1,5 +1,5 @@
+import { expect, it, vi } from "@effect/vitest";
 import { Effect } from "effect";
-import { expect, it, vi } from "vitest";
 import { defaultFactorifyConfig } from "@factorify/config";
 import type { StepUsage } from "@factorify/sdk/protocol";
 import { addQueue } from "../../platform/testing";
@@ -9,7 +9,7 @@ const spend = (over: Partial<typeof defaultFactorifyConfig.spend>) =>
   ({ ...defaultFactorifyConfig, spend: { ...defaultFactorifyConfig.spend, enforced: true, perRunMaxMillicents: 100, ...over } });
 
 // @spec INV-DISPATCH-031, INV-DISPATCH-056
-it("counts what the runs under way may still spend against the daily cap, so runs claimed together cannot pass it together", () => Effect.runPromise(Effect.gen(function* () {
+it.effect("counts what the runs under way may still spend against the daily cap, so runs claimed together cannot pass it together", () => Effect.gen(function* () {
   const t = yield* openWorkflowTest(spend({ dailyUtcMaxMillicents: 200 }));
   for (const id of ["r1", "r2", "r3"]) yield* t.push(id);
   const first = yield* t.take("r1");
@@ -26,10 +26,10 @@ it("counts what the runs under way may still spend against the daily cap, so run
   yield* second.startStep("write");
   yield* second.finishStep("write", ok(), { costMillicents: 100, providerId: "p" });
   expect(t.spendOf("r1") + t.spendOf("r2") + t.spendOf("r3")).toBeLessThanOrEqual(200);
-})));
+}));
 
 // @spec INV-DISPATCH-031
-it("counts it against a queue's own cap too, and leaves other queues alone", () => Effect.runPromise(Effect.gen(function* () {
+it.effect("counts it against a queue's own cap too, and leaves other queues alone", () => Effect.gen(function* () {
   const t = yield* openWorkflowTest(spend({}));
   t.db.raw.prepare(`UPDATE queues SET spend_cap_millicents = 100 WHERE id = 'default'`).run();
   yield* addQueue(t.deps, "other", 8);
@@ -38,10 +38,10 @@ it("counts it against a queue's own cap too, and leaves other queues alone", () 
   expect((yield* t.claim())?.id).toBe("r1");
   expect((yield* t.claim())?.id).toBe("r3");
   expect(yield* t.claim()).toBeNull();
-})));
+}));
 
 // @spec INV-DISPATCH-031
-it("does not let a run that spent too much, another queue or another day make room or take it", () => Effect.runPromise(Effect.gen(function* () {
+it.effect("does not let a run that spent too much, another queue or another day make room or take it", () => Effect.gen(function* () {
   for (const capped of ["day", "queue"] as const) {
     const t = yield* openWorkflowTest(spend(capped === "day" ? { dailyUtcMaxMillicents: 400 } : {}));
     if (capped === "queue") t.db.raw.prepare(`UPDATE queues SET spend_cap_millicents = 400 WHERE id = 'default'`).run();
@@ -64,20 +64,20 @@ it("does not let a run that spent too much, another queue or another day make ro
   yield* t.take("r1");
   yield* t.push("r2");
   expect((yield* t.claim())?.id).toBe("r2");
-})));
+}));
 
 // @spec INV-DISPATCH-031, INV-DISPATCH-056
-it("claims as before when nothing limits what a run may spend", () => Effect.runPromise(Effect.gen(function* () {
+it.effect("claims as before when nothing limits what a run may spend", () => Effect.gen(function* () {
   for (const config of [spend({ perRunMaxMillicents: null, dailyUtcMaxMillicents: 50 }), spend({ enforced: false, dailyUtcMaxMillicents: 0 })]) {
     const t = yield* openWorkflowTest(config);
     for (const id of ["r1", "r2"]) yield* t.push(id);
     expect((yield* t.claim())?.id).toBe("r1");
     expect((yield* t.claim())?.id).toBe("r2");
   }
-})));
+}));
 
 // @spec INV-DISPATCH-031
-it("says with each step how far the run may go, by the cap that leaves the least", () => Effect.runPromise(Effect.gen(function* () {
+it.effect("says with each step how far the run may go, by the cap that leaves the least", () => Effect.gen(function* () {
   const NO_CAP = { perRunMaxMillicents: null, dailyUtcMaxMillicents: null };
   // Another run has spent 40 of the day, on the same queue. This one has spent 60.
   const limitWith = Effect.fnUntraced(function* (config: ReturnType<typeof spend>, queueCap: number | null = null) {
@@ -105,16 +105,16 @@ it("says with each step how far the run may go, by the cap that leaves the least
   expect(yield* limitWith(spend({ ...NO_CAP, dailyUtcMaxMillicents: 110 }), 120)).toEqual({ cap: "daily", millicents: 70 });
   // The run's own cap is for good, so it is the one that is named when two leave the same.
   expect(yield* limitWith(spend({ perRunMaxMillicents: 80 }), 120)).toEqual({ cap: "per-run", millicents: 80 });
-})));
+}));
 
 const withTries = (maxAttempts: number, over: Parameters<typeof spend>[0]) =>
   ({ ...spend(over), retry: { ...defaultFactorifyConfig.retry, maxAttempts } });
 
 // @spec INV-DISPATCH-071
-it.each([
+it.effect.each([
   ["daily", 1, "continue"],
   ["queue", 2, "retry"],
-] as const)("holds a run that was refused by the %s cap until the next day, when it goes on with what it had and as many tries, here %d", (cap, tries, afterOne) => Effect.runPromise(Effect.gen(function* () {
+] as const)("holds a run that was refused by the %s cap until the next day, when it goes on with what it had and as many tries, here %d", ([cap, tries, afterOne]) => Effect.gen(function* () {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(T0);
   const t = yield* openWorkflowTest(withTries(tries, { perRunMaxMillicents: null, dailyUtcMaxMillicents: cap === "daily" ? 100 : null }));
@@ -138,10 +138,10 @@ it.each([
   expect((yield* second.open()).finished).toMatchObject([{ name: "write" }]);
   expect(yield* second.startStep("film")).toMatchObject({ next: "run", spendLimit: { cap, millicents: 160 } });
   expect(yield* second.finishStep("film", failed("broke"), { retryable: true })).toMatchObject({ next: afterOne });
-}).pipe(Effect.ensuring(Effect.sync(() => vi.useRealTimers())))));
+}).pipe(Effect.ensuring(Effect.sync(() => vi.useRealTimers()))));
 
 // @spec INV-DISPATCH-071
-it("counts the try of a step that had paid for something by then, or it would buy that again every day", () => Effect.runPromise(Effect.gen(function* () {
+it.effect("counts the try of a step that had paid for something by then, or it would buy that again every day", () => Effect.gen(function* () {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(T0);
   const t = yield* openWorkflowTest(withTries(2, { perRunMaxMillicents: null, dailyUtcMaxMillicents: 100 }));
@@ -160,10 +160,10 @@ it("counts the try of a step that had paid for something by then, or it would bu
   later(24 * 3_600_000);
   const second = yield* payAndBeRefused();
   expect(second.reply).toMatchObject({ next: "continue", outcome: { ok: false, error: refusal } });
-}).pipe(Effect.ensuring(Effect.sync(() => vi.useRealTimers())))));
+}).pipe(Effect.ensuring(Effect.sync(() => vi.useRealTimers()))));
 
 // @spec INV-DISPATCH-071
-it("lets it go on at once when the cap that was spent is raised the same day", () => Effect.runPromise(Effect.gen(function* () {
+it.effect("lets it go on at once when the cap that was spent is raised the same day", () => Effect.gen(function* () {
   const t = yield* openWorkflowTest(spend({ enforced: false }));
   const setCap = (millicents: number) => t.db.raw.prepare(`UPDATE queues SET spend_cap_millicents = ? WHERE id = 'default'`).run(millicents);
   setCap(100);
@@ -178,13 +178,13 @@ it("lets it go on at once when the cap that was spent is raised the same day", (
   expect(yield* t.claim()).toBeNull();
   setCap(200);
   yield* t.take("r1");
-})));
+}));
 
 const byKey = { providerId: "codex", authMode: "api_key", ok: true, durationMs: 9 } as const;
 const NO_CAP = { perRunMaxMillicents: null, dailyUtcMaxMillicents: null };
 
 // @spec INV-DUR-072
-it("names with each step whom a key has paid within what the caps count, and who never said how much", () => Effect.runPromise(Effect.gen(function* () {
+it.effect("names with each step whom a key has paid within what the caps count, and who never said how much", () => Effect.gen(function* () {
   interface Before {
     /** What the run's own first step used, and what another run used. */
     readonly own?: ReadonlyArray<StepUsage>;
@@ -222,10 +222,10 @@ it("names with each step whom a key has paid within what the caps count, and who
   }
   // It does name prices, and left one out.
   expect(yield* namedAfter(daily, { own: [byKey], others: [{ ...byKey, listPriceMillicents: 5 }] })).toBeUndefined();
-})));
+}));
 
 // @spec INV-DUR-072
-it("forgets them for a cap of the day when that is over, and not for the run's own", () => Effect.runPromise(Effect.gen(function* () {
+it.effect("forgets them for a cap of the day when that is over, and not for the run's own", () => Effect.gen(function* () {
   vi.useFakeTimers({ toFake: ["Date"] });
   const namedTheNextDay = Effect.fnUntraced(function* (over: Parameters<typeof spend>[0]) {
     vi.setSystemTime(T0);
@@ -243,4 +243,4 @@ it("forgets them for a cap of the day when that is over, and not for the run's o
   });
   expect(yield* namedTheNextDay({ dailyUtcMaxMillicents: 300 })).toBeUndefined();
   expect(yield* namedTheNextDay({ perRunMaxMillicents: 300 })).toEqual(["codex"]);
-}).pipe(Effect.ensuring(Effect.sync(() => vi.useRealTimers())))));
+}).pipe(Effect.ensuring(Effect.sync(() => vi.useRealTimers()))));

@@ -1,8 +1,8 @@
 /** What a person is told when what answers is not the control plane they expect. */
+import { expect, it } from "@effect/vitest";
 import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
 import { run } from "@factorify/testing/testing";
 import { Effect } from "effect";
-import { expect, it } from "vitest";
 import { makeControlPlane } from "./control-plane";
 
 const answering = (answer: () => Promise<Response>) => makeControlPlane({ baseUrl: "http://plane.example/", workerToken: "", operatorToken: "", fetch: answer });
@@ -27,8 +27,8 @@ it.each<[string, () => Promise<Response>, string, string | undefined]>([
   expect({ message: failure.message, code: failure.code }).toEqual({ message, code });
 });
 
-it("tells apart live events that will be back from those it may not have", async () => {
-  const why = (status: number) => run(Effect.flip(answering(async () => new Response("no", { status })).liveEvents).pipe(Effect.map(({ message, code }) => ({ message, code }))));
-  expect(await why(503)).toEqual({ message: "No control plane answers at http://plane.example (HTTP 503). Start it, or say where it is with FACTORIFY_URL.", code: "transport" });
-  expect(await why(403)).toEqual({ message: "http://plane.example does not let its events be followed (HTTP 403).", code: undefined });
-});
+it.effect("tells apart live events that will be back from those it may not have", () => Effect.gen(function* () {
+  const why = (status: number) => Effect.flip(answering(async () => new Response("no", { status })).liveEvents).pipe(Effect.map(({ message, code }) => ({ message, code })));
+  expect(yield* why(503)).toEqual({ message: "No control plane answers at http://plane.example (HTTP 503). Start it, or say where it is with FACTORIFY_URL.", code: "transport" });
+  expect(yield* why(403)).toEqual({ message: "http://plane.example does not let its events be followed (HTTP 403).", code: undefined });
+}));

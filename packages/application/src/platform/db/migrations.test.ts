@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { agentSessions, providerCredentials } from "@domains/agents/schema";
+import { describe, expect, it } from "@effect/vitest";
 import { PROVIDER_CATALOG } from "@factorify/provider-registry/catalog";
 import { Effect } from "effect";
-import { describe, expect, it } from "vitest";
 import { OPEN_RUN_STATUSES, openReviewGate } from "@domains/factory-runs";
 import { addFactories, openWorkflowTest, type WorkflowTest } from "../../workflows/run-workflow/testing";
 import { getComparison, openComparison } from "../../features/comparisons/use-cases";
@@ -14,8 +14,8 @@ import { failureCode, openTestDb } from "../testing";
 
 const now = "2026-01-01T00:00:00.000Z";
 
-it("counts spend that was once recorded as 'cash' as billed", async () => {
-  const db = await Effect.runPromise(openTestDb());
+it.effect("counts spend that was once recorded as 'cash' as billed", () => Effect.gen(function* () {
+  const db = yield* openTestDb();
   // As such a database was: nothing guarded its spend rows yet.
   db.raw.exec(`DROP TRIGGER trg_spend_no_update`);
   db.raw
@@ -24,12 +24,12 @@ it("counts spend that was once recorded as 'cash' as billed", async () => {
        VALUES ('spd_old', 'run_old', 'default', 'example-editorial', 'elevenlabs', 'cash', 700, '{}', ?)`,
     )
     .run(now);
-  await Effect.runPromise(runMigrations(db));
+  yield* runMigrations(db);
   expect(db.raw.prepare(`SELECT cost_kind FROM spend_entries WHERE id = 'spd_old'`).get()).toEqual({ cost_kind: "billed" });
-});
+}));
 
-it("takes the table and the indexes from an older database that nothing uses", async () => {
-  const db = await Effect.runPromise(openTestDb());
+it.effect("takes the table and the indexes from an older database that nothing uses", () => Effect.gen(function* () {
+  const db = yield* openTestDb();
   const names = () => db.raw.prepare(`SELECT name FROM sqlite_schema ORDER BY name`).all().map(({ name }) => name);
   const needed = names();
   db.raw.exec(`
@@ -42,14 +42,14 @@ it("takes the table and the indexes from an older database that nothing uses", a
     CREATE INDEX idx_enrichments_factory ON run_enrichments(factory_id, updated_at DESC);
     CREATE INDEX idx_approvals_pending_run ON approval_gates(run_id) WHERE status = 'pending';
   `);
-  await Effect.runPromise(runMigrations(db));
+  yield* runMigrations(db);
   expect(names()).toEqual(needed);
-});
+}));
 
 describe("a database from before the Agent Client Protocol providers", () => {
   // Antigravity's rows say "acp" there. Left so, its sessions and settings would belong to no provider.
-  it("has its Antigravity rows renamed, once, with all else left as it was", async () => {
-    const db = await Effect.runPromise(openTestDb());
+  it.effect("has its Antigravity rows renamed, once, with all else left as it was", () => Effect.gen(function* () {
+    const db = yield* openTestDb();
     db.orm
       .insert(providerCredentials)
       .values([
@@ -66,7 +66,7 @@ describe("a database from before the Agent Client Protocol providers", () => {
       providers: db.orm.select().from(providerCredentials).all(),
       sessions: db.orm.select().from(agentSessions).all(),
     });
-    await Effect.runPromise(runMigrations(db));
+    yield* runMigrations(db);
     const migrated = read();
     expect(migrated.providers.map(({ provider_id, protocol }) => [provider_id, protocol])).toEqual([
       ["agy", "agy-stream-json"],
@@ -76,25 +76,25 @@ describe("a database from before the Agent Client Protocol providers", () => {
     expect(migrated.sessions).toMatchObject([{ protocol: "agy-stream-json", native_session_id: "agy-conv-1", updated_at: now }]);
     expect(PROVIDER_CATALOG.find(({ protocol }) => protocol === migrated.sessions[0]?.protocol)?.id).toBe("agy");
 
-    await Effect.runPromise(runMigrations(db));
+    yield* runMigrations(db);
     expect(read()).toEqual(migrated);
-  });
+  }));
 });
 
 // An older program is kept from a database by this number alone. When this fails, a column changed:
 // raise SCHEMA_VERSION, unless its number has not been released yet, and put both here.
 // @spec INV-DUR-035
-it("has another SCHEMA_VERSION when the tables have other columns", async () => {
-  const db = await Effect.runPromise(openTestDb());
+it.effect("has another SCHEMA_VERSION when the tables have other columns", () => Effect.gen(function* () {
+  const db = yield* openTestDb();
   const columns = db.raw
     .prepare(`SELECT t.name || '.' || c.name AS col FROM sqlite_master t, pragma_table_info(t.name) c WHERE t.type = 'table' ORDER BY col`)
     .all()
     .map((row) => String(row["col"]));
   expect([SCHEMA_VERSION, createHash("sha256").update(columns.join()).digest("hex").slice(0, 12)]).toEqual([3, "d8b9b4f632b0"]);
-});
+}));
 
 // @spec INV-WF-041
-it("gives a run that passed before its arm's reward was kept with it what it had earned", () => Effect.runPromise(Effect.gen(function* () {
+it.effect("gives a run that passed before its arm's reward was kept with it what it had earned", () => Effect.gen(function* () {
   const t = yield* openWorkflowTest();
   const add = t.db.raw.prepare(
     `INSERT INTO factory_runs (id, factory_id, queue_id, title, input_sha256, manifest_json, status, rubric_score, published_at, created_at, updated_at)
@@ -112,9 +112,9 @@ it("gives a run that passed before its arm's reward was kept with it what it had
   expect(rewards()).toEqual(earned);
   yield* runMigrations(t.db);
   expect(rewards()).toEqual(earned);
-})));
+}));
 
-it("keeps a comparison from before the attempts were noted with it, unless a run has gone on since", () => Effect.runPromise(Effect.gen(function* () {
+it.live("keeps a comparison from before the attempts were noted with it, unless a run has gone on since", () => Effect.gen(function* () {
   const t = yield* openWorkflowTest();
   for (const id of ["stays", "goes-on", "beside"]) {
     yield* t.push(id);
@@ -132,7 +132,7 @@ it("keeps a comparison from before the attempts were noted with it, unless a run
 
   const read = (comparisonId: string) => failureCode(getComparison.run(t.deps, { comparisonId }));
   expect([yield* read(kept), yield* read(outdated)]).toEqual(["succeeded", "conflict"]);
-})));
+}));
 
 /** Put a database back to how it was when factories were lists of stages. */
 const asBeforeWorkflows = (db: SqliteDb): void =>
@@ -183,7 +183,7 @@ const statusOf = (t: WorkflowTest, table: "approval_gates" | "workflow_signals" 
   t.db.raw.prepare(`SELECT status FROM ${table} WHERE run_id = ? ORDER BY rowid`).all(runId).map((row) => row["status"]);
 
 describe("a database with factories and runs made of stages", () => {
-  it("has the open stage runs ended and the column dropped, once, with all else left as it was", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("has the open stage runs ended and the column dropped, once, with all else left as it was", () => Effect.gen(function* () {
     const t = yield* openWorkflowTest();
     yield* addFactories(t.db, "old");
 
@@ -261,14 +261,14 @@ describe("a database with factories and runs made of stages", () => {
       state: "ready",
       outcome: { ok: false, error: { signature: "stages_removed" } },
     });
-  })));
+  }));
 
-  it("ends no run when it never had stages", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("ends no run when it never had stages", () => Effect.gen(function* () {
     const t = yield* openWorkflowTest();
     yield* t.push("r1");
     madeOfStages(t, "r1", "{}");
     const before = everything(t.db);
     yield* runMigrations(t.db);
     expect(everything(t.db)).toEqual(before);
-  })));
+  }));
 });

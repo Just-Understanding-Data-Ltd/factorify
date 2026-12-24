@@ -1,10 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@effect/vitest";
+import { Effect } from "effect";
 import { makeAgentTranscripts } from "@domains/agents";
 import { agentSessions } from "@domains/agents/schema";
 import { createAgentSessionsFactory } from "@domains/agents/testing";
 import { artifacts } from "@domains/factory-runs/schema";
 import { createArtifactsFactory } from "@domains/factory-runs/testing";
-import { failureOf, parseJson, run } from "@factorify/testing/testing";
+import { parseJson } from "@factorify/testing/testing";
 import { openTestDb } from "../platform/testing";
 import type { SqliteDb } from "../platform/db/sqlite";
 
@@ -20,15 +21,15 @@ const addSession = ({ orm }: SqliteDb, sessionId: string, runId: string, updated
     .run();
 
 describe("agent transcript service", () => {
-  it("resolves a message's attachments and refuses unknown, foreign or unsupported ones", async () => {
-    const db = await run(openTestDb());
+  it.effect("resolves a message's attachments and refuses unknown, foreign or unsupported ones", () => Effect.gen(function* () {
+    const db = yield* openTestDb();
     const transcripts = makeAgentTranscripts(db.orm);
     addArtifact(db, "art_png", "run_a", "image/png");
     addArtifact(db, "art_pdf", "run_a", "application/pdf");
     addArtifact(db, "art_other", "run_b", "image/png");
     const turn = { sessionId: "s1", stageId: "edit", role: "user", contentText: "look" } as const;
 
-    const first = await run(transcripts.recordMessage("run_a", { ...turn, attachmentIds: ["art_png"] }));
+    const first = yield* transcripts.recordMessage("run_a", { ...turn, attachmentIds: ["art_png"] });
     expect(first.turn_index).toBe(0);
     expect(parseJson(first.attachments_json)).toEqual([
       {
@@ -40,7 +41,7 @@ describe("agent transcript service", () => {
         sha256: "abc",
       },
     ]);
-    expect((await run(transcripts.recordMessage("run_a", turn))).turn_index).toBe(1);
+    expect((yield* transcripts.recordMessage("run_a", turn)).turn_index).toBe(1);
 
     for (const [ids, message] of [
       [["art_missing"], 'Attachment "art_missing" not found for run "run_a"'],
@@ -48,36 +49,36 @@ describe("agent transcript service", () => {
       [["art_pdf"], 'Attachment "art_pdf" has unsupported MIME type "application/pdf"'],
       [Array.from({ length: 21 }, () => "art_png"), "At most 20 attachments are allowed per turn"],
     ] as const) {
-      expect(await failureOf(transcripts.recordMessage("run_a", { ...turn, attachmentIds: ids }))).toMatchObject({
+      expect(yield* Effect.flip(transcripts.recordMessage("run_a", { ...turn, attachmentIds: ids }))).toMatchObject({
         code: "bad_request",
         message,
       });
     }
-    expect(await run(transcripts.listMessages("run_a"))).toHaveLength(2);
-  });
+    expect(yield* transcripts.listMessages("run_a")).toHaveLength(2);
+  }));
 
-  it("reads a forked session through its parent's turns up to the fork point", async () => {
-    const db = await run(openTestDb());
+  it.effect("reads a forked session through its parent's turns up to the fork point", () => Effect.gen(function* () {
+    const db = yield* openTestDb();
     const transcripts = makeAgentTranscripts(db.orm);
     addSession(db, "parent", "run_a", "2026-12-01T00:00:00.000Z");
     addSession(db, "child", "run_a", "2026-12-02T00:00:00.000Z", { parent: "parent", turn: 1 });
     for (const text of ["p0", "p1", "p2"]) {
-      await run(transcripts.recordMessage("run_a", { sessionId: "parent", stageId: "edit", role: "user", contentText: text }));
+      yield* transcripts.recordMessage("run_a", { sessionId: "parent", stageId: "edit", role: "user", contentText: text });
     }
-    await run(transcripts.recordMessage("run_a", { sessionId: "child", stageId: "edit", role: "user", contentText: "c0" }));
+    yield* transcripts.recordMessage("run_a", { sessionId: "child", stageId: "edit", role: "user", contentText: "c0" });
 
-    const thread = await run(transcripts.listMessages("run_a", { sessionId: "child" }));
+    const thread = yield* transcripts.listMessages("run_a", { sessionId: "child" });
     expect(thread.map((m) => m.content_text)).toEqual(["p0", "p1", "c0"]);
-  });
+  }));
 
-  it("refuses a stream item id another run already uses", async () => {
-    const db = await run(openTestDb());
+  it.effect("refuses a stream item id another run already uses", () => Effect.gen(function* () {
+    const db = yield* openTestDb();
     const transcripts = makeAgentTranscripts(db.orm);
     const item = { itemId: "itm_1", sessionId: "s1", stageId: "edit", itemType: "reasoning" } as const;
-    await run(transcripts.upsertStreamItem("run_a", item));
-    expect(await failureOf(transcripts.upsertStreamItem("run_b", item))).toMatchObject({
+    yield* transcripts.upsertStreamItem("run_a", item);
+    expect(yield* Effect.flip(transcripts.upsertStreamItem("run_b", item))).toMatchObject({
       code: "conflict",
       message: 'Stream item "itm_1" belongs to another run',
     });
-  });
+  }));
 });
