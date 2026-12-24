@@ -75,8 +75,13 @@ const folderOf = Effect.fnUntraced(function* (machine: Machine, { pid }: Process
 /** What stands behind an option on a command line, which has lost its quotes by now. */
 const optionOf = (command: string, name: string): string | undefined => new RegExp(` --${name}[= ](.+?)(?= --|$)`).exec(command)?.[1];
 
+const VERTICALS_DIR = "FACTORIFY_VERTICALS_DIR";
+
 /** Options of `worker start` that stand for a setting. */
-const OPTIONS = [["url", "FACTORIFY_URL"], ["name", "FACTORIFY_WORKER_NAME"], ["token", "FACTORIFY_WORKER_TOKEN"]] as const;
+const OPTIONS = [["url", "FACTORIFY_URL"], ["name", "FACTORIFY_WORKER_NAME"], ["token", "FACTORIFY_WORKER_TOKEN"], ["verticals", VERTICALS_DIR]] as const;
+
+/** Where a program that runs from this checkout with these settings takes its verticals from. */
+export const verticalsOf = (checkout: string, settings: Settings): string => resolve(checkout, settings[VERTICALS_DIR] || "verticals");
 
 /** The settings in an env file; none when it cannot be read. */
 export const readSettings = (path: string) => Effect.map(readText(path), (text): Settings => parseEnv(text));
@@ -97,9 +102,12 @@ export const codeOf = Effect.fnUntraced(function* (machine: Machine, pid: number
     const value = optionOf(command, option);
     return value === undefined ? [] : [[name, value] as const];
   });
+  const settings: Settings = { ...(envFile === undefined ? {} : yield* readSettings(resolve(cwd, envFile))), ...Object.fromEntries(environment), ...Object.fromEntries(typed) };
+  const verticals = settings[VERTICALS_DIR];
   return {
     role,
     folder: command.includes(join(machine.checkout, "apps/")) ? machine.checkout : resolve(cwd, SCRIPTS[role].exec(command)?.[1] ?? ""),
-    settings: { ...(envFile === undefined ? {} : yield* readSettings(resolve(cwd, envFile))), ...Object.fromEntries(environment), ...Object.fromEntries(typed) },
+    // It may have been started elsewhere than in its checkout.
+    settings: verticals ? { ...settings, [VERTICALS_DIR]: resolve(cwd, verticals) } : settings,
   } satisfies Code;
 });

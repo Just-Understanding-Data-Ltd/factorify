@@ -1,8 +1,8 @@
 /** Updating a machine whose control plane and worker are real, and answer over HTTP. Only pnpm and systemd are stand-ins. */
-import { copyFileSync, existsSync, readFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { appendFileSync, copyFileSync, existsSync, readFileSync, rmSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { closeWithTest, git, interceptFetch, must, parseJson, writeFiles } from "@factorify/testing/testing";
+import { closeWithTest, git, interceptFetch, must, parseJson, tempDir, writeFiles } from "@factorify/testing/testing";
 import { codeVersion } from "@factorify/config";
 import { Effect } from "effect";
 import { describe, expect, it, vi } from "vitest";
@@ -22,12 +22,12 @@ interface Setup {
   /** Programs that do something else here than they do by default. */
   readonly programs?: Readonly<Record<string, StandInProgram>>;
   readonly about?: Partial<Machine>;
-  /** What the code in the checkout says of its verticals. */
-  readonly verticals?: (commit: string) => ReadonlyArray<Vertical> | undefined;
+  /** What the code in the checkout says of the verticals in a folder. */
+  readonly verticals?: (commit: string, from: string) => ReadonlyArray<Vertical> | undefined;
   /** The control plane has no place for copies of its database. */
   readonly noCopies?: true;
-  /** Every workflow that a worker of that code has. */
-  readonly workflows?: () => ReadonlyArray<string>;
+  /** Every workflow that a worker of that code has with that folder. */
+  readonly workflows?: (from: string) => ReadonlyArray<string>;
 }
 
 /** The file that says which tables a version knows. */
@@ -68,8 +68,9 @@ const setup = async ({ programs = {}, about = {}, verticals = () => [], noCopies
       },
       node: (args) => {
         expect(args.slice(0, 4)).toEqual(["--import", "tsx", "apps/cli/src/factorify-cli.ts", "verticals"]);
-        const found = verticals(head());
-        return found ? said(JSON.stringify({ verticals: found, workflows: workflows?.() })) : said("", 2, "Unknown factorify command: verticals");
+        const from = must(args[5], "a folder");
+        const found = verticals(head(), from);
+        return found ? said(JSON.stringify({ verticals: found, workflows: workflows?.(from) })) : said("", 2, "Unknown factorify command: verticals");
       },
       systemctl: ([, verb, id = ""]) => {
         if (verb === "show") return said(Object.entries(pids).map(([name, pid]) => `Id=${name}\nMainPID=${pid}`).join("\n\n"));
@@ -96,11 +97,12 @@ const setup = async ({ programs = {}, about = {}, verticals = () => [], noCopies
     writeFiles(machine.home, { [`.config/systemd/user/${id}`]: systemdFile({ role, checkout, envFile: envFile(role), node: "node", path: "/bin" }) });
   install(PLANE, "control-plane");
   install(WORKER, "worker");
+  const configure = (role: string, line: string) => appendFileSync(envFile(role), `${line}\n`);
 
   const { running: updating, cli: update } = cliOn(machine, {}, "update");
   const page = () => readFileSync(join(folder, "apps/workbench/dist/index.html"), "utf8");
   const statusOf = async () => /w1 \(studio\) +(\S+) +(\S+)/.exec((await plane.cli("status")).stdout)?.slice(1);
-  return { ...remote, folder, database, head, take, happened, pids, machine, ran, install, updating, update, page, statusOf, base, plane: () => plane, push: (runId: string, title?: string) => plane.push(runId, title) };
+  return { ...remote, folder, database, head, take, happened, pids, machine, ran, install, configure, updating, update, page, statusOf, base, plane: () => plane, push: (runId: string, title?: string) => plane.push(runId, title) };
 };
 
 /** Where the newest copy of the database is, from what was printed. */
@@ -444,6 +446,113 @@ describe("factorify update", { timeout: 30_000 }, () => {
     const checked = await update("--verticals", "news");
     expect([checked.exitCode, checked.stdout.split(":")[0]]).toEqual([0, "Nothing is new"]);
     expect([(await update("--check")).exitCode, happened]).toEqual([0, []]);
+  });
+
+  // @spec INV-DISPATCH-052
+  it("tries the new version with the folders that the services here take their verticals from, each once", async () => {
+    const work = tempDir();
+    writeFiles(work, { "news/index.mjs": "" });
+    const tried: Array<string> = [];
+    const news = { name: "news", holds: ["factory films"], problems: [] };
+    let isLost = false;
+    const { first, publish, folder, machine, head, update, push, take, configure, pids } = await setup({
+      verticals: (commit, from) => {
+        tried.push(from);
+        return [isLost && from === work && commit !== first ? { ...news, holds: [], problems: ["verticals/news: factory films was skipped"] } : news];
+      },
+      workflows: (from) => (from === work ? ["article@2"] : ["article@1"]),
+    });
+    const own = join(folder, "verticals");
+    await push("r1");
+    await (await take()).askFor("approve");
+    configure("worker", `FACTORIFY_VERTICALS_DIR=${work}`);
+
+    publish("second", { "a.ts": "2" });
+    isLost = true;
+    expect(await update()).toMatchObject({ exitCode: 1, stderr: `The new version does not take factory films of ${work}/news:\n  verticals/news: factory films was skipped\n` });
+    expect([head(), tried.splice(0)]).toEqual([first, [own, work, own, work]]);
+
+    isLost = false;
+    const { exitCode, lines } = await update();
+    expect([exitCode, tried.splice(0)]).toEqual([0, [own, work, own, work]]);
+    expect(lines).toEqual(expect.arrayContaining(["Checking the verticals", `Checking the verticals in ${work}`, expect.stringMatching(/^Warning: no worker will have article@1 after this/)]));
+
+    // Nothing here loads the checkout's own, until somebody says that one of those was changed.
+    configure("control-plane", `FACTORIFY_VERTICALS_DIR=${work}`);
+    publish("third", { "a.ts": "3" });
+    expect([(await update()).exitCode, tried.splice(0)]).toEqual([0, [work, work]]);
+    expect([(await update("--verticals", "example")).exitCode, tried.splice(0)]).toEqual([0, [own, work, own, work]]);
+
+    // A worker would not start without its folder.
+    rmSync(work, { recursive: true });
+    publish("fourth", { "a.ts": "4" });
+    expect(await update()).toMatchObject({ exitCode: 1, stderr: `There is no folder ${work} to take verticals from.\n` });
+
+    // Without a service it is what a control plane or a worker from this shell would load.
+    for (const id of [PLANE, WORKER]) delete pids[id];
+    writeFiles(work, { "news/index.mjs": "" });
+    tried.length = 0;
+    expect((await cliOn(machine, { FACTORIFY_VERTICALS_DIR: work }, "update").cli()).exitCode).toBe(0);
+    expect(tried.splice(0)).toEqual([work, work]);
+    publish("fifth", { "a.ts": "5" });
+    expect([(await update()).exitCode, tried]).toEqual([0, [own, own]]);
+  });
+
+  // @spec INV-DUR-054
+  it("copies the database itself when the control plane does not answer, before the newer version can change the tables", async () => {
+    const { first, publish, head, update, plane, push, database } = await setup();
+    await push("run_before");
+    await plane().close();
+    const newest = publish("second", tables(2));
+    const { exitCode, lines, stdout } = await update("--now");
+    expect([exitCode, head()]).toEqual([0, newest]);
+    const copy = copyIn(lines);
+    expect(lines.filter((line) => line.includes("database"))).toEqual([`Copied the database to ${copy}`]);
+    expect(lines.indexOf(`Copied the database to ${copy}`)).toBeLessThan(lines.indexOf("Installing the packages"));
+    expect(dirname(copy)).toBe(join(dirname(database), "backups"));
+    expect(stdout).toContain(`The copy: ${copy}. How: ${HOW_TO_RESTORE}\n`);
+
+    await plane().close();
+    copyFileSync(copy, database);
+    expect((await update("--to", first, "--now")).exitCode).toBe(0);
+    expect((await plane().cli("runs", "list")).stdout).toContain("run_before");
+  });
+
+  // @spec INV-DUR-054
+  it("says once that no such copy can be made, and goes on without it only with --now", async () => {
+    const { publish, head, first, update, plane, pids } = await setup({ noCopies: true });
+    await plane().close();
+    const newest = publish("second", tables(2));
+    const why = new RegExp(`No copy of the database of ${PLANE} was made: Local backup failed: .*EEXIST`);
+    // With the services stopped, nobody has to be asked what they hold.
+    for (const id of [PLANE, WORKER]) pids[id] = 0;
+    const refused = await update();
+    expect([refused.exitCode, head()]).toEqual([1, first]);
+    expect(refused.stderr).toMatch(new RegExp(`^${why.source}.*\nPut that right, or go on without one: --now\n$`));
+    for (const id of [PLANE, WORKER]) pids[id] = 11;
+    const { exitCode, lines } = await update("--now");
+    expect([exitCode, head(), lines.filter((line) => line.includes("copy of the database"))]).toEqual([0, newest, [expect.stringMatching(why)]]);
+  });
+
+  // @spec INV-DUR-054
+  it("says which services are stopped when it restarts none, and copies their database when the tables change", async () => {
+    const { publish, update, plane, pids, database } = await setup();
+    await plane().close();
+    for (const id of [PLANE, WORKER]) pids[id] = 0;
+    publish("second", { "a.ts": "2" });
+    const same = await update();
+    expect([same.exitCode, copyIn(same.lines)]).toEqual([0, "no copy"]);
+    expect(same.stdout).toContain(`\nNothing was restarted, as ${PLANE} and ${WORKER} are stopped. They run the new version once started.\n`);
+
+    publish("third", tables(2));
+    const { exitCode, stdout, lines } = await update();
+    expect([exitCode, dirname(copyIn(lines))]).toEqual([0, join(dirname(database), "backups")]);
+    expect(stdout).toContain(`The copy: ${copyIn(lines)}. How: ${HOW_TO_RESTORE}\n`);
+
+    // One that never started has none.
+    for (const end of ["", "-wal", "-shm"]) rmSync(`${database}${end}`, { force: true });
+    publish("fourth", tables(3));
+    expect((await update()).lines).toContain(`${PLANE} has no database to copy: there is no ${database}`);
   });
 
   it("changes nothing that somebody changed, and restarts nothing that it cannot ask", async () => {

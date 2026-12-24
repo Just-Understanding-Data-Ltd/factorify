@@ -1,5 +1,5 @@
 /** When the database is copied to R2, what arrives there and which copies stay, on a real database with an R2 on localhost. */
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { Clock, Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
@@ -8,7 +8,7 @@ import { type FactorifyConfig, mergeFactorifyConfig } from "@factorify/config";
 import { factoryEvents } from "@domains/factory-runs/schema";
 import { createFactoryEventsFactory } from "@domains/factory-runs/testing";
 import { failureOf, fakeR2Config, must, openFakeR2, run, tempDir } from "@factorify/testing/testing";
-import { type BackupRunner, newestBackup, runDatabaseBackups } from "./backup";
+import { type BackupRunner, copyDatabaseFile, newestBackup, runDatabaseBackups } from "./backup";
 import type { SqliteDb } from "../platform/db/sqlite";
 import { refuse } from "../platform/use-case";
 import { addQueue, fixedConfigStore, openTestDb, openUseCaseTestDeps } from "../platform/testing";
@@ -256,5 +256,20 @@ describe("a copy of the database that is being made", () => {
     const { localPath } = await run(deps.backup("test"));
     expect(readdirSync(backups)).toHaveLength(24);
     expect(existsSync(must(localPath, "where it is"))).toBe(true);
+  });
+
+  // @spec INV-DUR-061
+  it("can be made without the control plane, also after that was killed, and lies where that keeps its own", async () => {
+    const { db } = await setUp();
+    db.raw.exec("CREATE TABLE notes (word TEXT); INSERT INTO notes VALUES ('last')");
+    const killed = join(tempDir(), "factorify.db");
+    // What was written last is only in the file beside it then.
+    for (const end of ["", "-wal"]) copyFileSync(`${db.path}${end}`, `${killed}${end}`);
+    for (const path of [db.path, killed]) {
+      const copy = await run(copyDatabaseFile(path));
+      expect([dirname(copy), existsSync(join(dirname(path), ".factorify.db.part"))]).toEqual([join(dirname(path), "backups"), false]);
+      expect((await run(openTestDb(copy))).raw.prepare("SELECT word FROM notes").all()).toEqual([{ word: "last" }]);
+    }
+    expect(await failureOf(copyDatabaseFile(join(tempDir(), "absent.db")))).toMatchObject({ code: "db_error" });
   });
 });

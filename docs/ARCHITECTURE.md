@@ -226,13 +226,15 @@ If it went wrong, stop the control plane and its workers, so that none goes on w
 
 `pnpm factorify update` brings a machine to the newest version, and says how to go back. `--check` only says what is behind, and `--all` does it on every machine that `config.toml` lists. When something fails before the restart, everything is put back as it was. Only when the control plane went down meanwhile and changed the tables with the newer version, the checkout stays at that one, and the update says how to go on or back. When the machine itself goes down meanwhile, run it again: it finishes what was begun. If the command does not start then, run `corepack pnpm install --frozen-lockfile` first.
 
+Before it restarts anything, it has the new version load the verticals in every folder that the services of this checkout take them from: `verticals/`, or what `FACTORIFY_VERTICALS_DIR` says in their settings. When one of them lost something, the update refuses.
+
 A version that does not have the command yet needs `git pull --ff-only && corepack pnpm install --frozen-lockfile` first. Note its commit before that (`git rev-parse HEAD`), for `--to`.
 
 ## Going back after an update
 
 `factorify update --to <commit>` takes the code back, and keeps the database as it is. That is enough unless the newer version has changed the tables. The older version then refuses to open the database, so the command says so and changes nothing.
 
-Before it restarts a control plane, `factorify update` copies the database and prints where the copy is: in `backups/` beside the database, or under `backups/sqlite/` in your bucket when R2 is set up. On the disk the newest 24 copies are kept. In the bucket the newest 3 stay, and this one counts: download it before three more are made if you may need it, or [keep more](SETTINGS.md#database-backups). When the newer version changes the tables, it makes a copy before it touches the code too, for a control plane that goes down meanwhile and comes back as the new version. To go back with that copy:
+Before it restarts a control plane, `factorify update` copies the database and prints where the copy is: in `backups/` beside the database, or under `backups/sqlite/` in your bucket when R2 is set up. On the disk the newest 24 copies are kept. In the bucket the newest 3 stay, and this one counts: download it before three more are made if you may need it, or [keep more](SETTINGS.md#database-backups). When the newer version changes the tables, it makes a copy before it touches the code too, for a control plane that goes down meanwhile and comes back as the new version. The database of a control plane that does not answer, or that is stopped when the tables change, it copies itself, always to `backups/` beside it. To go back with that copy:
 
 1. Stop the control plane and its workers: `systemctl --user stop factorify-control-plane.service factorify-worker.service`, or on a Mac `launchctl bootout gui/$(id -u)/com.factorify.control-plane`, and the same for `com.factorify.worker`.
 2. Put the copy in the place of the database, which is here unless your settings say otherwise, and remove the two files that belong to the old one. Whatever was done since the copy is lost, and what those steps made is made, and paid for, again. So keep the old database until you are sure:

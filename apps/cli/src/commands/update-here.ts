@@ -1,24 +1,42 @@
 /** `factorify update` on this machine: the checkout and the services that run from it, brought to another version. */
+import { join } from "node:path";
 import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
 import { counted, listed } from "@factorify/application/control-plane/schemas";
 import { Effect, Option, Result } from "effect";
 import type { CommandLine } from "../flags";
 import { buildPage, installPackages, markReady, moveTo, tablesAt, usePage } from "../machine/checkout";
+import { isThere } from "../machine/files";
 import { lastWords } from "../machine/machine";
 import { bringUp, makeDrain, type Running, type RunningWorker, signOf, untilIdle } from "../machine/running";
 import { serviceManager } from "../machine/services";
 import { type CommandContext, printed, refuse } from "./command";
+import { databaseOf } from "./install";
 import { describeFleet } from "./status";
 import { forgetVerticals, isCurrent, look, namesIn, noteVerticals, type Part } from "./update-check";
-import { askVerticals, clashOf, type Vertical } from "./verticals";
+import { askVerticals, clashOf, ownVerticals, type Vertical } from "./verticals";
+
+/** A folder of verticals, as an update finds it before it changes anything. */
+interface Tried {
+  readonly folder: string;
+  readonly before: ReadonlyArray<Vertical> | undefined;
+  /** Those of them that were just changed. */
+  readonly fresh: ReadonlyArray<string>;
+  /** A worker that takes its verticals from there is to be restarted. */
+  readonly restartsWorker: boolean;
+}
 
 /**
- * Refuses when a vertical lost something since `before`, when one of `fresh`, which were just changed, has any problem, or
- * when a worker that is to be restarted would not start. Answers with the workflows that a worker has now, unless this
- * version does not say.
+ * Refuses when a vertical lost something since `before`, when one of `fresh` has any problem, or when a worker that is to
+ * be restarted would not start. Answers with the workflows that a worker has now, unless this version does not say.
  */
-const compareVerticals = Effect.fnUntraced(function* ({ machine, print }: CommandContext, before: ReadonlyArray<Vertical> | undefined, fresh: ReadonlyArray<string>, restartsWorker: boolean) {
-  const { ran, answer } = yield* askVerticals(machine);
+const compareVerticals = Effect.fnUntraced(function* ({ machine, print }: CommandContext, { folder, before, fresh, restartsWorker }: Tried) {
+  if (!(yield* isThere(folder))) {
+    const why = `There is no folder ${folder} to take verticals from.`;
+    if (restartsWorker) return yield* refuse(why);
+    print(`  ${why}`);
+    return undefined;
+  }
+  const { ran, answer } = yield* askVerticals(machine, folder);
   if (answer === undefined) {
     if (ran.exitCode !== 2) return yield* refuse(`The new version does not start:\n${lastWords(ran)}`);
     print("  This version cannot check them");
@@ -28,7 +46,7 @@ const compareVerticals = Effect.fnUntraced(function* ({ machine, print }: Comman
     const earlier = before?.find((vertical) => vertical.name === name);
     const lost = earlier === undefined ? (holds.length === 0 ? ["anything"] : []) : earlier.holds.filter((item) => !holds.includes(item));
     const words = problems.map((problem) => `  ${problem}`).join("\n");
-    if (lost.length > 0) return yield* refuse(`The new version does not take ${listed(lost, 8)} of verticals/${name}:\n${words}`);
+    if (lost.length > 0) return yield* refuse(`The new version does not take ${listed(lost, 8)} of ${folder === ownVerticals(machine) ? `verticals/${name}` : join(folder, name)}:\n${words}`);
     if (fresh.includes(name) && problems.length > 0) return yield* refuse(`verticals/${name} has a problem:\n${words}`);
     if (problems.length > 0) print(words);
     for (const hint of hints) print(`  ${hint}`);
@@ -40,15 +58,17 @@ const compareVerticals = Effect.fnUntraced(function* ({ machine, print }: Comman
   return workflows;
 });
 
-/** Says which workflow versions the runs that are not over need, and no worker will have once these are restarted with `workflows`. */
-const warnOfMissing = Effect.fnUntraced(function* (workers: ReadonlyArray<RunningWorker>, workflows: ReadonlyArray<string>, print: CommandContext["print"]) {
+/** Says which workflow versions the runs that are not over need, and no worker will have once these are restarted with the `workflows` of their folder of verticals. */
+const warnOfMissing = Effect.fnUntraced(function* (workers: ReadonlyArray<RunningWorker>, workflows: ReadonlyMap<string, ReadonlyArray<string> | undefined>, print: CommandContext["print"]) {
   const planes = new Map(workers.map(({ plane }) => [plane.baseUrl, plane]));
   for (const plane of planes.values()) {
+    const next = workers.filter((worker) => worker.plane.baseUrl === plane.baseUrl).map(({ verticals }) => workflows.get(verticals));
+    if (next.includes(undefined)) continue;
     // What a control plane does not say, or cannot say now, holds up no update.
     const diagnosis = yield* plane.ask(cp.admin.diagnoseSystem, {}).pipe(Effect.option);
     const inUse = Option.isSome(diagnosis) ? (diagnosis.value.value.workflowsInUse ?? []) : [];
     for (const { workflow, runs, workers: having } of inUse) {
-      if (workflows.includes(workflow) || having.some((id) => !workers.some(({ workerId }) => workerId === id))) continue;
+      if (next.some((all) => all?.includes(workflow)) || having.some((id) => !workers.some(({ workerId }) => workerId === id))) continue;
       const need = runs === 1 ? ["needs", "it is"] : ["need", "they are"];
       print(`Warning: no worker will have ${workflow} after this, which ${counted(runs, "open run")} ${need[0]}. Name that version in previousWorkflows of its factory until ${need[1]} over.`);
     }
@@ -91,7 +111,8 @@ export const updateHere = Effect.fnUntraced(function* (line: CommandLine, contex
   const { machine, print } = context;
   const isPatient = !line.switches.has("now");
   yield* noteVerticals(machine, namesIn(line.values.get("verticals")));
-  const { target, version, next, changed, cutOff, pageBuilt, fresh, parts, others, databases, unknown } = yield* look(context, line);
+  const { target, version, next, changed, cutOff, pageBuilt, fresh, parts, folders, stopped, others, databases, unknown } = yield* look(context, line);
+  const own = ownVerticals(machine);
   if (changed.length > 0) {
     return yield* refuse(`These files in ${machine.checkout} have changes, which an update would lose. Commit them or undo them first:\n${changed.map((file) => `  ${file}`).join("\n")}`);
   }
@@ -100,14 +121,17 @@ export const updateHere = Effect.fnUntraced(function* (line: CommandLine, contex
   const restarts = line.values.has("services") || fresh.length > 0 || cutOff ? parts : parts.filter((part) => !isCurrent(part));
   if (!isNew && pageBuilt && restarts.length === 0) {
     // The code is what it was, so whatever else does not load did not load before either.
-    if (fresh.length > 0) yield* compareVerticals(context, (yield* askVerticals(machine)).answer?.verticals, fresh, false);
+    if (fresh.length > 0) yield* compareVerticals(context, { folder: own, before: (yield* askVerticals(machine, own)).answer?.verticals, fresh, restartsWorker: false });
     yield* forgetVerticals(machine);
     return printed([`Nothing is new: this is ${version}.`, ...(yield* describeFleets(parts))].join("\n"));
   }
   const [tables, nextTables] = yield* Effect.all([tablesAt(machine, target.from), tablesAt(machine, target.commit)]);
   // Loaded while the code is still that of this version. After an update that was cut off it may lack a package, which this one installs.
-  const tablesOf = yield* Effect.tryPromise(() => import("@factorify/application/control-plane")).pipe(
-    Effect.match({ onSuccess: (loaded) => loaded.tablesOf, onFailure: () => () => Effect.succeed(undefined) }),
+  const { tablesOf, copyFile } = yield* Effect.tryPromise(() => import("@factorify/application/control-plane")).pipe(
+    Effect.match({
+      onSuccess: (loaded) => ({ tablesOf: loaded.tablesOf, copyFile: (path: string) => Effect.mapError(loaded.copyDatabaseFile(path), ({ message }) => refuse(message)) }),
+      onFailure: () => ({ tablesOf: () => Effect.succeed(undefined), copyFile: () => Effect.fail(refuse("A package is missing.")) }),
+    }),
   );
   for (const { id, path } of databases) {
     const found = yield* tablesOf(path);
@@ -136,23 +160,38 @@ export const updateHere = Effect.fnUntraced(function* (line: CommandLine, contex
 
   const workers = restarts.flatMap(({ running }) => (running?.role === "worker" ? [running] : []));
   const draining = makeDrain(print);
-  const copies = new Map<Part, string>();
+  /** Where the copy of each control plane's database is. */
+  const copies = new Map<string, string>();
   const changesTables = isTooOldFor(tables, nextTables);
+  const noteCopy = (id: string, copy: string) => {
+    copies.set(id, copy);
+    print(`Copied the database to ${copy}`);
+  };
   const copyDatabases = Effect.gen(function* () {
-    for (const part of restarts) {
-      const { running, runs } = part;
-      if (running?.role !== "control-plane") continue;
-      if (Result.isFailure(runs)) {
-        print(`No copy of the database was made: ${runs.failure.message}`);
-        continue;
-      }
+    for (const { service, running, runs } of restarts) {
+      if (running?.role !== "control-plane" || Result.isFailure(runs)) continue;
       // One that went down meanwhile came back as the new version, which changed the tables. The copy from before that stays the one to go back to.
-      if (changesTables && copies.has(part) && (yield* running.plane.ask(cp.admin.checkHealth, {})).value.version === next) continue;
-      const copy = yield* copyDatabase(running);
-      copies.set(part, copy);
-      print(`Copied the database to ${copy}`);
+      if (changesTables && copies.has(service.id) && (yield* running.plane.ask(cp.admin.checkHealth, {})).value.version === next) continue;
+      noteCopy(service.id, yield* copyDatabase(running));
     }
   });
+  /** Databases that this copies itself: their control plane does not answer, or is not to be restarted now and changes the tables once it is. */
+  const unasked = [
+    ...restarts.flatMap(({ service: { id, code }, runs }) => (code?.role === "control-plane" && Result.isFailure(runs) ? [{ id, path: databaseOf({ ...machine, checkout: code.folder }, code.settings) }] : [])),
+    ...(changesTables ? databases.filter(({ id }) => !restarts.some(({ service }) => service.id === id)) : []),
+  ];
+  const copyUnasked = Effect.forEach(
+    unasked,
+    Effect.fnUntraced(function* ({ id, path }) {
+      if (!(yield* isThere(path))) return print(`${id} has no database to copy: there is no ${path}`);
+      // The newer version has used it already, so no copy leads back.
+      if (isTooOldFor(tables, yield* tablesOf(path))) return;
+      const made = yield* Effect.result(copyFile(path));
+      if (Result.isSuccess(made)) return noteCopy(id, made.success);
+      const why = `No copy of the database of ${id} was made: ${made.failure.message}`;
+      return yield* isPatient ? refuse(`${why}\nPut that right, or go on without one: --now`) : Effect.sync(() => print(why));
+    }),
+  );
   const wayBack = (...more: ReadonlyArray<string>): ReadonlyArray<string> => [
     ["To go back: pnpm factorify update --to", target.from.slice(0, 12), ...more].join(" "),
     ...(copies.size === 0
@@ -164,8 +203,16 @@ export const updateHere = Effect.fnUntraced(function* (line: CommandLine, contex
           ]
         : [`That keeps the database as it is. The copy from before this update: ${listed([...copies.values()])}`]),
   ];
-  const before = (yield* askVerticals(machine)).answer?.verticals;
+  /** Those that will run the new version. One from another checkout stays with what it has. */
+  const ours = workers.filter(({ folder }) => folder === machine.checkout);
+  const tried = yield* Effect.forEach(new Set(fresh.length > 0 ? [own, ...folders] : folders), (folder) =>
+    Effect.map(
+      askVerticals(machine, folder),
+      ({ answer }): Tried => ({ folder, before: answer?.verticals, fresh: folder === own ? fresh : [], restartsWorker: ours.some(({ verticals }) => verticals === folder) }),
+    ),
+  );
   const prepare = Effect.gen(function* () {
+    yield* copyUnasked;
     // From then on a control plane that starts again by itself has the new code, and the workers may take hours to finish.
     if (changesTables) yield* copyDatabases;
     if (isNew) yield* moveTo(machine, target.commit);
@@ -173,9 +220,12 @@ export const updateHere = Effect.fnUntraced(function* (line: CommandLine, contex
     yield* installPackages(machine);
     print("Building the workbench's page");
     yield* buildPage(machine);
-    print("Checking the verticals");
-    const workflows = yield* compareVerticals(context, before, fresh, workers.length > 0);
-    if (workflows !== undefined) yield* warnOfMissing(workers, workflows, print);
+    const workflows = new Map<string, ReadonlyArray<string> | undefined>();
+    for (const one of tried) {
+      print(`Checking the verticals${one.folder === own ? "" : ` in ${one.folder}`}`);
+      workflows.set(one.folder, yield* compareVerticals(context, one));
+    }
+    yield* warnOfMissing(ours, workflows, print);
     if (isPatient && workers.length > 0) {
       print(`Letting ${listed(workers.map(({ workerId }) => workerId))} finish what ${workers.length === 1 ? "it holds" : "they hold"}. Ctrl-C ends the update instead, and --now would not wait.`);
       yield* Effect.forEach(workers, draining.begin);
@@ -220,10 +270,16 @@ export const updateHere = Effect.fnUntraced(function* (line: CommandLine, contex
     Effect.mapError(({ message }) => refuse(isNew ? [message, "", ...wayBack("--now")].join("\n") : message)),
   );
   yield* forgetVerticals(machine);
+  const whyNone =
+    parts.length > 0
+      ? "the services run it already"
+      : stopped.length > 0
+        ? `${listed(stopped)} ${stopped.length === 1 ? "is" : "are"} stopped. ${stopped.length === 1 ? "It runs" : "They run"} the new version once started`
+        : "no service here runs from this checkout";
   return printed(
     [
       isNew ? `Updated to ${next}.` : restarts.length > 0 ? `Restarted with ${next}.` : "Built the workbench's page.",
-      ...(restarts.length === 0 && isNew ? ["Nothing was restarted, as no service here runs from this checkout."] : []),
+      ...(restarts.length === 0 && isNew ? [`Nothing was restarted, as ${whyNone}.`] : []),
       ...(yield* describeFleets(parts)),
       ...(isNew ? ["", ...wayBack()] : []),
     ].join("\n"),

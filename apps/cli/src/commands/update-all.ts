@@ -9,7 +9,7 @@ import { lastWords, type Machine, type Ran } from "../machine/machine";
 import { type CommandContext, misuse, printed, refuse } from "./command";
 import { table } from "./table";
 import { CHANGED_VERTICALS, Check, checkOf, decodeCheck, hasVertical, look, shortName } from "./update-check";
-import { askVerticals } from "./verticals";
+import { askVerticals, ownVerticals } from "./verticals";
 
 /** It asks for no password that nobody is there to type, and notices when the other machine is gone. */
 const SSH = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4"];
@@ -143,7 +143,7 @@ export const updateAll = Effect.fnUntraced(function* (line: CommandLine, context
   const machines = yield* readMachines(context);
 
   if (!isLook && machines.some(({ verticals }) => verticals.length > 0)) {
-    const loaded = (yield* askVerticals(machine)).answer?.verticals ?? [];
+    const loaded = (yield* askVerticals(machine, ownVerticals(machine))).answer?.verticals ?? [];
     for (const { name, verticals } of machines) {
       for (const vertical of verticals) {
         if (!(yield* hasVertical(machine, vertical))) {

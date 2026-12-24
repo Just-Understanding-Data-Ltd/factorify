@@ -43,9 +43,9 @@ const COPY_AND_CHECK = `
 
 /**
  * Does that in a thread of its own. For gigabytes it takes from seconds to minutes, and SQLite holds up the thread that
- * asks: no worker could renew its lease, and all would lose what they are doing.
+ * asks: no worker could renew its lease, and all would lose what they are doing. `from` may be in use.
  */
-const copyAndCheck = (from: string | null, to: string): Effect.Effect<boolean, ControlPlaneError> =>
+export const copyAndCheck = (from: string | null, to: string): Effect.Effect<boolean, ControlPlaneError> =>
   Effect.callback((resume) => {
     const thread = new Worker(COPY_AND_CHECK, { eval: true, workerData: { from, to } });
     thread.once("message", (isSound) => resume(Effect.succeed(isSound === true)));

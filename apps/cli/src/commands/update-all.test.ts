@@ -106,8 +106,8 @@ describe("factorify update --all", { timeout: 30_000 }, () => {
       `attic: To go back: pnpm factorify update --to ${first.slice(0, 12)}`,
     ]);
     expect([studio.head(), attic.head()]).toEqual([newest, newest]);
-    expect(filesIn(join(studio.folder, "verticals"), [])).toEqual(["my-work/index.ts", "my-work/prompts/a.md"]);
-    expect(existsSync(join(attic.folder, "verticals"))).toBe(false);
+    expect(filesIn(join(studio.folder, "verticals/my-work"), [])).toEqual(["index.ts", "prompts/a.md"]);
+    expect(existsSync(join(attic.folder, "verticals/my-work"))).toBe(false);
     expect(stdout.split("\n")).toEqual([
       "  Machine       Version        Newest                         Page   Services",
       `  this machine  ${version(first)}  ${version(newest)}, 1 commit ahead  built  none`,
@@ -204,7 +204,7 @@ describe("factorify update --all", { timeout: 30_000 }, () => {
     writeFiles(machine.checkout, { "verticals/my-work/index.ts": "mine" });
     verticals.ok = false;
     expect(await update()).toMatchObject({ exitCode: 1, stderr: "verticals/my-work has a problem here, so it is copied nowhere:\n  verticals/my-work: factory films was skipped\n" });
-    expect(existsSync(join(studio.folder, "verticals"))).toBe(false);
+    expect(existsSync(join(studio.folder, "verticals/my-work"))).toBe(false);
   });
 
   it.each<[string, string, string]>([

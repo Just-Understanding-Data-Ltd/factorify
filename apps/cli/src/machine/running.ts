@@ -8,7 +8,7 @@ import { type CommandContext, refuse } from "../commands/command";
 import { type ControlPlane, makeControlPlane, planeAddress } from "../control-plane";
 import { findToken } from "../worker-start";
 import type { Machine } from "./machine";
-import type { Code } from "./processes";
+import { type Code, verticalsOf } from "./processes";
 import type { KnownService, Service, ServiceManager } from "./services";
 
 interface Served {
@@ -16,6 +16,8 @@ interface Served {
   readonly id: string;
   /** The checkout that it runs from. */
   readonly folder: string;
+  /** The folder that it takes its verticals from. */
+  readonly verticals: string;
   /** The control plane that it is, or that it works for. */
   readonly plane: ControlPlane;
 }
@@ -53,7 +55,7 @@ export const runningOf = Effect.fnUntraced(function* (services: ReadonlyArray<Kn
     known,
     Effect.fnUntraced(function* ({ id, code: { role, folder, settings }, address }) {
       const token = yield* findToken(settings, print, machine.home);
-      const served = { id, folder, plane: makeControlPlane({ baseUrl: address, workerToken: token?.value ?? "", operatorToken: operators.get(sameName(address)) ?? "" }) };
+      const served = { id, folder, verticals: verticalsOf(folder, settings), plane: makeControlPlane({ baseUrl: address, workerToken: token?.value ?? "", operatorToken: operators.get(sameName(address)) ?? "" }) };
       if (role === "control-plane") return { ...served, role } satisfies Running;
       const workerId = settings["FACTORIFY_WORKER_ID"] || workerIdOf(settings["FACTORIFY_HOST_SLUG"] || machine.host, settings["FACTORIFY_WORKER_NAME"]);
       return { ...served, role, workerId } satisfies Running;

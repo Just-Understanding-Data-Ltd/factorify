@@ -1,10 +1,11 @@
 /** `factorify verticals`: whether this version can load every vertical, and what it finds in each. */
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import { listed } from "@factorify/application/control-plane/schemas";
 import { workflowKey } from "@factorify/sdk/protocol";
 import { Effect, Option, Schema } from "effect";
 import { isThere } from "../machine/files";
 import type { Machine } from "../machine/machine";
+import { verticalsOf } from "../machine/processes";
 import { type Command, printed, refuse } from "./command";
 
 const Vertical = Schema.Struct({
@@ -38,9 +39,12 @@ export const clashOf = (workflows: ReadonlyArray<string>): string | undefined =>
   return twice.size === 0 ? undefined : `No worker starts with these: two workflows are ${listed([...twice])}. Rename one, or raise its version.`;
 };
 
-/** Asks the code that is in the checkout now, in a process of its own, what it can load of the verticals there. */
-export const askVerticals = ({ checkout, run }: Machine) =>
-  Effect.map(run("node", ["--import", "tsx", "apps/cli/src/factorify-cli.ts", "verticals", "--folder", join(checkout, "verticals"), "--json"], { cwd: checkout }), (ran) => ({ ran, answer: readAnswer(ran.stdout) }));
+/** The folder of verticals that the checkout itself has. */
+export const ownVerticals = ({ checkout }: Machine): string => verticalsOf(checkout, {});
+
+/** Asks the code that is in the checkout now, in a process of its own, what it can load of the verticals in this folder. */
+export const askVerticals = ({ checkout, run }: Machine, folder: string) =>
+  Effect.map(run("node", ["--import", "tsx", "apps/cli/src/factorify-cli.ts", "verticals", "--folder", folder, "--json"], { cwd: checkout }), (ran) => ({ ran, answer: readAnswer(ran.stdout) }));
 
 const checkVerticals = Effect.fnUntraced(function* (folder: string) {
   // Loaded here alone: it takes seconds, and every other command can do without.

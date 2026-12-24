@@ -30,7 +30,7 @@ const setup = () => {
 it("finds the worker below a script, with the folder and the settings it was started with", async () => {
   const { checkout, machine, start } = setup();
   writeFiles(checkout, { "films.env": 'FACTORIFY_URL=http://127.0.0.1:1\nFACTORIFY_QUEUES="agent=2"\nFACTORIFY_WORKER_NAME=Other\n' });
-  const pid = start('node --env-file=films.env apps/cli/src/factorify-cli.ts worker start --name "Film worker" --url http://127.0.0.1:2; true', {
+  const pid = start('node --env-file=films.env apps/cli/src/factorify-cli.ts worker start --name "Film worker" --verticals ../films --url http://127.0.0.1:2; true', {
     FACTORIFY_QUEUES: "agent=3 x",
     FACTORIFY_HOST_SLUG: "",
   });
@@ -39,7 +39,7 @@ it("finds the worker below a script, with the folder and the settings it was sta
     expect(code).toMatchObject({ role: "worker", folder: checkout });
     // What it was told on its command line counts most, then its environment, and then the file.
     expect(code).toMatchObject({
-      settings: { FACTORIFY_URL: "http://127.0.0.1:2", FACTORIFY_WORKER_NAME: "Film worker", FACTORIFY_QUEUES: "agent=3 x", FACTORIFY_HOST_SLUG: "" },
+      settings: { FACTORIFY_URL: "http://127.0.0.1:2", FACTORIFY_WORKER_NAME: "Film worker", FACTORIFY_QUEUES: "agent=3 x", FACTORIFY_HOST_SLUG: "", FACTORIFY_VERTICALS_DIR: join(checkout, "../films") },
     });
   }, 10_000);
 });
@@ -47,9 +47,9 @@ it("finds the worker below a script, with the folder and the settings it was sta
 it("finds a control plane by the whole path of its code, wherever it was started", async () => {
   const { checkout, machine, start } = setup();
   const elsewhere = tempDir();
-  const pid = start(`exec node ${join(checkout, "apps/control-plane/src/index.ts")}`, { FACTORIFY_PORT: "4999" }, elsewhere);
+  const pid = start(`exec node ${join(checkout, "apps/control-plane/src/index.ts")}`, { FACTORIFY_PORT: "4999", FACTORIFY_VERTICALS_DIR: "work" }, elsewhere);
   await vi.waitFor(async () => {
-    expect(await attempt(codeOf(machine, pid))).toMatchObject({ role: "control-plane", folder: checkout, settings: { FACTORIFY_PORT: "4999" } });
+    expect(await attempt(codeOf(machine, pid))).toMatchObject({ role: "control-plane", folder: checkout, settings: { FACTORIFY_PORT: "4999", FACTORIFY_VERTICALS_DIR: join(elsewhere, "work") } });
   }, 10_000);
 });
 

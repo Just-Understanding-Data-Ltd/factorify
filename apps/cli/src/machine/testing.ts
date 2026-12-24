@@ -10,6 +10,7 @@ export const factorifyRemote = (files: Files = {}) =>
     "package.json": JSON.stringify({ name: "factorify", version: "1.4.0" }),
     ".gitignore": "node_modules\n.factorify/\ndist/\nverticals/*\n!verticals/example/\n",
     "apps/workbench/package.json": "{}",
+    "verticals/example/README.md": "",
     ...files,
   });
 
