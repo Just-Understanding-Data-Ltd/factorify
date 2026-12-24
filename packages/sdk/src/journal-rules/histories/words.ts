@@ -59,7 +59,8 @@ const Child = Workflow.make("child", {
 const ofEffect: Words = {
   step: (name, execute) => Activity.make({ name, success: Made, error: StepError, execute: inStep(execute) }),
   judge: (name, score, handler) => Effect.map(Activity.make({ name, success: Verdict, error: StepError, execute: inStep(askJudge({ handler: verdictOn(score, handler) })) }), inNote),
-  sleep: (name, ms) => DurableClock.sleep({ name, duration: ms }),
+  // Of no time at all, it does nothing and leaves nothing: a race that it wins is won anew on every replay, and what it beat may have begun again.
+  sleep: (name, ms) => DurableClock.sleep({ name, duration: Math.max(ms, 1) }),
   review: (name) => DurableDeferred.await(DurableDeferred.make(name, { success: Reviewed })),
   signal: (name) => DurableDeferred.await(DurableDeferred.make(name, { success: Schema.String })),
   child: (id, given) => Child.execute({ id, given }),
