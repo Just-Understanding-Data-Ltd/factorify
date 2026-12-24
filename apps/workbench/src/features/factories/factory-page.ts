@@ -129,7 +129,7 @@ export const FactoryPage = Html.component({
               ],
           notifications.length === 0
             ? null
-            : Section(h, { title: "Notifications" }, NotificationRows(h, { notifications, inView: IN_VIEW, now, busy, onGo, onDismiss: (alertId) => Message.Dismisses({ alertId }) })),
+            : Section(h, { title: "Notifications" }, NotificationRows(h, { notifications, on: factoryId, inView: IN_VIEW, now, busy, onGo, onDismiss: (alertId) => Message.Dismisses({ alertId }) })),
         );
       },
     });

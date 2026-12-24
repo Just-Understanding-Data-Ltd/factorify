@@ -142,6 +142,8 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
     };
     const { id: alertId, inserted } = raiseAlert(deps.db.orm, {
       ...alert,
+      factoryId,
+      runId,
       dedupeKey: `andon:${queueId}:${signature}`,
       kind: "dlq_threshold",
       severity: "critical",

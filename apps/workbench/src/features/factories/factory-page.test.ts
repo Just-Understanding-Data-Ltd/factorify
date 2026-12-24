@@ -95,6 +95,7 @@ describe("its supervisor", () => {
 
 it("a factory has what was told of it", () => {
   open({ told: [notification({ factory_id: factoryId, title: "It needs you" })] })
+    .expect(link("The factory")).toBeAbsent()
     .expect(section("Notifications")).toHaveText(/It needs you/)
     .click(button("Dismiss")).expectHas(DismissCommand.make({ alertId: "alert-1" }).pipe(anyAnswer));
   open().expect(section("Notifications")).toBeAbsent();

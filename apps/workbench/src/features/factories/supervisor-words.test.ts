@@ -22,6 +22,8 @@ describe("how a supervisor stands", () => {
     expect(standing({ doing: "Step look-2 has run for 4 minutes." })).toBe("At work. Step look-2 has run for 4 minutes.");
     expect(standing({ doing: "Step look-2 has run for 4 minutes.", isOn: false })).toMatch(/^At work\./);
     expect(standing({ doing: "Step look-2 has run for 4 minutes.", isEnding: true })).toBe("Ending. It was ended, and is gone as soon as its worker hears of it.");
+    const sleeping = { runId: "run_1", status: "sleeping", startedAt: "2026-12-23T03:10:00Z", endedAt: null, costMillicents: 0, looks: [] };
+    expect(standing({ doing: "It sleeps until its timer is due.", launches: [sleeping], nextLookAt: "2026-12-23T03:22:00Z" })).toBe("Looks again in 2 minutes. It is not done yet: it waits to see how what it set going turns out.");
     expect(standing({ isOn: false, nextLookAt: null })).toBe("Turned off. It only comes when you ask it to look.");
   });
 });

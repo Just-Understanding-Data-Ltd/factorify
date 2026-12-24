@@ -17113,7 +17113,7 @@
                 "type": "null"
               }
             ],
-            "description": "When it is started next, unless it is at work then. Null while it is off or was never seen."
+            "description": "When it looks next: when its timer is due while it waits between two looks, and otherwise when it is started again, unless it is at work then. Null while it is off or was never seen."
           },
           "notStarted": {
             "anyOf": [
@@ -17406,7 +17406,7 @@
                 "type": "null"
               }
             ],
-            "description": "When it is started next, unless it is at work then. Null while it is off or was never seen."
+            "description": "When it looks next: when its timer is due while it waits between two looks, and otherwise when it is started again, unless it is at work then. Null while it is off or was never seen."
           },
           "notStarted": {
             "anyOf": [
@@ -17699,7 +17699,7 @@
                 "type": "null"
               }
             ],
-            "description": "When it is started next, unless it is at work then. Null while it is off or was never seen."
+            "description": "When it looks next: when its timer is due while it waits between two looks, and otherwise when it is started again, unless it is at work then. Null while it is off or was never seen."
           },
           "notStarted": {
             "anyOf": [
@@ -17985,7 +17985,7 @@
                 "type": "null"
               }
             ],
-            "description": "When it is started next, unless it is at work then. Null while it is off or was never seen."
+            "description": "When it looks next: when its timer is due while it waits between two looks, and otherwise when it is started again, unless it is at work then. Null while it is off or was never seen."
           },
           "notStarted": {
             "anyOf": [

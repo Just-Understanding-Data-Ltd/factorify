@@ -1,9 +1,10 @@
-/** Telling people of something about a factory: kept in the one list of notifications, announced to open pages and, when it waits for a person, emailed. */
+/** Telling people of something: kept in the one list of notifications, announced to open pages and, when it waits for a person, emailed. */
 import { Effect } from "effect";
 import type { ControlPlaneDeps } from "../platform/use-case";
 
 export interface Notice {
-  readonly factoryId: string;
+  /** The factory that it is about, unless it is about them all. */
+  readonly factoryId?: string | undefined;
   /** The run that it is about. */
   readonly runId?: string | undefined;
   readonly kind: string;
@@ -15,8 +16,10 @@ export interface Notice {
   readonly once?: { readonly key: string; readonly minutes: number };
 }
 
+export type NotifyDeps = Pick<ControlPlaneDeps, "alerts" | "bus" | "notifier" | "configStore">;
+
 /** Whether it was told now, rather than a short while ago. */
-export const notify = (deps: Pick<ControlPlaneDeps, "alerts" | "bus" | "notifier" | "configStore">, { once, ...notice }: Notice) =>
+export const notify = (deps: NotifyDeps, { once, ...notice }: Notice) =>
   Effect.gen(function* () {
     const { fromAddress, toAddress } = deps.configStore.getConfig().alerts;
     const { factoryId, runId, needsYou, title, detail } = notice;
@@ -28,7 +31,7 @@ export const notify = (deps: Pick<ControlPlaneDeps, "alerts" | "bus" | "notifier
       cooldownMinutes: once?.minutes ?? 0,
     });
     if (!inserted) return false;
-    deps.bus.emit("notification.raised", { alertId: id, factoryId, runId: runId ?? null, needsYou });
+    deps.bus.emit("notification.raised", { alertId: id, factoryId: factoryId ?? null, runId: runId ?? null, needsYou });
     if (needsYou) yield* deps.notifier.sendAlert({ title, detail, fromAddress, toAddress });
     return true;
   });

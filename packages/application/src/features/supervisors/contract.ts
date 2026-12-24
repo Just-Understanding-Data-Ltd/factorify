@@ -22,7 +22,7 @@ const Standing = Schema.Struct({
   factoryId: Schema.String,
   settings: Schema.NullOr(SupervisorSchema).annotate({ description: "What the code of the factory says of it. Null when nobody looks after the factory." }),
   isOn: Schema.Boolean.annotate({ description: "False while a person keeps it away." }),
-  nextLookAt: Schema.NullOr(Schema.String).annotate({ description: "When it is started next, unless it is at work then. Null while it is off or was never seen." }),
+  nextLookAt: Schema.NullOr(Schema.String).annotate({ description: "When it looks next: when its timer is due while it waits between two looks, and otherwise when it is started again, unless it is at work then. Null while it is off or was never seen." }),
   notStarted: Schema.NullOr(Schema.String).annotate({ description: "Why it was not started when it was last due. Null when it was." }),
   doing: Schema.NullOr(Schema.String).annotate({ description: "What it is doing or waits for, in a sentence. Null while it is away." }),
   isEnding: Schema.Boolean.annotate({ description: "Whether a person has ended it and its worker has yet to stop." }),

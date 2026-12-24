@@ -17,8 +17,9 @@ import {
 } from "@domains/factory-runs";
 import { type ControlPlaneError, isRecent, refuse } from "@factorify/runtime";
 import type { ControlPlaneDeps } from "../platform/use-case";
+import { notify, type NotifyDeps } from "./notify";
 
-type MoverDeps = Pick<ControlPlaneDeps, "db" | "configStore" | "instrumentation" | "alerts" | "artifactsRoot" | "r2Config">;
+type MoverDeps = NotifyDeps & Pick<ControlPlaneDeps, "db" | "instrumentation" | "artifactsRoot" | "r2Config">;
 
 /** A pass ends after this many files or bytes, so that its event comes soon and a new setting counts. */
 const FILES_PER_PASS = 50;
@@ -62,17 +63,7 @@ export const makeLocalFileMover = (deps: MoverDeps): ((now: Date) => Effect.Effe
   let saidR2IsMissing = false;
 
   const tell = (key: string, title: string, detail: string) =>
-    deps.alerts
-      .raiseDeduped({
-        dedupeKey: `local_files:${key}`,
-        kind: "local_files_not_moved",
-        severity: "warning",
-        title,
-        detail,
-        fromAddress: deps.configStore.getConfig().alerts.fromAddress,
-        cooldownMinutes: DAY_MS / 60_000,
-      })
-      .pipe(Effect.andThen(Effect.logWarning(`${title}: ${detail}`)));
+    notify(deps, { kind: "local_files_not_moved", title, detail, needsYou: true, once: { key: `local_files:${key}`, minutes: DAY_MS / 60_000 } }).pipe(Effect.andThen(Effect.logWarning(`${title}: ${detail}`)));
 
   const report = (root: string, tally: Tally, now: Date) =>
     Effect.gen(function* () {

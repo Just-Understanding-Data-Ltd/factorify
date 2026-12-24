@@ -47,6 +47,19 @@ describe("what a person does about a supervisor", () => {
     });
   }));
 
+  test("they see when it goes on while it waits between two looks", () => Effect.gen(function* () {
+    yield* openFilms();
+    yield* film("one");
+    yield* sweepAfter(30);
+    const attempt = yield* begin();
+    yield* attempt.step("look-1", looked("Waiting for the film made again"));
+    yield* attempt.ask({ kind: "timer", name: "wait-1", durationMs: 20 * MINUTE });
+    const goesOnAt = new Date(Date.now() + 20 * MINUTE).toISOString();
+    yield* attempt.waitFor("wait-1");
+    yield* sweepAfter(1);
+    expect(yield* standing()).toMatchObject({ nextLookAt: goesOnAt, launches: [{ status: "sleeping" }] });
+  }));
+
   // @spec INV-WF-115
   test("they end it whatever it is doing, and from then on it can do nothing more", () => Effect.gen(function* () {
     const { attempt, claimed } = yield* working();

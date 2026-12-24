@@ -18,6 +18,8 @@ interface Options<Msg> {
   readonly inView: number;
   readonly now: number | null;
   readonly busy: boolean;
+  /** The factory whose page they are on, which needs no link to itself. */
+  readonly on?: string;
   readonly onGo: (route: WorkbenchRouteValue) => Msg;
   readonly onDismiss: (alertId: string) => Msg;
 }
@@ -25,11 +27,11 @@ interface Options<Msg> {
 const colourOf = (notification: NotificationRow): string =>
   !waitsForYou(notification) ? "text-muted-foreground" : notification.severity === "critical" ? "text-rose-400" : "text-amber-300";
 
-const view = <Msg>(h: Html.H<Msg>, notification: NotificationRow, { busy, now, onDismiss, onGo }: Options<Msg>) => {
+const view = <Msg>(h: Html.H<Msg>, notification: NotificationRow, { busy, now, on, onDismiss, onGo }: Options<Msg>) => {
   const { created_at: since, detail, factory_id: factoryId, id, kind, run_id: runId, title } = notification;
   const isOpen = waitsForYou(notification);
   const links = [
-    factoryId === null || BUILT_IN_FACTORIES.includes(factoryId) ? null : PageLink(h, factoryPage(factoryId), onGo).key("factory").children("The factory"),
+    factoryId === null || factoryId === on || BUILT_IN_FACTORIES.includes(factoryId) ? null : PageLink(h, factoryPage(factoryId), onGo).key("factory").children("The factory"),
     runId === null ? null : PageLink(h, runPage(runId), onGo).key("run").children(kind.startsWith("supervisor") ? "What its supervisor did" : "The run"),
   ].filter((link) => link !== null);
   return SettingsRow(

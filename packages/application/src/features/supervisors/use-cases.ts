@@ -1,6 +1,6 @@
 /** The supervisor of a factory: how it stands and what a person does about it, and what it does itself through the worker that carries it out. */
 import { findSupervisor, lastLooks, listLaunches, openStop, saveSupervisor, stopOf, supervisorOf } from "@domains/factories";
-import { findRun, isTerminalRunStatus, pendingCancelRequest } from "@domains/factory-runs";
+import { findRun, isTerminalRunStatus, liveEntries, pendingCancelRequest } from "@domains/factory-runs";
 import { attempt, inTransaction } from "@factorify/runtime";
 import { Array as Arr, Effect } from "effect";
 import { type ControlPlaneDeps, refuse, useCase } from "../../platform/use-case";
@@ -31,15 +31,17 @@ const standingOf = (deps: ReadDeps, factoryId: string) =>
   Effect.gen(function* () {
     const { orm } = deps.db;
     const settings = supervisorOf(yield* findFactory(deps, factoryId)) ?? null;
-    const { supervisor, stop, launches, looks, open, isEnding } = yield* attempt("read how a supervisor stands", () => {
+    const { supervisor, stop, launches, looks, open, isEnding, goesOnAt } = yield* attempt("read how a supervisor stands", () => {
       const row = findSupervisor(orm, factoryId);
       const launch = row?.launch_id ? findRun(orm, row.launch_id) : undefined;
+      const open = launch && !isTerminalRunStatus(launch.status) ? launch : undefined;
       return {
         supervisor: row,
         stop: openStop(orm, factoryId),
         launches: listLaunches(orm, factoryId, LAUNCHES),
         looks: Arr.groupBy(Arr.reverse(lastLooks(orm, factoryId, LOOKS)), ({ launchId }) => launchId),
-        open: launch && !isTerminalRunStatus(launch.status) ? launch : undefined,
+        open,
+        goesOnAt: open?.status === "sleeping" ? liveEntries(orm, open.id).find(({ awaited }) => awaited === 1)?.wake_at : undefined,
         isEnding: launch !== undefined && pendingCancelRequest(orm, launch.id) !== undefined,
       };
     });
@@ -49,7 +51,7 @@ const standingOf = (deps: ReadDeps, factoryId: string) =>
       factoryId,
       settings,
       isOn,
-      nextLookAt: settings !== null && isOn ? (supervisor?.next_look_at ?? null) : null,
+      nextLookAt: goesOnAt ?? (settings !== null && isOn ? (supervisor?.next_look_at ?? null) : null),
       notStarted: supervisor?.not_started ?? null,
       doing,
       isEnding,

@@ -398,7 +398,7 @@ describe("completeWorkerRun and failures that are not the stage's", () => {
   // @spec INV-DISPATCH-037
   it("raises the alert with the completion that calls for it, or records neither", async () => {
     const { db, events, push, claim, complete, queue, row } = await withArm();
-    const alerts = () => db.raw.prepare(`SELECT id, title FROM alerts`).all();
+    const alerts = () => db.raw.prepare(`SELECT id, title, factory_id, run_id FROM alerts`).all();
     const logged = () => db.raw.prepare(`SELECT run_id, payload_json FROM factory_events WHERE event_type = 'andon_triggered'`).all();
     const fail = (runId: string) => complete({ runId, attempt: 1, ok: false, errorSignature: "signed_out", costMillicents: 10 });
     for (const runId of ["r1", "r2", "r3"]) {
@@ -418,7 +418,7 @@ describe("completeWorkerRun and failures that are not the stage's", () => {
     expect(queue()).toEqual({ status: "active", consecutive_failures: 3 });
     const [alert, ...more] = alerts();
     expect(more).toEqual([]);
-    expect(alert).toMatchObject({ title: 'Queue "default" keeps failing the same way' });
+    expect(alert).toMatchObject({ title: 'Queue "default" keeps failing the same way', factory_id: FACTORY, run_id: "r3" });
     expect(logged().map((event) => ({ runId: event["run_id"], payload: parseJson(String(event["payload_json"])) }))).toEqual([
       { runId: "r3", payload: { signature: "publish:signed_out", failures: 3, alertId: alert?.["id"] } },
     ]);

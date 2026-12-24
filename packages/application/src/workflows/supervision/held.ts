@@ -26,7 +26,7 @@ import { Effect } from "effect";
 import type { ControlPlaneDeps } from "../../platform/use-case";
 import { counted, sentence } from "../../platform/words";
 import { startFactoryFor, stopFactoryFor } from "../factory-stops";
-import { notify } from "../notify";
+import { notify, type NotifyDeps } from "../notify";
 import { newsOf } from "./news";
 import { workersWithCode } from "./workers";
 
@@ -98,7 +98,7 @@ export const runFor = (deps: Pick<ControlPlaneDeps, "db" | "annotations" | "runR
     };
   });
 
-type NoticeDeps = Pick<ControlPlaneDeps, "db" | "alerts" | "bus" | "notifier" | "configStore">;
+type NoticeDeps = NotifyDeps & Pick<ControlPlaneDeps, "db">;
 type ActDeps = NoticeDeps & Pick<ControlPlaneDeps, "auditLog" | "instrumentation">;
 
 /** Something that people are only told: it asks nothing of them. */
