@@ -8,8 +8,14 @@ export class StepFailed extends Schema.TaggedError<StepFailed>()("StepFailed", {
   step: Schema.String,
   signature: Schema.String,
   message: Schema.String,
+  /** Whether the step said that the same work may succeed later: `Activity.retry({ times: 3, while: ({ retryable }) => retryable === true })`. */
+  retryable: Schema.optional(Schema.Boolean),
+  /** What another worker must have to do the step. The engine sees to that, so the workflow is never given it. */
+  needs: Schema.optional(Schema.Array(Schema.String)),
 }) {}
 
+/** What a step or a wait of this name failed with, as the code is told it. */
+const saidOf = (name: string, { step = name, signature, message, retryable }: EntryError) => ({ step, signature, message, ...(retryable === undefined ? {} : { retryable }) });
 /** What failed for good under this name in the run. */
 export const failedAt = (step: string, { signature, message }: EntryError): StepFailed => new StepFailed({ step, signature, message });
 
@@ -76,9 +82,8 @@ export const typedFailure = (written: Schema.Json): StepError | TypedFailure => 
   const { _tag = "failed", message, step }: Said = Option.getOrElse(readSaid(written), () => (typeof written === "string" ? { message: written } : {}));
   const said = isSigned(written) ? { signature: written.signature, message: written.message } : { signature: _tag, message: message || _tag };
   // These are told whole by their signature and message, as the failure of any step is.
-  if (isSigned(written) && _tag === "StepFailed") return new StepError({ ...said, ...(step === undefined ? {} : { step }) });
-  // Only this one says to the platform what is to be done about it. Fields of the author's own mean what the author means by them.
-  if (isSigned(written) && _tag === "StepError") {
+  // Only these say to the platform what is to be done about it. Fields of the author's own mean what the author means by them.
+  if (isSigned(written) && (_tag === "StepError" || _tag === "StepFailed")) {
     return new StepError({ ...said, ...(step === undefined ? {} : { step }), ...(isRetryable(written) ? { retryable: true } : {}), ...(isNeedy(written) ? { needs: written.needs } : {}) });
   }
   const size = JSON.stringify(written).length;
@@ -102,11 +107,10 @@ const readFormer = Schema.decodeOption(Schema.fromJsonString(Schema.Json));
  */
 export const foreseen = (error: EntryError, name: string, schema: Schema.Constraint | undefined): Option.Option<Schema.Json> => {
   if (error.failure !== undefined) return Option.some(error.failure);
-  const { signature, message, step = name } = error;
-  if (signature === FORMERLY_TYPED) return readFormer(message);
+  if (error.signature === FORMERLY_TYPED) return readFormer(error.message);
   if (schema === undefined) return Option.none();
   const takes = Schema.is(schema);
-  const said = { step, signature, message };
+  const said = saidOf(name, error);
   if (takes(new StepError(said))) return Option.some({ _tag: "StepError", ...said });
   return takes(new StepFailed(said)) ? Option.some({ _tag: "StepFailed", ...said }) : Option.none();
 };

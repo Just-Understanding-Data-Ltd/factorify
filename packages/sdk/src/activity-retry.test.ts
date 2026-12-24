@@ -2,23 +2,25 @@ import { Duration, Effect, Schedule, Schema } from "effect";
 import { Activity } from "effect/workflow";
 import { describe, expect, it } from "vitest";
 import { runWorkflow } from "./engine";
-import { type AnyWorkflow, humanReview, inStep, StepContext, StepError, workflow } from "./index";
+import { Agent, agent, type AnyWorkflow, humanReview, inStep, judge, step, StepContext, StepError, workflow } from "./index";
 import type { EntryOutcome } from "./protocol";
-import { memoryRun, testHost } from "./testing";
+import { memoryRun, testHost, type TestHostOptions } from "./testing";
 
 const run = Effect.runPromise;
 const options = { version: 1, input: Schema.Null };
+const [Writer, Critic] = [Agent("writer"), Agent("critic")];
 const busy = (signature = "busy") => new StepError({ signature, message: `It is ${signature}`, retryable: true });
 class Refused extends Schema.TaggedError<Refused>()("Refused", { code: Schema.Number, needs: Schema.Array(Schema.String), retryable: Schema.Boolean }) {}
 
 /** Carries the run out until it ends or waits for a person. `attempts` counts how often a worker took it up. */
-const carryOut = (flow: AnyWorkflow, maxAttempts = 5) => {
+const carryOut = (flow: AnyWorkflow, maxAttempts = 5, host: TestHostOptions = {}) => {
+  const machine = testHost(host);
   const memory = memoryRun({ workflow: flow, input: null, maxAttempts });
   let attempts = 0;
   const go = Effect.gen(function* () {
     while (memory.status() === "queued" && attempts < 40) {
       attempts += 1;
-      yield* runWorkflow(flow, { journal: memory.claim(), host: testHost() });
+      yield* runWorkflow(flow, { journal: memory.claim(), host: machine });
       const next = memory.untilNextTimer();
       if (memory.status() === "waiting" && next !== undefined) memory.passTime(Duration.millis(next));
     }
@@ -157,6 +159,58 @@ describe("Activity.retry", () => {
         memory.rewind("post#2", "Warmer");
         yield* go;
         expect(notes).toEqual([undefined, undefined, "Warmer", "Warmer"]);
+      }),
+    ));
+});
+
+describe("Activity.retry on the short ways to make an activity", () => {
+  // @spec INV-WF-153
+  it("tries a step as often as it says, one that took too long as well", () =>
+    run(
+      Effect.gen(function* () {
+        let times = 0;
+        const hang = Effect.suspend(() => ((times += 1), Effect.never));
+        const { go, memory, attempts, names } = carryOut(workflow("w", options, () => step("post", { timeout: "10 millis" }, hang).pipe(Activity.retry({ times: 2 }))));
+        yield* go;
+        expect([times, attempts(), names()]).toEqual([3, 1, ["post", "post#2", "post#3"]]);
+        expect(memory.outcome()).toMatchObject({ ok: false, error: { signature: "step_timeout", step: "post#3" } });
+      }),
+    ));
+
+  it("goes by what the failure says of itself, by any schedule, the same on a replay", () =>
+    run(
+      Effect.gen(function* () {
+        const failures = [busy(), busy(), new StepError({ signature: "no_address", message: "There is none" })];
+        let times = 0;
+        const { go, names } = carryOut(
+          workflow("w", options, () =>
+            step("post", Effect.suspend(() => failures[times++] ?? Effect.succeed("sent"))).pipe(
+              Activity.retry({ schedule: Schedule.spaced("1 minute"), times: 9, while: ({ retryable }) => retryable === true }),
+            ),
+          ),
+        );
+        yield* go;
+        expect(times).toBe(3);
+        expect(names().filter((name) => name.startsWith("post"))).toEqual(["post", "post#2", "post#3"]);
+      }),
+    ));
+
+  it("asks an agent and a judge again", () =>
+    run(
+      Effect.gen(function* () {
+        const flow = workflow("w", { ...options, agents: [Writer, Critic] }, () =>
+          Effect.gen(function* () {
+            const { value } = yield* agent("draft", { agent: Writer, prompt: "Write", returns: Schema.Struct({ words: Schema.Number }) }).pipe(Activity.retry({ times: 1 }));
+            const { score } = yield* judge("check", { agent: Critic, prompt: "Judge" }).pipe(Activity.retry({ times: 1 }));
+            return [value.words, score];
+          }),
+        );
+        const answers = ["Sorry", { words: 3 }, "Hm", { score: 91 }];
+        const { go, memory, names, attempts } = carryOut(flow, 5, { agent: () => answers.shift() ?? null });
+        yield* go;
+        expect(memory.outcome()).toEqual({ ok: true, value: [3, 91] });
+        expect([attempts(), names()]).toEqual([1, ["draft", "draft#2", "check", "check#2"]]);
+        expect(memory.entries().at(-1)).toMatchObject({ kind: "eval", score: 91 });
       }),
     ));
 });

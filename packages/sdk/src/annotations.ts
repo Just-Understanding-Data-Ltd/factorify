@@ -5,6 +5,7 @@
 import { Context, type Duration, type Schema, SchemaAST } from "effect";
 import type { Agent } from "./agent";
 import { type ParentClosePolicy, ReviewValueSchema } from "./protocol";
+import type { Whom } from "./settings";
 
 /**
  * The version of a workflow, 1 by default: `Workflow.make("film", { ... }).annotate(Version, 2)`. Raise it when a change to the
@@ -16,8 +17,10 @@ export const Version = Context.Reference<number>("@factorify/sdk/Version", { def
 /** What an activity needs of its worker, such as "gpu", and the agents it asks: `Activity.make({ ... }).annotate(Needs, ["gpu", Writer])`. */
 export const Needs = Context.Reference<ReadonlyArray<string | Agent>>("@factorify/sdk/Needs", { defaultValue: () => [] });
 
-/** How long an activity may take, not counting the wait for room: 24 hours by default. Agents, commands and media jobs in it may take what is left. */
+/** The `timeout` of `step`, `agent` and `judge`. An Activity that is written out has `Effect.timeout` in its `execute`. */
 export const Timeout = Context.Reference<Duration.Input | undefined>("@factorify/sdk/Timeout", { defaultValue: () => undefined });
+/** Whom `agent` and `judge` ask, with the settings they give. The worker must have that agent. */
+export const Asks = Context.Reference<Whom<Agent> | undefined>("@factorify/sdk/Asks", { defaultValue: () => undefined });
 
 interface RunAs {
   /** The factory whose run a child is: one that is called what the workflow is by default. */

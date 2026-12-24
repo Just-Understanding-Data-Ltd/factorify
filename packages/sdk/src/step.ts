@@ -1,41 +1,23 @@
 /** Steps: the work a workflow does, each done once and remembered under its name. */
 import { type GeneratedMedia, GeneratedMediaSchema, type MediaAsk, mediaCapability, type MediaKind, mediaRequest, type NoOptions, providerOf } from "@factorify/media-core";
-import { Cause, type Duration, Effect, Option, Schema, type Scope } from "effect";
-import { type Agent, type AgentQuestion, askAgent, capabilitiesFor } from "./agent";
+import { Effect, Option, Schema, type Scope } from "effect";
+import type { Activity } from "effect/workflow";
+import { type AgentQuestion, askAgent } from "./agent";
 import { STANDS_FOR } from "./annotations";
-import { describeFailure, isNeedy, isRetryable, type StepFailed } from "./failure";
+import type { StepFailed } from "./failure";
 import { type CommandRun, StepError } from "./journal";
+import { asStepError, makeStep, type StepOptions } from "./make-step";
 import { type Artifact, CriterionResultSchema, passes, type PublishedRef } from "./protocol";
 import { type Checked, type Criterion, criteriaPrompt, GivenCriteria, listed, misfitOf, readCriteria, verdictOf } from "./rubric";
-import { RunContext, type RunInfo, StepContext, WorkflowRun } from "./runtime";
-import { jsonIn, type SavedAs, savedText, savedWith } from "./values";
+import { RunContext, type RunInfo, StepContext } from "./runtime";
+import { jsonIn } from "./values";
+import type { WorkflowServices } from "./workflow";
 
 /** What does a step's work. It may use `StepContext`, and resources that are released when the step ends. */
 export type StepHandler<A, E> = Effect.Effect<A, E, StepContext | Scope.Scope>;
 
-export interface StepOptions {
-  /** Capabilities the worker must have, such as "gpu", and agents the handler asks. */
-  readonly needs?: ReadonlyArray<string | Agent> | undefined;
-  /**
-   * How long the handler may take, not counting the wait for room: 24 hours by default. After that it is stopped, and
-   * tried again. Each agent, command and media job in it may take what is left of that time, or its own `timeoutSec`
-   * when that is shorter. How an agent, a media job or a command that `spends` ends when its time is up decides whether
-   * the step is tried again, so that this call is not paid for twice.
-   * Without a timeout a command and a media job may take 1 hour and an agent 15 minutes, unless they have a
-   * `timeoutSec`. Give a step that calls a service a short timeout.
-   */
-  readonly timeout?: Duration.Input | undefined;
-}
-
-/** Any failure of a handler, as the one kind the engine knows. A bare interrupt stays one. */
-const asStepError = <E>(cause: Cause.Cause<E>): Effect.Effect<never, StepError> => {
-  if (Cause.hasInterruptsOnly(cause)) return Effect.interrupt;
-  const retryable = cause.reasons.some((reason) => Cause.isFailReason(reason) && isRetryable(reason.error));
-  const needs = cause.reasons.flatMap((reason) => (Cause.isFailReason(reason) && isNeedy(reason.error) ? reason.error.needs : []));
-  return new StepError({ ...describeFailure(cause), retryable, ...(needs.length > 0 ? { needs } : {}) });
-};
-
-type StepAnswer<A> = Effect.Effect<A, StepFailed, WorkflowRun>;
+/** A step is an Activity of `effect/workflow` whose failures are all a `StepFailed`. */
+type Step<Success extends Schema.Constraint, R = never> = Activity.Activity<Success, typeof StepFailed, R>;
 
 /**
  * Do something once. A finished step answers with what it produced instead of running again, however
@@ -44,29 +26,18 @@ type StepAnswer<A> = Effect.Effect<A, StepFailed, WorkflowRun>;
  *
  * A handler that fails with `StepError { retryable: true }` is tried again later. Any other failure,
  * and the last retryable one, is a `StepFailed`. A crash can repeat the step that was under way.
+ *
+ * It is an Activity, so `step(...).pipe(Activity.retry({ times: 3 }))` says how often it is tried instead.
  */
-export function step<E>(name: string, handler: StepHandler<string, E>): StepAnswer<string>;
-export function step<E>(name: string, options: StepOptions & { readonly success?: undefined }, handler: StepHandler<string, E>): StepAnswer<string>;
-export function step<A, I, E>(name: string, options: StepOptions & { readonly success: Schema.Codec<A, I> }, handler: StepHandler<A, E>): StepAnswer<A>;
+export function step<E>(name: string, handler: StepHandler<string, E>): Step<typeof Schema.String>;
+export function step<E>(name: string, options: StepOptions & { readonly success?: undefined }, handler: StepHandler<string, E>): Step<typeof Schema.String>;
+export function step<A, I, E>(name: string, options: StepOptions & { readonly success: Schema.Codec<A, I> }, handler: StepHandler<A, E>): Step<Schema.Codec<A, I>>;
 export function step<A, I, E>(
   name: string,
   ...rest: [StepHandler<string, E>] | [StepOptions & { readonly success?: Schema.Codec<A, I> | undefined }, StepHandler<A | string, E>]
-): StepAnswer<A | string> {
+): Effect.Effect<A | string, StepFailed, WorkflowServices> {
   const [options, handler] = rest.length === 1 ? [{}, rest[0]] : rest;
-  const saved: SavedAs<A | string> = options.success ? savedWith(options.success) : savedText;
-  return WorkflowRun.use((run) =>
-    run.step({
-      name,
-      kind: "step",
-      needs: capabilitiesFor(run.info.arm, options.needs ?? []),
-      timeout: options.timeout,
-      perform: handler.pipe(
-        Effect.catchCause(asStepError),
-        Effect.flatMap(saved.encode),
-        Effect.map((value) => ({ value })),
-      ),
-    }),
-  ).pipe(Effect.flatMap((value) => saved.decode(value, name)));
+  return makeStep(name, { ...options, success: options.success ?? Schema.String }, handler);
 }
 
 const VerdictSchema = Schema.Struct({
@@ -109,8 +80,6 @@ const readAs = <A, I>(schema: Schema.Codec<A, I>, wanted: string) => {
 };
 const readVerdict = readAs(GivenVerdict, "a score from 0 to 100");
 const readResults = readAs(GivenCriteria, "`criteria`: the id, score, passed and evidence of each");
-
-const verdicts = savedWith(VerdictSchema);
 
 /** An agent, or a handler that answers with `Given`, or with text holding it as JSON. */
 type JudgedBy<Given, E> = (AgentQuestion & { readonly handler?: undefined }) | { readonly handler: StepHandler<string | Given, E>; readonly prompt?: undefined };
@@ -165,16 +134,8 @@ const judging = <E>(name: string, options: JudgeOptions<E, string>, info: RunInf
  *
  *     yield* judge("checks", { by: criteria, handler: Effect.succeed({ length: { passed: words <= 300 }, links: { passed: true } }) });
  */
-export const judge = <E = never, const Id extends string = never>(name: string, options: JudgeOptions<E, Id>): StepAnswer<Verdict> =>
-  WorkflowRun.use((run) =>
-    run.step({
-      name,
-      kind: "eval",
-      needs: capabilitiesFor(run.info.arm, options.needs ?? [], options.handler ? undefined : options),
-      timeout: options.timeout,
-      perform: Effect.map(judging(name, options, run.info), (value) => ({ value, score: value.score, blockers: value.blockers })),
-    }),
-  ).pipe(Effect.flatMap((value) => verdicts.decode(value, name)));
+export const judge = <E = never, const Id extends string = never>(name: string, options: JudgeOptions<E, Id>): Step<typeof Verdict, RunContext> =>
+  makeStep(name, { success: Verdict, needs: options.needs, timeout: options.timeout, asks: options.handler ? undefined : options }, RunContext.use((run) => judging(name, options, run)));
 
 // Handlers that are ready to use.
 
@@ -215,9 +176,9 @@ export const generateMedia = <const K extends MediaKind, O = NoOptions>(ask: Med
  * collects the job it paid for. A note from a reviewer starts a new job, but is not added to the prompt:
  * a voice would read it out. Use `generateMedia` and `StepContext`'s feedback for that.
  */
-export const generate = <const K extends MediaKind, O = NoOptions>(name: string, ask: MediaAsk<K, O> & StepOptions): StepAnswer<GeneratedMedia> => {
+export const generate = <const K extends MediaKind, O = NoOptions>(name: string, ask: MediaAsk<K, O> & StepOptions): Step<typeof GeneratedMediaSchema> => {
   const provider = providerOf(typeof ask.model === "string" ? ask.model : ask.model.name);
-  return step(name, { needs: [...(provider ? [mediaCapability(provider)] : []), ...(ask.needs ?? [])], timeout: ask.timeout, success: GeneratedMediaSchema }, generateMedia(ask));
+  return makeStep(name, { needs: [...(provider ? [mediaCapability(provider)] : []), ...(ask.needs ?? [])], timeout: ask.timeout, success: GeneratedMediaSchema }, generateMedia(ask));
 };
 
 /** Publish a file from the run's folder, so later steps, reviewers and other machines can reach it. */

@@ -125,6 +125,8 @@ export const EntryErrorSchema = Schema.Struct({
   message: Schema.String,
   /** What failed the workflow, by its name: a step, or anything it waited for. Absent when it was the workflow's own code. */
   step: Schema.optional(Schema.String),
+  /** For a step: whether it said that the same work may succeed later. */
+  retryable: Schema.optional(Schema.Boolean),
   /** The failure itself, when it has a type of the author's own: as that schema writes it, for the code that catches it. An older control plane leaves it out. */
   failure: Schema.optional(Schema.Json),
 });

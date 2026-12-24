@@ -7,7 +7,7 @@ import { Cause, Context, Deferred, Duration, Effect, Exit, Option, Predicate, Sc
 import { Activity, type DurableDeferred, Workflow, WorkflowEngine } from "effect/workflow";
 import { acceptedBy } from "./accepted-value";
 import { capabilitiesFor } from "./agent";
-import { ForReview, Needs, RunAs, standsFor, Timeout } from "./annotations";
+import { Asks, ForReview, Needs, RunAs, standsFor, Timeout } from "./annotations";
 import type { Attempt } from "./attempt";
 import { describeFailure, failedAt, foreseen, type TypedFailure, typedFailure } from "./failure";
 import { StepError } from "./journal";
@@ -76,7 +76,7 @@ export const makeWorkflowEngine = (attempt: Attempt, info: RunInfo): WorkflowEng
       const outcome = yield* attempt.step({
         name,
         kind: isVerdict ? "eval" : "step",
-        needs: capabilitiesFor(info.arm, Context.get(activity.annotations, Needs)),
+        needs: capabilitiesFor(info.arm, Context.get(activity.annotations, Needs), Context.get(activity.annotations, Asks)),
         timeout: Context.get(activity.annotations, Timeout),
         tryOf: tries === 1 ? undefined : activity.name,
         // `Activity.retry` says which try each is, also of the first. Without it nobody does.

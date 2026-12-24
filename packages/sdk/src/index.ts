@@ -1,13 +1,14 @@
 export { type GeneratedMedia, GeneratedMediaSchema } from "@factorify/media-core";
 export type { ReasoningLevel } from "@factorify/provider-core/model";
 export { Agent, agent, type AgentAnswer, type AgentOptions, type AgentQuestion, type Answered, type AnswerSchema, askAgent } from "./agent";
-export { ForReview, Needs, Reviewed, RunAs, Timeout, Version } from "./annotations";
+export { ForReview, Needs, Reviewed, RunAs, Version } from "./annotations";
 export type { Setting, Settings } from "./arm-settings";
 export type { EffectDefinition, RunServices } from "./effect-definition";
 export { type AnyFactory, type ArmConfig, defineFactory, type Factory, type FactoryDefinition, type FactorySupervisor, type OutputType } from "./factory";
 export type { Improve, LearnFrom, RewardFormula, RewardTerm } from "./factory-settings";
 export { StepFailed } from "./failure";
 export * from "./journal";
+export type { StepOptions } from "./make-step";
 export { FileOf, TextOf } from "./output";
 export * from "./plugin";
 export { asData } from "./prompt";
@@ -40,7 +41,6 @@ export {
   publishRef,
   step,
   type StepHandler,
-  type StepOptions,
   Verdict,
 } from "./step";
 export { Tool, type ToolOptions } from "./tool";

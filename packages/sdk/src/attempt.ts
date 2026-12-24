@@ -29,6 +29,7 @@ import { type JournalError, type RunJournal, StepError, type StepHost, type Step
 import {
   type Artifact,
   type AskedAgent,
+  type EntryError,
   type EntryKind,
   EntryNameSchema,
   type EntryOutcome,
@@ -423,6 +424,13 @@ export const makeAttempt = Effect.fnUntraced(function* (
     });
   };
 
+  /** What a step failed with. Its own name is not told, as the entry has that already. */
+  const failureOf = (name: string, cause: Cause.Cause<Effect.Error<NamedStep["perform"]>>): EntryError => {
+    const { step, ...error } = describeFailure(cause);
+    const isRetryable = cause.reasons.some((reason) => Cause.isFailReason(reason) && reason.error._tag === "StepError" && reason.error.retryable === true);
+    return { ...error, ...(step === undefined || step === name ? {} : { step }), ...(isRetryable ? { retryable: true } : {}) };
+  };
+
   /** Run the handler and save what came of it. Uninterruptible, but for the handler itself. */
   const perform = (step: NamedStep, { runSpentMillicents, spendLimit, unpriced, startedBefore = false, feedback: told }: Begun): Effect.Effect<Next, JournalError> =>
     Effect.gen(function* () {
@@ -521,7 +529,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
       const needs = failures.flatMap((failure) => failure.needs ?? []);
       // Nothing is saved, so the step starts again where it can be done.
       if (needs.length > 0) return { blocked: { reason: "elsewhere", step: name, needs } } satisfies Next;
-      const outcome: EntryOutcome = Exit.isSuccess(exit) ? outcomeOf(exit.value.value) : { ok: false, error: describeFailure(exit.cause) };
+      const outcome: EntryOutcome = Exit.isSuccess(exit) ? outcomeOf(exit.value.value) : { ok: false, error: failureOf(name, exit.cause) };
       const verdict = Exit.isSuccess(exit) ? exit.value : undefined;
       return yield* save({
         name,

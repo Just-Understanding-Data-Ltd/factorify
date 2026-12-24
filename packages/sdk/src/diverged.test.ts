@@ -3,10 +3,10 @@ import { Effect, Schema } from "effect";
 import { Activity, DurableDeferred } from "effect/workflow";
 import { describe, expect, it } from "vitest";
 import { runWorkflow } from "./engine";
-import { humanReview, type RunJournal, sleep, step, StepError, type StepFailed, waitForSignal, workflow, type WorkflowRun, type WorkflowServices } from "./index";
+import { humanReview, type RunJournal, sleep, step, StepError, type StepFailed, waitForSignal, workflow, type WorkflowServices } from "./index";
 import { type MemoryRun, memoryRun, type MemoryRunOptions, testHost } from "./testing";
 
-type Work = (name: string, ms?: number) => Effect.Effect<string, StepFailed, WorkflowRun>;
+type Work = (name: string, ms?: number) => Effect.Effect<string, StepFailed, WorkflowServices>;
 type Code = (work: Work) => Effect.Effect<object | string | void, StepFailed, WorkflowServices>;
 
 /** Carries out attempts of a run with whatever code it is given, and notes what each new entry says it came instead of. */

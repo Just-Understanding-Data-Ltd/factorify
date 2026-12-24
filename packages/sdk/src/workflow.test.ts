@@ -1,6 +1,7 @@
 import { Cause, Effect, Exit, Schema } from "effect";
+import type { Activity } from "effect/workflow";
 import { describe, expect, expectTypeOf, it } from "vitest";
-import { agent, ArtifactSchema, askAgent, command, humanReview, isWorkflow, judge, publishFile, runChild, sleep, step, StepContext, StepError, StepFailed, waitForSignal, workflow, type WorkflowRun } from "./index";
+import { agent, ArtifactSchema, askAgent, command, humanReview, isWorkflow, judge, publishFile, runChild, sleep, step, StepContext, StepError, StepFailed, waitForSignal, workflow, type WorkflowRun, type WorkflowServices } from "./index";
 import { testWorkflow } from "./testing";
 
 const run = Effect.runPromise;
@@ -386,11 +387,12 @@ describe("types", () => {
 
   it("knows what steps answer with, what a child run is known to return, and how a step fails", () => {
     const text = step("facts", Effect.map(askAgent({ prompt: "Facts" }), ({ value }) => value));
-    expectTypeOf(text).toEqualTypeOf<Effect.Effect<string, StepFailed, WorkflowRun>>();
-    expectTypeOf(step("day", { success: Schema.Date }, Effect.succeed(new Date(0)))).toEqualTypeOf<Effect.Effect<Date, StepFailed, WorkflowRun>>();
-    expectTypeOf(step("never", { needs: [] }, new StepError({ signature: "s", message: "m" }))).toEqualTypeOf<Effect.Effect<string, StepFailed, WorkflowRun>>();
+    expectTypeOf(text).toEqualTypeOf<Activity.Activity<typeof Schema.String, typeof StepFailed>>();
+    expectTypeOf(text).toExtend<Effect.Effect<string, StepFailed, WorkflowServices>>();
+    expectTypeOf(step("day", { success: Schema.Date }, Effect.succeed(new Date(0)))).toExtend<Effect.Effect<Date, StepFailed, WorkflowServices>>();
+    expectTypeOf(step("never", { needs: [] }, new StepError({ signature: "s", message: "m" }))).toExtend<Effect.Effect<string, StepFailed, WorkflowServices>>();
     const caught = text.pipe(Effect.catchTag("StepFailed", (failed) => Effect.succeed(failed.step)));
-    expectTypeOf(caught).toEqualTypeOf<Effect.Effect<string, never, WorkflowRun>>();
+    expectTypeOf(caught).toExtend<Effect.Effect<string, never, WorkflowServices>>();
 
     const child = { factoryId: "f", title: "t", input };
     expectTypeOf(runChild("loose", article, child)).toEqualTypeOf<Effect.Effect<Schema.Json, StepFailed, WorkflowRun>>();

@@ -90,7 +90,6 @@ const noRun: RunContext["Service"] & WorkflowRun["Service"] = {
   get settings() { return outside(NO_RUN); },
   get info() { return outside(NO_RUN); },
   get mistaken() { return outside(NO_RUN); },
-  get step() { return outside(NO_RUN); },
   get wait() { return outside(NO_RUN); },
 };
 const noEngine = () => Effect.die(new WorkflowMistake({ message: NO_RUN }));

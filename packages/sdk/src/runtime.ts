@@ -101,14 +101,13 @@ export interface NamedStep {
   readonly perform: Effect.Effect<Produced, StepError | TypedFailure, StepContext | Scope.Scope>;
 }
 
-/** The run under way, which every named step and wait belongs to. The engine provides it. */
+/** The run under way, which every named wait belongs to. The engine provides it. */
 export class WorkflowRun extends Context.Service<
   WorkflowRun,
   {
     readonly info: RunInfo;
     /** Dies when something is wrong with the workflow's code. */
     readonly mistaken: Effect.Effect<never>;
-    readonly step: (step: NamedStep) => Effect.Effect<Schema.Json, StepFailed>;
     readonly wait: (wait: Wait) => Effect.Effect<Schema.Json, StepFailed>;
   }
 >()("@factorify/sdk/runtime/WorkflowRun") {}

@@ -1,11 +1,10 @@
 /** Agents: who answers a question, what is asked, and how the answer comes back as a typed value. */
-import { Effect, Result, Schema } from "effect";
-import { StepFailed } from "./failure";
-import { type StandingConversation, StepError } from "./journal";
-import { type AgentThread, answerIn, type Feedback, SavedAnswerSchema, VALUE_UNREADABLE } from "./protocol";
-import { StepContext, WorkflowRun } from "./runtime";
+import { Effect, Predicate, Result, Schema, SchemaIssue, SchemaTransformation } from "effect";
+import { type AgentReply, type StandingConversation, StepError } from "./journal";
+import { makeStep, type StepOptions } from "./make-step";
+import { type AgentThread, AgentThreadSchema, answerIn, type Feedback, SavedAnswerSchema } from "./protocol";
+import { StepContext } from "./runtime";
 import { agentCapability, choose, type NamedAgent, settled, type Whom, type WrittenSettings } from "./settings";
-import type { StepOptions } from "./step";
 import { lendTools, type Tool } from "./tool";
 import { jsonIn } from "./values";
 
@@ -56,25 +55,40 @@ export const capabilitiesFor = (arm: Schema.JsonObject, needs: ReadonlyArray<str
 
 const parseJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Json));
 
+const isThread = Schema.is(AgentThreadSchema);
 /** Checks the value itself, because TypeScript cannot tell from `returns` which of its two types an answer has. */
-const isAnswered = <S extends AnswerSchema, V>(returns: S | undefined, value: V): value is V & Answered<S> =>
-  returns === undefined ? typeof value === "string" : Schema.is(returns)(value);
+const isAnswered = <S extends AnswerSchema, V>(returns: S | undefined, answer: V): answer is V & AgentAnswer<Answered<S>> =>
+  Predicate.hasProperty(answer, "value") &&
+  Predicate.hasProperty(answer, "thread") &&
+  isThread(answer.thread) &&
+  (returns === undefined ? typeof answer.value === "string" : Schema.is(returns)(answer.value));
 
-/** The value as its schema describes it. Fails with why it does not fit. */
-const read = <S extends AnswerSchema>(returns: S | undefined, json: Schema.Json): Effect.Effect<Answered<S>, string> =>
-  Schema.decodeUnknownEffect(Schema.toCodecJson(returns ?? Schema.String))(json).pipe(
-    Effect.mapError(({ message }) => message),
-    Effect.flatMap((value) => (isAnswered(returns, value) ? Effect.succeed(value) : Effect.fail("It is of another type"))),
+/** An answer as the journal keeps it, with its value as `returns` writes it, and as the code that asked is given it. */
+const answerWith = <S extends AnswerSchema>(returns: S | undefined) => {
+  const codec = Schema.toCodecJson(returns ?? Schema.String);
+  return SavedAnswerSchema.pipe(
+    Schema.decodeTo(
+      Schema.declare((answer) => isAnswered(returns, answer)),
+      SchemaTransformation.transformEffect<AgentAnswer<Answered<S>>, typeof SavedAnswerSchema.Type>({
+        decode: ({ value, thread }) =>
+          Effect.flatMap(Effect.mapError(Schema.decodeEffect(codec)(value), ({ issue }) => issue), (value) => {
+            const answer = { value, thread };
+            return isAnswered(returns, answer) ? Effect.succeed(answer) : Effect.fail(new SchemaIssue.InvalidValue({ message: "It is of another type" }));
+          }),
+        encode: ({ value, thread }) => Effect.mapBoth(Schema.encodeUnknownEffect(codec)(value), { onFailure: ({ issue }) => issue, onSuccess: (value) => ({ value, thread }) }),
+      }),
+    ),
   );
+};
 
-/** The JSON in an answer that fits, as it is and as its schema describes it. */
-const readIn = <S extends AnswerSchema>(returns: S, answer: string) => {
-  const fitting = (text: string) =>
-    Effect.gen(function* () {
-      const json = yield* Effect.mapError(parseJson(text), ({ message }) => message);
-      return { json, value: yield* read<S>(returns, json) };
-    });
-  const [first, ...others] = jsonIn(answer);
+/** The answer as its schema describes it. Fails with why it does not fit. */
+const read = <S extends AnswerSchema>(returns: S | undefined, answer: typeof SavedAnswerSchema.Type): Effect.Effect<AgentAnswer<Answered<S>>, string> =>
+  Effect.mapError(Schema.decodeEffect(answerWith<S>(returns))(answer), ({ message }) => message);
+
+/** The JSON in what an agent said that fits. */
+const readIn = <S extends AnswerSchema>(returns: S, { text, thread }: AgentReply) => {
+  const fitting = (json: string) => Effect.flatMap(Effect.mapError(parseJson(json), ({ message }) => message), (value) => read<S>(returns, { value, thread }));
+  const [first, ...others] = jsonIn(text);
   // The first once more at the end, because the last one tried says what is wrong.
   return Effect.firstSuccessOf([first, ...others, first].map(fitting));
 };
@@ -90,7 +104,11 @@ const sentBackWith = ({ note, tags = [], data = {} }: Feedback): ReadonlyArray<s
 
 const CUT_OFF = "An earlier try at this did not finish. Files it made and things it did may remain: check before you do them again.";
 
-const ask = <S extends AnswerSchema>(options: AgentOptions<S>) =>
+/**
+ * Ask an agent from inside a step that also does other work. A step that only asks an agent is `agent`.
+ * List the agent in the step's `needs`, so that it goes to a worker that has it.
+ */
+export const askAgent = <S extends AnswerSchema = never>(options: AgentOptions<S>): Effect.Effect<AgentAnswer<Answered<S>>, StepError, StepContext> =>
   StepContext.use(({ arm, feedback, startedBefore, tools }) =>
     Effect.gen(function* () {
       const { returns, prompt, thread, standing, timeoutSec } = options;
@@ -113,21 +131,12 @@ const ask = <S extends AnswerSchema>(options: AgentOptions<S>) =>
         ...(timeoutSec === undefined ? {} : { timeoutSec }),
         ...(lent.length > 0 ? { tools: lent } : {}),
       });
-      const { json, value } = yield* Effect.mapError(
-        returns ? readIn(returns, reply.text) : Effect.map(read<S>(returns, reply.text), (value) => ({ json: reply.text, value })),
+      return yield* Effect.mapError(
+        returns ? readIn(returns, reply) : read<S>(returns, { value: reply.text, thread: reply.thread }),
         (why) => new StepError({ signature: "answer_does_not_fit", message: `The agent's answer does not fit its schema: ${why}`, retryable: true }),
       );
-      return { value, json, thread: reply.thread };
     }),
   );
-
-/**
- * Ask an agent from inside a step that also does other work. A step that only asks an agent is `agent`.
- * List the agent in the step's `needs`, so that it goes to a worker that has it.
- */
-export const askAgent = <S extends AnswerSchema = never>(
-  options: AgentOptions<S>,
-): Effect.Effect<AgentAnswer<Answered<S>>, StepError, StepContext> => Effect.map(ask(options), ({ value, thread }) => ({ value, thread }));
 
 /**
  * A step that asks an agent. It answers with `value`, which is text unless `returns` gives its shape, and
@@ -135,24 +144,5 @@ export const askAgent = <S extends AnswerSchema = never>(
  *
  * When the run was sent back to this step, the note and the previous version follow the prompt.
  */
-export const agent = <S extends AnswerSchema = never>(
-  name: string,
-  options: AgentOptions<S> & StepOptions,
-): Effect.Effect<AgentAnswer<Answered<S>>, StepFailed, WorkflowRun> =>
-  WorkflowRun.use((run) =>
-    run.step({
-      name,
-      kind: "step",
-      needs: capabilitiesFor(run.info.arm, options.needs ?? [], options),
-      timeout: options.timeout,
-      perform: Effect.map(ask(options), ({ json, thread }) => ({ value: { value: json, thread } })),
-    }),
-  ).pipe(
-    Effect.flatMap((saved) =>
-      Schema.decodeUnknownEffect(SavedAnswerSchema)(saved).pipe(
-        Effect.mapError(({ message }) => message),
-        Effect.flatMap(({ value, thread }) => Effect.map(read<S>(options.returns, value), (read) => ({ value: read, thread }))),
-        Effect.mapError((why) => new StepFailed({ step: name, signature: VALUE_UNREADABLE, message: `"${name}" holds an answer that does not fit its schema: ${why}` })),
-      ),
-    ),
-  );
+export const agent = <S extends AnswerSchema = never>(name: string, options: AgentOptions<S> & StepOptions) =>
+  makeStep(name, { success: answerWith<S>(options.returns), needs: options.needs, timeout: options.timeout, asks: options }, askAgent<S>(options));

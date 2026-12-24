@@ -19,7 +19,6 @@ import {
   RunContext,
   StepContext,
   StepError,
-  Timeout,
   Verdict,
   Version,
   waitForSignal,
@@ -74,7 +73,7 @@ describe("a workflow made with Workflow.make and toLayer", () => {
           Clip.toLayer(({ scene }) => Effect.succeed(scene * 2)),
           Film.toLayer(
             Effect.fnUntraced(function* ({ topic }) {
-              const facts = yield* Activity.make({ name: "facts", success: Schema.String, error: StepError, execute: Effect.succeed(topic) }).annotate(Needs, ["gpu"]).annotate(Timeout, "1 minute");
+              const facts = yield* Activity.make({ name: "facts", success: Schema.String, error: StepError, execute: Effect.succeed(topic) }).annotate(Needs, ["gpu"]);
               return `${facts} ${yield* Clip.execute({ scene: 2 })}`;
             }),
           ),
@@ -221,18 +220,17 @@ describe("an activity", () => {
         const busy = Effect.suspend(() => ((tries += 1), new StepError({ signature: "busy", message: "Come back later", retryable: true })));
         const test = yield* alone(Activity.make({ name: "pay", success: Schema.Null, error: StepError, execute: busy }));
         expect(tries).toBe(3);
-        expect(test.state()).toEqual({ status: "finished", value: 'caught {"_tag":"StepError","signature":"busy","message":"Come back later","step":"pay"}' });
+        expect(test.state()).toEqual({ status: "finished", value: 'caught {"_tag":"StepError","signature":"busy","message":"Come back later","retryable":true,"step":"pay"}' });
         expect(test.entries()).toMatchObject([{ name: "pay", outcome: { ok: false, error: { signature: "busy", message: "Come back later" } } }]);
       }),
     ));
 
-  it("is stopped when its time is up, which code catches where its schema has StepError", () =>
+  it("is stopped when its time is up by Effect's own timeout, and says what that comes to", () =>
     run(
       Effect.gen(function* () {
-        const slow = Activity.make({ name: "slow", success: Schema.Null, error: StepError, execute: Effect.never }).annotate(Timeout, "20 millis");
-        expect((yield* alone(slow, 1)).state()).toEqual({ status: "finished", value: 'caught {"_tag":"StepError","signature":"step_timeout","message":"It had not ended after 20ms, the most it may take","step":"slow"}' });
-        const untold = Activity.make({ name: "slow", success: Schema.Null, error: Refused, execute: Effect.never }).annotate(Timeout, "20 millis");
-        expect((yield* alone(untold, 1)).state()).toMatchObject({ status: "failed", error: { signature: "step_timeout", step: "slow" } });
+        const late = () => Effect.fail(new Refused({ code: 408 }));
+        const slow = Activity.make({ name: "slow", success: Schema.Null, error: Refused, execute: Effect.never.pipe(Effect.timeoutOrElse({ duration: "20 millis", orElse: late })) });
+        expect((yield* alone(slow)).state()).toEqual({ status: "finished", value: 'caught {"_tag":"Refused","code":408}' });
       }),
     ));
 
