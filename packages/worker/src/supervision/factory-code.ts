@@ -18,8 +18,14 @@ export interface SupervisedFactory {
   readonly tools: () => ReadonlyArray<Tool>;
   /** Fails with why the code cannot be used as it is in the folder now. */
   readonly check: Effect.Effect<void, string>;
-  /** Import the code as it is in the folder now, and answer its workflows. When it fails, with why, the code stays what it was. */
-  readonly load: Effect.Effect<ReadonlyArray<AnyWorkflow>, string>;
+  /** Import the code as it is in the folder now, or fail with why that does not work. */
+  readonly load: Effect.Effect<LoadedCode, string>;
+}
+
+interface LoadedCode {
+  readonly workflows: ReadonlyArray<AnyWorkflow>;
+  /** From now on `tools` answers with those of this code. */
+  readonly use: () => void;
 }
 
 /** What check-program.ts prints: the last line, as the code may print something of its own. */
@@ -105,9 +111,13 @@ export const verticalCode = (
     const load = Effect.gen(function* () {
       const { exported, problem } = yield* importPluginFile({ ...file, entryFile }, freshAddress(entryFile, folder));
       if (problem !== undefined) return yield* Effect.fail(problem);
-      const parts = partsOf(exported);
-      toolsOf = parts.toolsOf;
-      return parts.workflows;
+      const { workflows, toolsOf: changed } = partsOf(exported);
+      return {
+        workflows,
+        use: () => {
+          toolsOf = changed;
+        },
+      };
     });
     return { folder, check, load, toolsOf: (factoryId) => toolsOf(factoryId) };
   });

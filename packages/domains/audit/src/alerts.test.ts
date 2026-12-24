@@ -78,6 +78,7 @@ describe("alerts", () => {
       [told, "films", null, 0],
     ]);
     expect((await run(service.list())).map(({ id }) => id)[0]).toBe(waits);
+    expect(await run(service.countWaiting())).toBe(1);
     // Once they have seen it, it is one of many, by when it came.
     await run(service.acknowledge(waits ?? ""));
     expect((await run(service.list({ factoryId: "films" }))).map(({ id }) => id)).toEqual([told, waits]);

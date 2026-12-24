@@ -31,6 +31,8 @@ export interface SupervisionHost {
   readonly run: (command: string, minutes: number) => Done<string>;
   readonly write: (path: string, text: string) => Done<void>;
   readonly edit: (path: string, before: string, after: string) => Done<void>;
+  /** Whether files were written or edited since the code was last loaded. What a command changes is not seen. */
+  readonly hasUnloaded: () => boolean;
   /** `byPerson`: a person had stopped it before, so it is theirs to start. */
   readonly stop: (reason: string) => Done<{ readonly byPerson: boolean }>;
   /**

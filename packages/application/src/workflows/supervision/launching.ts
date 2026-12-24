@@ -40,11 +40,12 @@ import type { ControlPlaneDeps } from "../../platform/use-case";
 import { duration, oneLine, sentence, START_WORKER } from "../../platform/words";
 import { announceBuiltInRun, type BuiltIn, insertBuiltInRun } from "../built-in-run";
 import { closingOf } from "../closing";
+import { LEFT_STOPPED } from "../factory-stops";
 import { notify } from "../notify";
-import { newsOf } from "./news";
+import { NEWS_DEPS, newsOf, trialInLine } from "./news";
 import { workersWithCode } from "./workers";
 
-export const SUPERVISION_DEPS = ["db", "factoryDefinitions", "annotations", "alerts", "notifier", "configStore", "auditLog", "instrumentation", "bus"] as const;
+export const SUPERVISION_DEPS = [...NEWS_DEPS, "factoryDefinitions", "alerts", "notifier", "auditLog", "bus"] as const;
 type Deps = Pick<ControlPlaneDeps, (typeof SUPERVISION_DEPS)[number]>;
 
 /** Whoever does something here that no person asked for. */
@@ -57,7 +58,7 @@ const LAUNCHES: BuiltIn = { plugin: supervisorPlugin, factoryId: SUPERVISOR_FACT
 const RECENT_LAUNCHES = 20;
 /** Runs that wait or are under way for this many times `every`, while nobody looked, are worth a look themselves. */
 const STILL_AFTER = 4;
-/** A launch that no worker takes for this long is told of. */
+/** A launch that no worker takes for this long is told of, and so is a run that a supervisor sent back. */
 const UNSERVED_MS = 15 * 60_000;
 
 const HOUR = 60;
@@ -125,7 +126,7 @@ const tellOfEnd = (deps: Deps, looked: Looked, supervisor: SupervisorRow, { run,
     const staysStopped = (how: string) =>
       notify(deps, {
         ...about,
-        kind: "supervisor_left_stopped",
+        kind: LEFT_STOPPED,
         title: `"${name}" stays stopped`,
         detail: `Its supervisor had stopped it (${left.reason}), and ${how}. ${again ? `It looks again ${again}. Start the factory yourself if you do not want to wait.` : "Nobody looks after it now, so start the factory yourself once that is put right."}`,
         needsYou: again === undefined,
@@ -144,7 +145,7 @@ const tellOfEnd = (deps: Deps, looked: Looked, supervisor: SupervisorRow, { run,
     }
     yield* notify(deps, {
       ...about,
-      kind: "supervisor_left_stopped",
+      kind: LEFT_STOPPED,
       title: `"${name}" is stopped and needs you`,
       detail: `Its supervisor stopped it and leaves it stopped: ${sentence(left.reason)}`,
       needsYou: true,
@@ -228,6 +229,26 @@ const tellWhenUnserved = (deps: Deps, { factoryId, name }: Looked, run: FactoryR
     });
   });
 
+/** Say that a factory stays stopped because no worker takes up the run that its supervisor sent back, once for each time that it waits. */
+const tellWhenUntried = (deps: Deps, { factoryId, name }: Looked, now: Date) =>
+  Effect.gen(function* () {
+    const trial = yield* trialInLine(deps, factoryId);
+    const waited = trial === undefined ? 0 : now.getTime() - Date.parse(trial.run.updated_at);
+    if (trial === undefined || waited < UNSERVED_MS) return;
+    // What is over by itself, or only a matter of its turn, needs nobody.
+    const inItsWay = trial.findings.filter(({ todo, until }) => todo !== undefined && until === undefined);
+    if (inItsWay.length === 0) return;
+    yield* notify(deps, {
+      factoryId,
+      runId: trial.run.id,
+      kind: LEFT_STOPPED,
+      title: `"${name}" stays stopped for want of a worker`,
+      detail: `Its supervisor had run "${trial.run.id}" made again to see whether all is well, and no worker has taken that up for ${duration(waited)}. ${inItsWay.map(({ text, todo }) => `${text} ${todo}`).join(" ")}`,
+      needsYou: true,
+      once: { key: `supervisor_untried:${trial.run.id}:${trial.run.updated_at}`, minutes: ONCE },
+    });
+  });
+
 /** Whether somebody else changed how a supervisor stands since it was read. */
 const isChanged = (now: SupervisorRow | undefined, before: SupervisorRow | undefined): boolean =>
   now?.launch_id !== before?.launch_id || now?.next_look_at !== before?.next_look_at || now?.is_on !== before?.is_on;
@@ -270,6 +291,7 @@ export const attendFactory = (deps: Deps, factoryId: string, now: Date): Effect.
     const next_look_at = isTime ? nextAfter(due, every, now.getTime()) : new Date(due).toISOString();
 
     if (open) yield* tellWhenUnserved(deps, looked, open, now);
+    yield* tellWhenUntried(deps, looked, now);
     const isIdle = open === undefined && (isTime || isAsked);
     const cutShort = isIdle ? yield* lastCutShort(deps, factoryId) : undefined;
     const whyNot = isIdle && !isAsked && !cutShort ? whyNothingToLookAt(yield* newsOf(deps, factoryId, span), span, every) : undefined;

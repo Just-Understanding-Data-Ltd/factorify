@@ -76,6 +76,10 @@ export const makeAlerts = (db: ControlPlaneSqlite) => ({
         .all(),
     ),
 
+  /** How many alerts still wait for a person, as `waitsForYou` says of one. The list of them stops at 100. */
+  countWaiting: (): Effect.Effect<number, ControlPlaneError> =>
+    attempt("get", () => db.$count(alerts, and(eq(alerts.acknowledged, 0), eq(alerts.needs_you, 1))).sync()),
+
   /** Mark an alert acknowledged. False when no alert has the id. */
   acknowledge: (id: string): Effect.Effect<boolean, ControlPlaneError> =>
     attempt("run", () => Number(db.update(alerts).set({ acknowledged: 1 }).where(eq(alerts.id, id)).run().changes) > 0),
@@ -83,6 +87,12 @@ export const makeAlerts = (db: ControlPlaneSqlite) => ({
   /** Mark every open alert acknowledged, and answer how many there were. */
   acknowledgeAll: (): Effect.Effect<number, ControlPlaneError> =>
     attempt("run", () => Number(db.update(alerts).set({ acknowledged: 1 }).where(eq(alerts.acknowledged, 0)).run().changes)),
+
+  /** Mark the open alerts of one kind about a factory acknowledged, once what they ask for is done. Answers how many there were. */
+  settle: ({ factoryId, kind }: { readonly factoryId: string; readonly kind: string }): Effect.Effect<number, ControlPlaneError> =>
+    attempt("run", () =>
+      Number(db.update(alerts).set({ acknowledged: 1 }).where(and(eq(alerts.acknowledged, 0), eq(alerts.factory_id, factoryId), eq(alerts.kind, kind))).run().changes),
+    ),
 
   /** `raiseAlert` in a transaction of its own. */
   raiseDeduped: (params: AlertRaise): Effect.Effect<RaisedAlert, ControlPlaneError> =>

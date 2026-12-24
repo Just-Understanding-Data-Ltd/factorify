@@ -1,6 +1,8 @@
+import { waitsForYou } from "@domains/audit/api";
 import { findSupervisor, listLaunches, noteChange, saveSupervisor } from "@domains/factories";
 import { defaultFactorifyConfig } from "@factorify/config";
 import { Effect } from "effect";
+import { test } from "@factorify/testing/testing";
 import { describe, expect, it } from "vitest";
 import { cancelRun } from "../../features/runs/run-control";
 import { listAlerts } from "../../features/studio/use-cases";
@@ -13,7 +15,6 @@ import { begin, carryOut, film, inputOf, launches, loadBooks, loadFilms, looked,
 
 useWorkflowTest();
 
-const test = <A, E>(name: string, body: () => Effect.Effect<A, E>) => it(name, () => Effect.runPromise(Effect.suspend(body)));
 const row = () => findSupervisor(t.db.orm, "films");
 const statuses = () => launches().map(({ status }) => status);
 const kill = (reason?: string) => cancelRun.run(t.deps, { runId: newest(), ...(reason === undefined ? {} : { reason }) });
@@ -330,6 +331,21 @@ describe("a supervisor that has stopped the factory", () => {
     expect(yield* told()).toEqual([needsYou]);
   }));
 
+  // The dashboard went on saying that a factory was stopped and needed them after they had started it.
+  test("and ended waits for a person until they start it, and not after that", () => Effect.gen(function* () {
+    yield* openFilms();
+    yield* film("one");
+    yield* sweepAfter(30);
+    yield* stopIt();
+    yield* carryOut("I could not find the cause");
+    yield* sweep();
+    const waiting = () => listAlerts.run(t.deps, {}).pipe(Effect.map(({ alerts }) => alerts.filter(waitsForYou).map(({ title }) => title)));
+    expect(yield* waiting()).toEqual(['"Films" is stopped and needs you']);
+    yield* startFactoryFor(t.deps, { factoryId: "films", by: "operator" });
+    expect(yield* waiting()).toEqual([]);
+    expect((yield* told()).map(({ title }) => title)).toEqual(['"Films" is stopped and needs you']);
+  }));
+
   it.each([
     ["not once more when the agent asked them for something itself", true, "Which font is it to be?"],
     ["also when the agent only told them how it goes", false, '"Films" is stopped and needs you'],
@@ -363,6 +379,26 @@ describe("a supervisor that has stopped the factory", () => {
     yield* carryOut("It is no better");
     yield* sweep();
     expect(yield* told()).toEqual([{ title: '"Films" is stopped and needs you', detail: "Its supervisor stopped it and leaves it stopped: The captions run into each other.", needsYou: true }, waits]);
+  }));
+
+  // @spec INV-WF-135
+  test("tells people once why no worker takes up the run that it sent back, but not while it is only its turn that has to come", () => Effect.gen(function* () {
+    yield* sentBack();
+    const waits = () => Effect.map(told(), (all) => all.filter(({ title }) => title.includes("for want of a worker")));
+    yield* sweepAfter(20);
+    expect(yield* waits()).toEqual([]);
+    t.db.raw.exec(`UPDATE workers SET workflows_json = '[]' WHERE worker_id = 'w1'`);
+    yield* sweep();
+    yield* sweepAfter(5);
+    const [notice, ...more] = yield* waits();
+    expect(more).toEqual([]);
+    expect(notice).toMatchObject({ title: '"Films" stays stopped for want of a worker', needsYou: true });
+    expect(notice?.detail).toContain('Its supervisor had run "one" made again to see whether all is well, and no worker has taken that up for 20 minutes. No online worker has article@1.');
+    // What a person stopped is theirs, and they know why nothing is made.
+    later(24 * 60 * MINUTE);
+    yield* stopFactoryFor(t.deps, { factoryId: "films", by: "operator", reason: "Mine" });
+    yield* sweep();
+    expect(yield* waits()).toHaveLength(1);
   }));
 
   // Nobody else would ever see it: people were told that the supervisor comes back.

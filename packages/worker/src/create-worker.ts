@@ -7,7 +7,7 @@ import { improveInstructions } from "@factorify/optimizer";
 import type { AnyWorkflow } from "@factorify/sdk";
 import { runWorkflow, type WorkflowRegistry, workflowRegistry } from "@factorify/sdk/engine";
 import { workflowKey } from "@factorify/sdk/protocol";
-import { codeCapability, supervise } from "@factorify/supervisor";
+import { codeCapability, supervise, supervisorIdOf } from "@factorify/supervisor";
 import { Effect, Schema } from "effect";
 import { makeOffer } from "./agent-instances";
 import { makeControlPlaneClient, type WorkerClientError } from "./client";
@@ -91,9 +91,6 @@ const slug = (text: string): string => text.toLowerCase().replaceAll(/[^a-z0-9]+
 /** The id of a worker that was given none: its machine's name, and its own. */
 export const workerIdOf = (host: string, name: string | undefined): string =>
   `worker-${[slug(host.split(".")[0] ?? host), slug(name ?? "")].filter(Boolean).join("-")}`;
-
-/** The id of the worker that this one starts beside itself when agents look after its factories. */
-export const supervisorIdOf = (workerId: string): string => `${workerId}-supervisor`;
 
 const startError =
   (url: string) =>

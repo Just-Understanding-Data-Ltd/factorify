@@ -19,7 +19,7 @@ import { choiceOf } from "@factorify/sdk/settings";
 import { Effect, Option, Schema } from "effect";
 import { runAgentTurn } from "./agent-bridge";
 import { answerOf, FACTORY_QUESTION, isAtHand, joined, nativeIdOf, providerIdOf, waitingFor, withoutFailedTurns } from "./agent-threads";
-import { type AgentMessage, type ClaimedRun, type ControlPlaneClient, type Conversations, isTransient, outcomeRetries, patiently, type WorkerClientError } from "./client";
+import { type AgentMessage, type ClaimedRun, type ControlPlaneClient, type Conversations, isTransient, outcomeRetries, patiently, WorkerClientError } from "./client";
 import { programEnvironment } from "./machine-share";
 import type { Spend, WorkerRuntimeConfig } from "./runtime-config";
 
@@ -407,12 +407,15 @@ export const publishFile = (site: WorkSite, file: string): Effect.Effect<Work<Ar
     const facts = { sha256, mimeType, bytes };
     const name = nameOf(sha256);
     if (runtime.r2 !== undefined) {
-      const sent = yield* putR2File({ cfg: runtime.r2, key: publishedR2Key({ runId: run.id, folder: attemptFolder(run.attempts), name }), path: real, sha256, bytes, contentType: mimeType }).pipe(Effect.result);
+      const upload = putR2File({ cfg: runtime.r2, key: publishedR2Key({ runId: run.id, folder: attemptFolder(run.attempts), name }), path: real, sha256, bytes, contentType: mimeType }).pipe(
+        Effect.mapError(({ message, status }) => new WorkerClientError({ endpoint: "r2", message, ...(status === undefined ? {} : { status }) })),
+      );
+      const sent = yield* patiently(upload, outcomeRetries(site.retryBaseMs)).pipe(Effect.result);
       return sent._tag === "Success"
         ? yield* recorded({ uri: sent.success.uri, ...facts })
-        : failed({ retryable: true, errorSignature: "r2_backup_failed", errorMessage: `Could not upload "${file}": ${sent.failure.message}` });
+        : failed({ retryable: isTransient(sent.failure), errorSignature: "r2_backup_failed", errorMessage: `Could not upload "${file}": ${sent.failure.message}` });
     }
-    const uploaded = yield* patiently(client.uploadFile({ runId: run.id, attempt: run.attempts, name, path: real, ...facts })).pipe(Effect.result);
+    const uploaded = yield* patiently(client.uploadFile({ runId: run.id, attempt: run.attempts, name, path: real, ...facts }), outcomeRetries(site.retryBaseMs)).pipe(Effect.result);
     return uploaded._tag === "Success"
       ? published(uploaded.success)
       : failed({

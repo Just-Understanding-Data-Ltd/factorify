@@ -1,12 +1,11 @@
 import { FactoryStopSchema } from "@domains/factories/api";
 import { AnnotationSchema, ReviewSubjectSchema } from "@factorify/sdk/protocol";
 import { SupervisorSchema } from "@factorify/sdk/factory-settings";
-import { News } from "@factorify/supervisor/launch";
+import { MOST_TOLD, News } from "@factorify/supervisor/launch";
 import { Schema } from "effect";
-import { contract, DELETE, READ, SPENDS, WRITE_IDEMPOTENT } from "../../platform/contract";
+import { contract, DELETE, Done, READ, SPENDS, WRITE_IDEMPOTENT } from "../../platform/contract";
 
 const FactoryIdInput = Schema.Struct({ factoryId: Schema.String });
-const Done = Schema.Struct({ ok: Schema.Literal(true) });
 
 const Launch = Schema.Struct({
   runId: Schema.String.annotate({ description: "The run that it is, which holds the conversation of its looks." }),
@@ -47,7 +46,7 @@ export const lookNow = contract({
   http: { method: "POST", path: "/v1/factories/:factoryId/supervisor/look" },
   input: Schema.Struct({
     ...FactoryIdInput.fields,
-    message: Schema.optional(Schema.String.pipe(Schema.check(Schema.isMaxLength(4000)))).annotate({ description: "What you want to tell it or have it do. It takes this as your word." }),
+    message: Schema.optional(Schema.String.pipe(Schema.check(Schema.isMaxLength(MOST_TOLD)))).annotate({ description: "What you want to tell it or have it do. It takes this as your word." }),
   }),
   output: Standing,
   effects: SPENDS,

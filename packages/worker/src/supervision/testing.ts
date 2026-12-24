@@ -37,7 +37,8 @@ await Effect.runPromise(
         const load = factory ? Effect.andThen(factory.check, factory.load) : Effect.fail("Nobody looks after it");
         const outcome = yield* Effect.match(load, {
           onFailure: (why) => why,
-          onSuccess: ([renewed]) => {
+          onSuccess: ({ workflows: [renewed], use }) => {
+            use();
             current = renewed;
             return "loaded";
           },

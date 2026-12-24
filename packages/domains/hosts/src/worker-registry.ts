@@ -25,6 +25,8 @@ const decodeLoad = Schema.decodeUnknownOption(Schema.fromJsonString(WorkerLoadSc
 /** What claim checks about a worker: its registration and how many leases it already holds. */
 export interface WorkerClaimProfile {
   readonly status: WorkerStatus;
+  /** The process that it is; null when it does not say. */
+  readonly instanceId: string | null;
   /** The capabilities it registered: the only ones claim trusts. */
   readonly capabilities: ReadonlyArray<string>;
   /** The typed workflows it registered, each `name@version`. */
@@ -42,6 +44,7 @@ export const workerClaimProfile = (db: ControlPlaneSqlite, workerId: string): Wo
   const worker = db
     .select({
       status: workers.status,
+      instance_id: workers.instance_id,
       capabilities_json: workers.capabilities_json,
       workflows_json: workers.workflows_json,
       max_concurrency: workers.max_concurrency,
@@ -52,12 +55,21 @@ export const workerClaimProfile = (db: ControlPlaneSqlite, workerId: string): Wo
   if (!worker) return undefined;
   return {
     status: worker.status,
+    instanceId: worker.instance_id,
     capabilities: Option.getOrElse(decodeStrings(worker.capabilities_json), () => []),
     workflows: Option.getOrElse(decodeStrings(worker.workflows_json), () => []),
     maxConcurrency: worker.max_concurrency,
     runningLeases: countOf(db, sql`SELECT COUNT(*) AS n FROM factory_runs WHERE leased_by_worker = ${workerId} AND status = 'running'`),
   };
 };
+
+/** The processes of all registered workers, those that are away for now included. One that does not say which it is, is left out. */
+export const workerProcesses = (db: ControlPlaneSqlite) =>
+  db
+    .select({ workerId: workers.worker_id, instanceId: workers.instance_id })
+    .from(workers)
+    .all()
+    .flatMap(({ workerId, instanceId }) => (instanceId === null ? [] : [{ workerId, instanceId }]));
 
 /** The online workers that list this workflow, as `name@version`, and this capability, by their ids. */
 export const workersOffering = (db: ControlPlaneSqlite, { workflow, capability }: { readonly workflow: string; readonly capability: string }): ReadonlyArray<string> =>

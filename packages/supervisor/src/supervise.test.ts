@@ -37,6 +37,7 @@ const machine = (over: Partial<SupervisionHost> = {}) => {
     run: (command, minutes) => Effect.as(note("run", command, String(minutes)), "it printed this"),
     write: (path, text) => note("write", path, text),
     edit: (path, before, after) => note("edit", path, before, after),
+    hasUnloaded: () => did.reduce((is, [what]) => what === "write" || what === "edit" || (is && what !== "load"), false),
     stop: (reason) => Effect.as(note("stop", reason), { byPerson: false }),
     load: ({ changed, commit = "", test = "" }) => Effect.as(note("load", changed, commit, test), { left: 2, elsewhere: ["laptop"] }),
     makeAgain: ({ run, fromStep, note: said }) => note("again", run, fromStep, said),

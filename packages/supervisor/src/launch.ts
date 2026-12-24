@@ -12,8 +12,14 @@ export const SUPERVISOR_QUEUE_ID = "factorify-supervisor";
 /** What a worker offers that has a factory's code and can load a change to it. */
 export const codeCapability = (factoryId: string): string => `code:${factoryId}`;
 
+/** The id of the worker that this one starts beside itself when agents look after its factories. It changes the code of both. */
+export const supervisorIdOf = (workerId: string): string => `${workerId}-supervisor`;
+
 /** How many changes one launch may load when the settings do not say. */
 export const DEFAULT_TRIES = 3;
+
+/** How many characters a person can tell it at a time. */
+export const MOST_TOLD = 4000;
 
 /** The names of a launch's steps: "look-1", "look-2". */
 export const LOOK = "look-";
@@ -77,7 +83,14 @@ export const News = Schema.Struct({
       /** What was changed in the code since it was stopped. */
       changed: Schema.optionalKey(Schema.String),
       /** The run that is made again to see whether a change holds, and how that stands. */
-      madeAgain: Schema.optionalKey(Schema.Struct({ run: Schema.String, status: Schema.String })),
+      madeAgain: Schema.optionalKey(
+        Schema.Struct({
+          run: Schema.String,
+          status: Schema.String,
+          /** Why no worker has taken it up yet. */
+          waitsBecause: Schema.optionalKey(Schema.String),
+        }),
+      ),
     }),
   ),
 });

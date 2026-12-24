@@ -16,16 +16,17 @@ import {
   planRunReset,
   sha256Hex,
 } from "@domains/factory-runs";
+import { workerProcesses } from "@domains/hosts";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite, inTransaction, refuse } from "@factorify/runtime";
 import type { SupervisorSettings } from "@factorify/sdk/factory-settings";
-import { DEFAULT_TRIES } from "@factorify/supervisor/launch";
+import { DEFAULT_TRIES, supervisorIdOf } from "@factorify/supervisor/launch";
 import { Effect } from "effect";
 import type { ControlPlaneDeps } from "../../platform/use-case";
 import { counted, sentence } from "../../platform/words";
 import { startFactoryFor, stopFactoryFor } from "../factory-stops";
 import { notify, type NotifyDeps } from "../notify";
 import { resetRun } from "../reset-run";
-import { newsOf } from "./news";
+import { type NEWS_DEPS, newsOf } from "./news";
 import { workersWithCode } from "./workers";
 
 /** The launch that a worker acts for. */
@@ -64,7 +65,7 @@ const holding = (db: ControlPlaneSqlite, { workerId, runId, attempt: number }: C
 const heldLaunch = (db: ControlPlaneSqlite, claimed: Claimed, needs: May): Effect.Effect<Held, ControlPlaneError> => inTransaction(db, (tx) => holding(tx, claimed, needs), "deferred");
 
 /** What is new of the factory since the last look that came to its end. */
-export const newsFor = (deps: Pick<ControlPlaneDeps, "db" | "annotations">, claimed: Claimed) =>
+export const newsFor = (deps: Pick<ControlPlaneDeps, (typeof NEWS_DEPS)[number]>, claimed: Claimed) =>
   Effect.gen(function* () {
     const { factoryId, launchedAt } = yield* heldLaunch(deps.db.orm, claimed, "tell");
     const since = yield* attempt("get", () => lookedUntil(deps.db.orm, factoryId) ?? findSupervisor(deps.db.orm, factoryId)?.first_seen_at ?? launchedAt);
@@ -141,10 +142,11 @@ export const recordChange = (deps: ActDeps, claimed: Claimed, { changeId, change
         return refuse("conflict", `You have loaded ${counted(tried, "change")} for this problem, which is as many as you may. Leave the factory stopped, and tell the person what you tried`);
       }
       const at = new Date().toISOString();
+      const behind = workerProcesses(tx).flatMap(({ workerId, instanceId }) => (supervisorIdOf(workerId) === claimed.workerId ? [] : [instanceId]));
       const words = commit === undefined ? changed : `${changed.replace(/\.$/, "")} (commit ${commit.slice(0, SHORT_SHA)})`;
       const { event } = appendFactoryEvent(
         tx,
-        makeFactoryEventEnvelope({ eventType: "supervisor_change_loaded", actor: "supervisor", runId, factoryId, occurredAt: at, payload: { changeId, changed, commit: commit ?? null } }),
+        makeFactoryEventEnvelope({ eventType: "supervisor_change_loaded", actor: "supervisor", runId, factoryId, occurredAt: at, payload: { changeId, changed, commit: commit ?? null, behind: JSON.stringify(behind) } }),
       );
       return { held, left: tries - tried - 1, event, whileStopped: noteChange(tx, factoryId, words), words };
     });

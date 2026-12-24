@@ -1,11 +1,11 @@
 /** This machine, which has the code of a factory, as the supervisor of that factory uses it. */
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { type AnswerOf, controlPlaneContracts, pathSegment } from "@factorify/application/control-plane/catalog";
 import { runProcess } from "@factorify/provider-core/node";
 import { StepContext, StepError } from "@factorify/sdk";
-import type { WorkflowRegistry } from "@factorify/sdk/engine";
+import { type WorkflowRegistry, workflowRegistry } from "@factorify/sdk/engine";
 import type { SupervisionHost } from "@factorify/supervisor";
 import { Effect, type Schema } from "effect";
 import { type ControlPlaneClient, isTransient, patiently, type RunHeld, type WorkerClientError } from "../client";
@@ -80,17 +80,28 @@ export const supervisionHost = (factory: SupervisedFactory, client: Client, regi
     });
 
   const looks = join(folder, ".factorify", "looks");
-  /** A folder for what a run made, which the project's own version control does not see. */
+  /** Make a folder among them, which the project's own version control does not see. */
+  const makePlace = (place: string) => {
+    mkdirSync(place, { recursive: true });
+    writeFileSync(join(looks, ".gitignore"), "*\n");
+  };
+  /** A folder for what a run made. */
   const placeFor = (run: string): Effect.Effect<string, StepError> => {
     const name = pathSegment(run);
     if (name === undefined) return Effect.fail(failed("no_such_run", `No run is called "${run}"`));
     return onDisk(() => {
       sweepStaleScratch([looks], SCRATCH_MAX_AGE_MS, Date.now());
       const place = join(looks, name);
-      mkdirSync(place, { recursive: true });
-      writeFileSync(join(looks, ".gitignore"), "*\n");
+      makePlace(place);
       return place;
     });
+  };
+
+  /** There from when its agent changes a file until it loads that, and not kept in memory: a worker that is started again has the change in use, and nobody was told of it. */
+  const unloaded = join(looks, `unloaded-${encodeURIComponent(factory.id)}`);
+  const noteUnloaded = () => {
+    makePlace(looks);
+    writeFileSync(unloaded, "");
   };
 
   /** Where each file that was fetched came from. One that is made again has the name of the one before. */
@@ -143,6 +154,7 @@ export const supervisionHost = (factory: SupervisedFactory, client: Client, regi
         onDisk(() => {
           mkdirSync(dirname(place), { recursive: true });
           writeFileSync(place, text);
+          noteUnloaded();
         }),
       ),
     edit: (path, before, after) =>
@@ -150,8 +162,12 @@ export const supervisionHost = (factory: SupervisedFactory, client: Client, regi
         const place = yield* inFolder(path);
         const parts = (yield* onDisk(() => readFileSync(place, "utf8"))).split(before);
         if (parts.length !== 2) return yield* failed("text_not_found_once", parts.length === 1 ? `${path} does not hold that text` : `${path} holds that text ${parts.length - 1} times. Give more of what is around it`);
-        yield* onDisk(() => writeFileSync(place, parts.join(after)));
+        yield* onDisk(() => {
+          writeFileSync(place, parts.join(after));
+          noteUnloaded();
+        });
       }),
+    hasUnloaded: () => existsSync(unloaded),
     stop: (reason) => asLaunch((launch) => client.stopSupervised({ ...launch, reason })),
     start: asLaunch(client.startSupervised),
     makeAgain: (again) => asLaunch((launch) => client.makeRunAgain({ ...launch, ...again })),
@@ -164,11 +180,15 @@ export const supervisionHost = (factory: SupervisedFactory, client: Client, regi
         }
         const unusable = (why: string) => failed("code_unusable", `The code from before stays in use, because this cannot be used: ${why}`);
         yield* Effect.mapError(factory.check, unusable);
+        const { workflows, use } = yield* Effect.mapError(factory.load, unusable);
+        // Whatever can be wrong with it is found before it counts, and before any of it is used.
+        yield* Effect.mapError(workflowRegistry(workflows), ({ message }) => unusable(message));
         // One id for however often it has to be said.
         const changeId = randomUUID();
         const { left, elsewhere } = yield* asLaunch((launch) => client.recordChange({ ...launch, changeId, changed, ...(commit === undefined ? {} : { commit }) }));
-        const workflows = yield* Effect.mapError(factory.load, unusable);
         yield* Effect.mapError(registry.renew(workflows), ({ message }) => unusable(message));
+        use();
+        yield* onDisk(() => rmSync(unloaded, { force: true }));
         return { left, elsewhere };
       }),
   };

@@ -10,7 +10,7 @@ const Run = Schema.NonEmptyString.annotate({ description: "The id of the run" })
 const Path = Schema.NonEmptyString.annotate({ description: "A path in your folder" });
 const Files = Schema.Array(Schema.NonEmptyString).annotate({ description: "Files that an earlier answer listed without a path because they are big, by their names, to fetch them too" });
 
-const NOT_LOADED = new StepError({ signature: "change_not_loaded", message: "You changed files that are not in use yet. Call load_change first, or put them back as they were with run_command and load that" });
+const NOT_LOADED = new StepError({ signature: "change_not_loaded", message: "You changed files and have not loaded them since. Call load_change first, or put them back as they were with run_command and load that" });
 
 const inUse = ({ left, elsewhere }: { readonly left: number; readonly elsewhere: ReadonlyArray<string> }): string =>
   [
@@ -18,19 +18,10 @@ const inUse = ({ left, elsewhere }: { readonly left: number; readonly elsewhere:
     ...(elsewhere.length === 0 ? [] : [`These workers have the code too, and go on with what they have until somebody brings it up to date there and starts them again: ${elsewhere.join(", ")}. Tell the person.`]),
   ].join(" ");
 
-/**
- * The machines whose agent has changed files since it last loaded them, for as long as their worker runs: when it is
- * started again, it loads what is there. Changes that an agent made with a command are not seen here.
- */
-const unloaded = new WeakSet<SupervisionHost>();
-
 /** The tools for one look, by how far its settings let it go. */
 export const toolsFor = (host: SupervisionHost, { may = "fix", test }: LaunchInput["supervisor"]): ReadonlyArray<Tool> => {
-  const changes = <A>(done: A) => Effect.sync(() => {
-    unloaded.add(host);
-    return done;
-  });
-  const loadedFirst = Effect.suspend(() => (unloaded.has(host) ? NOT_LOADED : Effect.void));
+  // One that may not change the code any more has no tool to load it with.
+  const loadedFirst = Effect.suspend(() => (may === "fix" && host.hasUnloaded() ? NOT_LOADED : Effect.void));
 
   const tell = [
     Tool("look_at_run", {
@@ -76,12 +67,12 @@ export const toolsFor = (host: SupervisionHost, { may = "fix", test }: LaunchInp
     Tool("write_file", {
       description: "Write a whole file: a new one, or in place of what it holds.",
       input: Schema.Struct({ path: Path, text: Schema.String }),
-      run: ({ path, text }) => Effect.flatMap(host.write(path, text), () => changes("It is written.")),
+      run: ({ path, text }) => Effect.as(host.write(path, text), "It is written."),
     }),
     Tool("edit_file", {
       description: "Replace one piece of a file. The old text must be in the file exactly once.",
       input: Schema.Struct({ path: Path, old_text: Schema.NonEmptyString, new_text: Schema.String }),
-      run: ({ path, old_text: before, new_text: after }) => Effect.flatMap(host.edit(path, before, after), () => changes("It is changed.")),
+      run: ({ path, old_text: before, new_text: after }) => Effect.as(host.edit(path, before, after), "It is changed."),
     }),
     Tool("load_change", {
       description: "Test and check the code as it is in your folder now, and have every run that is taken up from now on carried out with it. When it cannot be used, the code from before stays in use and you are told why.",
@@ -89,11 +80,7 @@ export const toolsFor = (host: SupervisionHost, { may = "fix", test }: LaunchInp
         changed: Schema.NonEmptyString.annotate({ description: "What you changed and why, in one sentence for the person" }),
         commit: Schema.optionalKey(Schema.NonEmptyString).annotate({ description: "The commit that holds it, where there is one" }),
       }),
-      run: (change) =>
-        Effect.map(host.load({ ...change, ...(test === undefined ? {} : { test }) }), (loaded) => {
-          unloaded.delete(host);
-          return inUse(loaded);
-        }),
+      run: (change) => Effect.map(host.load({ ...change, ...(test === undefined ? {} : { test }) }), inUse),
     }),
     Tool("make_again", {
       description: "Send a run of this factory back to one of its steps, which is then done again with everything after it. It is carried out also while the factory is stopped. A run that is under way cannot be sent back.",

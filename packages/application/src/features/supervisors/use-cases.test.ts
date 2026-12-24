@@ -2,21 +2,24 @@ import { findSupervisor, openStop } from "@domains/factories";
 import { recordExternalRef } from "@domains/factory-runs";
 import type { SupervisorSettings } from "@factorify/sdk/factory-settings";
 import { Effect } from "effect";
-import { describe, expect, it } from "vitest";
+import { test } from "@factorify/testing/testing";
+import { describe, expect } from "vitest";
 import { failureCode } from "../../platform/testing";
 import { later, t, useWorkflowTest } from "../../workflows/run-workflow/testing";
 import { addKeeper, begin, carryOut, film, inputOf, launches, loadFilms, looked, MINUTE, newest, openFilms, SUPERVISOR, sweep, sweepAfter, withoutSupervisor } from "../../workflows/supervision/testing";
 import { startFactory, stopFactory } from "../factories/use-cases";
+import { claimRun, deregisterWorker, registerWorker } from "../workers/use-cases";
 import { listAlerts } from "../studio/use-cases";
 import { endLaunch, getSupervisor, lookNow, makeRunAgain, readNews, readRun, recordChange, startSupervised, stopSupervised, tellPerson, turnSupervisor } from "./use-cases";
 
 useWorkflowTest();
 
-const test = <A, E>(name: string, body: () => Effect.Effect<A, E>) => it(name, () => Effect.runPromise(Effect.suspend(body)));
 const films = { factoryId: "films" };
 const standing = () => getSupervisor.run(t.deps, films);
 const titles = () => listAlerts.run(t.deps, films).pipe(Effect.map(({ alerts }) => alerts.map(({ title, needs_you }) => [title, needs_you === 1])));
 const refusal = <A, E extends { readonly message: string }>(effect: Effect.Effect<A, E>) => Effect.map(Effect.flip(effect), ({ message }) => message);
+
+const removeWorkers = (...ids: ReadonlyArray<string>) => Effect.forEach(ids, (workerId) => deregisterWorker.run(t.deps, { workerId }));
 
 /** A launch that is at its first look, and what its worker may ask with. */
 const working = (supervisor: SupervisorSettings = SUPERVISOR) =>
@@ -204,6 +207,38 @@ describe("what a supervisor does through its worker", () => {
     yield* again;
     expect(yield* (yield* t.take("one")).finish()).toBe("passed");
     yield* startSupervised.run(t.deps, claimed);
+  }));
+
+  // @spec INV-WF-134
+  test("has the film made again only by a worker that has the change, and hears why while there is none", () => Effect.gen(function* () {
+    yield* openFilms();
+    yield* film("one", { score: 40 });
+    const worker = (workerId: string, instanceId: string) => registerWorker.run(t.deps, { workerId, instanceId, hostSlug: "host", name: workerId, capabilities: [], workflows: ["article@1"] });
+    const claims = (workerId: string, instanceId: string) => Effect.map(claimRun.run(t.deps, { workerId, instanceId }), ({ job }) => job?.id);
+    yield* worker("desk", "desk-1");
+    yield* worker("laptop", "laptop-1");
+    yield* addKeeper("desk-supervisor");
+    yield* sweepAfter(30);
+    const { runId, attempt } = yield* t.take(newest(), "desk-supervisor");
+    const claimed = { workerId: "desk-supervisor", runId, attempt };
+    yield* stopSupervised.run(t.deps, { ...claimed, reason: "The captions run into each other" });
+    yield* recordChange.run(t.deps, { ...claimed, changeId: "a", changed: "Numbers stay together" });
+    yield* makeRunAgain.run(t.deps, { ...claimed, run: "one", fromStep: "write", note: "Keep the numbers together" });
+
+    yield* removeWorkers("w1", "desk");
+    expect(yield* claims("laptop", "laptop-1")).toBeUndefined();
+    const { stopped } = yield* readNews.run(t.deps, claimed);
+    expect(stopped?.madeAgain).toEqual({
+      run: "one",
+      status: "queued",
+      waitsBecause: "It is to show that the last change of its code holds, so it goes only to a worker with that change. The code from before is still on: laptop (host).",
+    });
+    // The one that it was changed on, also after a restart, or any that was started since.
+    yield* worker("desk", "desk-2");
+    expect((yield* readNews.run(t.deps, claimed)).stopped?.madeAgain?.waitsBecause).toBe("Nothing is in its way: the next worker that asks for work takes it.");
+    yield* removeWorkers("desk");
+    yield* worker("laptop", "laptop-2");
+    expect(yield* claims("laptop", "laptop-2")).toBe("one");
   }));
 
   // @spec INV-WF-118

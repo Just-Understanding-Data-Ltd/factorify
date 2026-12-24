@@ -6,10 +6,10 @@ import { and, asc, desc, eq, gt, gte, inArray, isNotNull, like, lte, max, min, n
 import { Option, Schema } from "effect";
 import { type Span, SUPERVISOR_FACTORY_ID } from "@domains/factory-runs";
 import { factoryEvents, factoryRuns, workflowJournal } from "@domains/factory-runs/schema";
-import type { ControlPlaneSqlite } from "@factorify/runtime";
+import { type ControlPlaneSqlite, decodeStrings } from "@factorify/runtime";
 import { NOTE_MARK } from "@factorify/sdk/protocol";
 import { LaunchInput, Look, LOOK } from "@factorify/supervisor/launch";
-import { openStop } from "./factory-stops";
+import { type FactoryStopRow, letThrough, openStop } from "./factory-stops";
 
 const isLaunchFor = (factoryId: string): SQL | undefined =>
   and(eq(factoryRuns.factory_id, SUPERVISOR_FACTORY_ID), sql`json_extract(${factoryRuns.manifest_json}, '$.payload.factoryId') = ${factoryId}`);
@@ -141,3 +141,20 @@ export const isChangeOnRecord = (db: ControlPlaneSqlite, factoryId: string, chan
     )
     .limit(1)
     .get() !== undefined;
+
+/**
+ * Whom the run is kept from that is to show that a change holds, with those that it starts: the worker processes that
+ * had the code from before when the change was loaded. Undefined while a stop lets no such run through.
+ */
+export const trialOfChange = (db: ControlPlaneSqlite, stop: FactoryStopRow): { readonly runId: string; readonly keptFrom: ReadonlyArray<string> } | undefined => {
+  const runId = letThrough(stop);
+  if (runId === null || stop.changed === null) return undefined;
+  const last = db
+    .select({ behind: sql`json_extract(${factoryEvents.payload_json}, '$.behind')`.mapWith(String) })
+    .from(factoryEvents)
+    .where(and(eq(factoryEvents.factory_id, stop.factory_id), eq(factoryEvents.event_type, "supervisor_change_loaded")))
+    .orderBy(desc(factoryEvents.occurred_at), desc(sql`rowid`))
+    .limit(1)
+    .get();
+  return { runId, keptFrom: Option.getOrElse(decodeStrings(last?.behind), () => []) };
+};

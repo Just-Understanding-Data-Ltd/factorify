@@ -37,12 +37,14 @@ const open = async ({ answers, factory = {} }: { readonly answers?: Answers; rea
   const folder = tempDir();
   const cp = await fakeControlPlane(answers);
   const registry: WorkflowRegistry = await run(workflowRegistry([films("old")]));
-  const host = supervisionHost(
-    { id: "films", folder, tools: () => [], check: Effect.void, load: Effect.sync(() => [films("new")]), ...factory },
-    makeControlPlaneClient({ baseUrl: cp.url, bearerToken: "t", workerId: "desk-supervisor" }),
-    registry,
-  );
-  return { folder, host, cp, inUse: () => registry.find({ name: "films", version: 1 }), before: registry.find({ name: "films", version: 1 }) };
+  /** The host of a worker that is started on this folder, for this factory. */
+  const again = (id: string) =>
+    supervisionHost(
+      { id, folder, tools: () => [], check: Effect.void, load: Effect.sync(() => ({ workflows: [films("new")], use: () => undefined })), ...factory },
+      makeControlPlaneClient({ baseUrl: cp.url, bearerToken: "t", workerId: "desk-supervisor" }),
+      registry,
+    );
+  return { folder, host: again("films"), again, cp, inUse: () => registry.find({ name: "films", version: 1 }), before: registry.find({ name: "films", version: 1 }) };
 };
 
 describe("a command of a supervisor", () => {
@@ -85,6 +87,23 @@ describe("a file that a supervisor changes", () => {
 });
 
 describe("a change that a supervisor loads", () => {
+  // Its worker may end in between, and has the change in use when it is started again, which nobody was told of.
+  // @spec INV-WF-138
+  it("is asked for until it is loaded, also by a worker that was started since, and seen by nobody's version control", async () => {
+    const { folder, host, again } = await open({ answers: (operation) => (operation === "record-change" ? { body: { left: 2, elsewhere: [] } } : undefined) });
+    git(folder, "init", "-q");
+    expect(host.hasUnloaded()).toBe(false);
+    await run(asStep(host.write("captions.ts", "a")));
+    expect([host.hasUnloaded(), again("films").hasUnloaded(), again("clips").hasUnloaded()]).toEqual([true, true, false]);
+    expect(git(folder, "status", "--porcelain")).toBe("?? captions.ts");
+    await failureOf(asStep(host.load({ changed: "x", test: "exit 1" })));
+    expect(host.hasUnloaded()).toBe(true);
+    await run(asStep(host.load({ changed: "x" })));
+    expect([host.hasUnloaded(), again("films").hasUnloaded()]).toEqual([false, false]);
+    await run(asStep(host.edit("captions.ts", "a", "b")));
+    expect(again("films").hasUnloaded()).toBe(true);
+  });
+
   // @spec INV-WF-119
   it("is tested, checked, counted and only then used, by the worker that carries the factory's runs out", async () => {
     const order: Array<string> = [];
@@ -92,7 +111,7 @@ describe("a change that a supervisor loads", () => {
       check: Effect.sync(() => void order.push("check")),
       load: Effect.sync(() => {
         order.push("load");
-        return [films("new")];
+        return { workflows: [films("new")], use: () => void order.push("use") };
       }),
     };
     const { folder, host, cp, inUse, before } = await open({
@@ -104,7 +123,7 @@ describe("a change that a supervisor loads", () => {
       },
     });
     expect(await run(asStep(host.load({ changed: "Numbers stay together", commit: "abc", test: "touch tested" })))).toEqual({ left: 2, elsewhere: ["laptop-supervisor"] });
-    expect(order).toEqual(["check", "count, tested: true", "load"]);
+    expect(order).toEqual(["check", "load", "count, tested: true", "use"]);
     expect(inUse()).not.toBe(before);
     expect(cp.calls.at(-1)?.path).toBe("/v1/workers/desk-supervisor/supervision/record-change");
     expect(cp.sent("record-change")).toMatchObject([{ runId: "run_look_1", attempt: 3, changed: "Numbers stay together", commit: "abc" }]);
@@ -116,6 +135,16 @@ describe("a change that a supervisor loads", () => {
     expect((await failureOf(asStep(host.load({ changed: "x" })))).message).toContain("rubric films (passThreshold) differs");
     expect(cp.sent("record-change")).toEqual([]);
     expect(inUse()).toBe(before);
+  });
+
+  // @spec INV-WF-119
+  it("is neither used nor counted when its workflows cannot take the place of those in use, and neither are its tools", async () => {
+    let inUseNow = 0;
+    const load = Effect.succeed({ workflows: [films("a"), films("b")], use: () => void (inUseNow += 1) });
+    const { host, cp, inUse, before } = await open({ factory: { load } });
+    expect((await failureOf(asStep(host.load({ changed: "x" })))).message).toBe("The code from before stays in use, because this cannot be used: Two workflows are films@1. Rename one, or raise its version");
+    expect(cp.sent("record-change")).toEqual([]);
+    expect([inUseNow, inUse()]).toEqual([0, before]);
   });
 
   it("is not used when the control plane refuses it, which is told in its own words", async () => {

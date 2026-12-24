@@ -9,6 +9,7 @@ import { diagnoseRun } from "../../workflows/diagnosis/run-diagnosis";
 import { findFactory } from "../../workflows/find-factory";
 import * as held from "../../workflows/supervision/held";
 import { attendFactory, noteAsk, SUPERVISION_DEPS } from "../../workflows/supervision/launching";
+import { NEWS_DEPS } from "../../workflows/supervision/news";
 import * as contract from "./contract";
 
 const LAUNCHES = 20;
@@ -16,9 +17,8 @@ const LAUNCHES = 20;
 const LOOKS = 200;
 
 const READ_DEPS = ["db", "factoryDefinitions", "configStore", "dispatch", "workerRegistry", "instrumentation"] as const;
-const OPERATOR_DEPS = [...SUPERVISION_DEPS, "dispatch", "workerRegistry"] as const;
 type ReadDeps = Pick<ControlPlaneDeps, (typeof READ_DEPS)[number]>;
-type OperatorDeps = Pick<ControlPlaneDeps, (typeof OPERATOR_DEPS)[number]>;
+type OperatorDeps = Pick<ControlPlaneDeps, (typeof SUPERVISION_DEPS)[number]>;
 
 /** A factory that somebody looks after, or how it gets one. */
 const findSupervised = (deps: Pick<ControlPlaneDeps, "factoryDefinitions">, factoryId: string) =>
@@ -92,7 +92,7 @@ export const getSupervisor = useCase({
 
 export const lookNow = useCase({
   ...contract.lookNow,
-  deps: OPERATOR_DEPS,
+  deps: SUPERVISION_DEPS,
   run: (deps, { factoryId, message = "" }) =>
     Effect.gen(function* () {
       yield* findSupervised(deps, factoryId);
@@ -107,7 +107,7 @@ export const lookNow = useCase({
 
 export const endLaunch = useCase({
   ...contract.endLaunch,
-  deps: OPERATOR_DEPS,
+  deps: SUPERVISION_DEPS,
   run: (deps, { factoryId, reason }) =>
     Effect.gen(function* () {
       yield* findFactory(deps, factoryId);
@@ -118,7 +118,7 @@ export const endLaunch = useCase({
 
 export const turnSupervisor = useCase({
   ...contract.turnSupervisor,
-  deps: OPERATOR_DEPS,
+  deps: SUPERVISION_DEPS,
   run: (deps, { factoryId, on }) =>
     Effect.gen(function* () {
       yield* findSupervised(deps, factoryId);
@@ -146,7 +146,7 @@ const done = Effect.as({ ok: true as const });
 
 export const readNews = useCase({
   ...contract.readNews,
-  deps: ["db", "annotations"],
+  deps: NEWS_DEPS,
   run: (deps, claimed) => held.newsFor(deps, claimed),
 });
 

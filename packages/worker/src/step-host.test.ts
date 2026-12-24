@@ -1193,11 +1193,41 @@ describe("publishing a file", { timeout: 30_000 }, () => {
     const r2 = await openFakeR2();
     r2.behaviour.refuse = () => 503;
     vi.stubGlobal("fetch", r2.fetch);
-    const { step } = await claimed({ r2: true });
+    const { step } = await claimed({ r2: true, retryBaseMs: 1 });
     const { publishFile, folder } = await step("page");
     writeFileSync(join(folder, "page.md"), "# Tea");
     expect(await failureOf(publishFile("page.md"))).toMatchObject({ signature: "r2_backup_failed", retryable: true });
     expect(readFileSync(join(folder, "page.md"), "utf8")).toBe("# Tea");
+  });
+
+  // Another try does the whole step again, and what an agent or a program in it was paid for.
+  // @spec INV-WF-142
+  it("is sent again when R2 is away for a moment, and not when R2 refuses the key", async () => {
+    const r2 = await openFakeR2();
+    vi.stubGlobal("fetch", r2.fetch);
+    const { step } = await claimed({ r2: true, retryBaseMs: 1 });
+    const { publishFile, folder } = await step("page");
+    writeFileSync(join(folder, "page.md"), "# Tea");
+    r2.behaviour.refuse = () => (r2.requests.length < 4 ? 503 : undefined);
+    expect((await run(publishFile("page.md"))).uri).toMatch(/^r2:/);
+    expect(r2.uploads()).toHaveLength(4);
+
+    r2.behaviour.refuse = () => 403;
+    const refused = await failureOf(publishFile("page.md"));
+    expect(refused.message).toBe('Could not upload "page.md": R2 PUT returned HTTP 403. Check the R2 key, and that it may use the bucket "media"');
+    expect(refused.retryable).toBeUndefined();
+    expect(r2.uploads()).toHaveLength(5);
+  });
+
+  // @spec INV-WF-142
+  it("is sent again for as long as a step's outcome is, when the control plane is away", async () => {
+    const { step } = await claimed({ retryBaseMs: 1 });
+    const { publishFile, folder } = await step("page");
+    writeFileSync(join(folder, "page.md"), "# Tea");
+    let sent = 0;
+    interceptFetch((url) => (url.includes("/files/") && (sent += 1) <= 6 ? new Response("", { status: 503 }) : undefined));
+    expect((await run(publishFile("page.md"))).bytes).toBe(5);
+    expect(sent).toBe(7);
   });
 
   // An attempt that has lost its lease may still be uploading when its replacement publishes.

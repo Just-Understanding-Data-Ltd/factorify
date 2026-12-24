@@ -6,6 +6,9 @@ import type { ControlPlaneDeps } from "../platform/use-case";
 
 type Deps = Pick<ControlPlaneDeps, "db" | "auditLog" | "instrumentation" | "bus">;
 
+/** The kind of notification that says a factory is stopped and stays so. */
+export const LEFT_STOPPED = "supervisor_left_stopped";
+
 /** Who did it, and with which run when that was its supervisor. */
 const byWhom = (actor: StopActor) => (actor.by === "supervisor" ? { by: actor.by, runId: actor.runId } : { by: actor.by });
 
@@ -41,11 +44,12 @@ const whyNot = (factoryId: string, refusal: StartRefusal): string => {
   }
 };
 
-/** Start a factory again. Its supervisor does so only with proof that what it changed holds (INV-DISPATCH-097). */
-export const startFactoryFor = (deps: Deps, { factoryId, ...actor }: StopActor & { readonly factoryId: string }) =>
+/** Start a factory again, which is what its notifications of being stopped ask for. Its supervisor does so only with proof that what it changed holds (INV-DISPATCH-097). */
+export const startFactoryFor = (deps: Deps & Pick<ControlPlaneDeps, "alerts">, { factoryId, ...actor }: StopActor & { readonly factoryId: string }) =>
   Effect.gen(function* () {
     const out = yield* inTransaction(deps.db.orm, (tx) => startFactory(tx, { factoryId, at: new Date().toISOString(), ...actor }));
     if ("refused" in out) return yield* refuse("conflict", whyNot(factoryId, out));
     yield* onRecord(deps, "started", factoryId, actor, { changed: out.started.changed });
+    if ((yield* deps.alerts.settle({ factoryId, kind: LEFT_STOPPED })) > 0) deps.bus.emit("notification.read", {});
     return stopOf(out.started);
   });
