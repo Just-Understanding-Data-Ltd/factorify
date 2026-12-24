@@ -5,7 +5,7 @@
  * and billed.
  */
 import { and, asc, eq, gte, inArray, lt, or, sql } from "drizzle-orm";
-import { Array as Arr, Effect, Option, Schema } from "effect";
+import { Array as Arr, Effect, Schema } from "effect";
 import {
   type Cost,
   costOfNote,
@@ -22,7 +22,7 @@ import {
   usageOfRuns,
   within,
 } from "@domains/spend";
-import { attempt, type ControlPlaneError, type ControlPlaneSqlite, decodeStrings } from "@factorify/runtime";
+import { attempt, type ControlPlaneError, type ControlPlaneSqlite, parseStrings } from "@factorify/runtime";
 import { isNote, stepOfEntry } from "@factorify/sdk/protocol";
 import { eventTypeInRun } from "./factory-event-log";
 import type { FactoryEventType } from "./instrumentation-schema";
@@ -73,7 +73,7 @@ const EventRows = Schema.Array(
 );
 type EventRow = (typeof EventRows.Type)[number];
 
-const keysThrownAway = ({ thrownAway }: EventRow): ReadonlyArray<string> => Option.getOrElse(decodeStrings(thrownAway), () => []);
+const keysThrownAway = ({ thrownAway }: EventRow): ReadonlyArray<string> => parseStrings(thrownAway);
 
 /** These events of these runs, in the order they were written. Not those that a program outside reported. */
 const eventsOf = (db: ControlPlaneSqlite, runIds: ReadonlyArray<string>): ReadonlyArray<EventRow> =>

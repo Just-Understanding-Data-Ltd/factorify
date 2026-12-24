@@ -551,7 +551,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
       ),
     );
 
-  /** A review that nobody could send back as it says is found here, and not by the reviewer who tries. */
+  /** Ends the run when a review names a step to go back to that there is none of, before anybody is asked. */
   const checkRewind = (asked: Wait): Effect.Effect<void> =>
     Effect.gen(function* () {
       if (asked.kind !== "review" || asked.rewindTo === undefined) return;

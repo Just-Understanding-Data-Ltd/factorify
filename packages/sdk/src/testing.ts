@@ -218,12 +218,12 @@ export const testWorkflow = <I, O>(workflow: Workflow<I, O>, options: TestOption
         Effect.gen(function* () {
           let left = Duration.toMillis(duration);
           // From one timer to the next, since what the run does then may set another.
-          for (let next = memory.untilNextTimer(); next !== undefined && next <= left; next = memory.untilNextTimer()) {
-            const ms = next;
-            yield* after(() => memory.passTime(ms));
-            left -= ms;
+          for (;;) {
+            const next = memory.untilNextTimer();
+            if (next === undefined || next > left) return yield* after(() => memory.passTime(left));
+            yield* after(() => memory.passTime(next));
+            left -= next;
           }
-          return yield* after(() => memory.passTime(left));
         }),
       rerun: after(memory.rerun),
     };

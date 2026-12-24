@@ -158,7 +158,6 @@ describe("a file that cannot be saved", () => {
     expect(notes.spent()).toBe(900);
   });
 
-  // Some servers answer 200 with a message or a sign-in page, and a gateway may answer it with nothing at all.
   // @spec INV-WF-143
   it.each([
     ["a message", `{"error":"no credit left"}`],
@@ -171,7 +170,6 @@ describe("a file that cannot be saved", () => {
     expect(notes.spent()).toBe(250);
   });
 
-  // Another try would pay for another job, though it is the account that needs a look.
   // @spec INV-WF-143
   it("fails for good when a page still stood at the address of a file that was paid for at once", async () => {
     let asked = 0;

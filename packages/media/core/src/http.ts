@@ -27,7 +27,7 @@ export interface ProviderAnswer {
 }
 
 const MAX_TOLD_CHARS = 500;
-/** The request never left this machine: there was no connection, or not to whom it was meant for. */
+/** The request was never sent: there was no connection, or no proof of who was at the other end. */
 const NEVER_SENT = [
   "ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "ENETUNREACH", "EHOSTUNREACH", "UND_ERR_CONNECT_TIMEOUT",
   "CERT_HAS_EXPIRED", "CERT_NOT_YET_VALID", "DEPTH_ZERO_SELF_SIGNED_CERT", "SELF_SIGNED_CERT_IN_CHAIN", "UNABLE_TO_GET_ISSUER_CERT_LOCALLY",

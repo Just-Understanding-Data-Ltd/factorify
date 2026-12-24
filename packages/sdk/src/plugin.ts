@@ -66,7 +66,7 @@ export const definePlugin = ({ id, name = inWords(id), version = "1.0.0", factor
       ...(supervisor ? supervised(supervisor) : {}),
       ...(previousWorkflows.length > 0 ? { previousWorkflows } : {}),
     })),
-    // A rubric that several factories share is listed once. Two that judge by something else are both listed, so that whoever loads them can tell of it.
+    // A rubric that several factories share is listed once. Two with one id that differ are both listed, so that loading them says so.
     rubrics: [
       ...new Map(
         whole.map(({ rubric: { criteria, passMark, ...rubric } }) => {

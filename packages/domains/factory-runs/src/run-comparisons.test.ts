@@ -255,7 +255,7 @@ describe("a run that has gone on since it was compared", () => {
     if (how === "was made anew") expect(await test.open("r1", "r2")).not.toBe(id);
   });
 
-  // Whoever was comparing the two has written about A and about B.
+  // A reviewer may have written about A and B already.
   // @spec INV-DUR-032
   it("is on the side that it was on when the two are opened again", async () => {
     const test = setup();
