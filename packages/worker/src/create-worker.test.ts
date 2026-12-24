@@ -398,7 +398,8 @@ describe("a run of a typed workflow", () => {
 
   // @spec INV-DISPATCH-016, INV-WF-040
   it("tells what a worker that was killed still owed when it starts again, and tells it once", async () => {
-    const killed = await shift({ jobs: [claimedRun("run_a")], engine: paidStep(Effect.never) });
+    const answers: Answers = (operation) => (operation === "stop-step" ? { body: { recorded: true } } : undefined);
+    const killed = await shift({ jobs: [claimedRun("run_a")], engine: paidStep(Effect.never), answers });
     await killed.until(() => expect(killed.cp.sent("start-step")).toHaveLength(1));
     await new Promise((resolve) => setTimeout(resolve, 200));
     // Nothing of the first worker's end is seen by the second, as after SIGKILL.

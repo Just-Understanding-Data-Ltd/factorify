@@ -52,11 +52,22 @@ export class WorkerClientError extends Data.TaggedError("WorkerClientError")<{
 export const isTransient = ({ status, undecodable }: WorkerClientError): boolean =>
   undecodable === undefined ? status === undefined || isPassingStatus(status) : undecodable === "answer";
 
-/** Repeat a call that is safe to repeat through a short outage of the control plane. The first wait is `baseMs`, and each one after it is twice as long. */
+/**
+ * Repeat a call that is safe to repeat through a short outage of the control plane. The first wait is `baseMs`, and each
+ * one after it is twice as long. An answer that this worker cannot read may be from something between the two, such as a
+ * proxy. When it is JSON it is asked for twice more only: a newer control plane gives the same every time. With
+ * `whenUnreadable: "fail"` it is not asked for again at all, as at the start, when the address may be a wrong one.
+ */
 export const patiently = <A>(
   call: Effect.Effect<A, WorkerClientError>,
-  { baseMs = 500, times = 4 }: { readonly baseMs?: number; readonly times?: number } = {},
-): Effect.Effect<A, WorkerClientError> => Effect.retry(call, { schedule: Schedule.exponential(baseMs), times, while: (error) => !error.undecodable && isTransient(error) });
+  { baseMs = 500, times = 4, whenUnreadable }: { readonly baseMs?: number; readonly times?: number; readonly whenUnreadable?: "fail" } = {},
+): Effect.Effect<A, WorkerClientError> =>
+  Effect.suspend(() => {
+    let unreadable = 0;
+    const isWorthAnother = (error: WorkerClientError) =>
+      isTransient(error) && (error.undecodable === undefined || whenUnreadable !== "fail") && (error.answer === undefined || (unreadable += 1) <= 2);
+    return Effect.retry(call, { schedule: Schedule.exponential(baseMs), times, while: isWorthAnother });
+  });
 
 /** How the outcome of paid work is repeated: about a minute at the 1 s default, so a short outage costs nothing. */
 export const outcomeRetries = (baseMs = 1000) => ({ baseMs, times: 6 });

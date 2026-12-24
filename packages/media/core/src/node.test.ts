@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
 import { run, serve, tempDir } from "@factorify/testing/testing";
 import { describe, expect, it } from "vitest";
 import { makeMedia, type MediaSite } from "./node";
@@ -168,6 +169,26 @@ describe("a file that cannot be saved", () => {
     const { attempt, notes } = stepWith(sending(provider, () => ({ content: { bytes: new TextEncoder().encode(said) }, mimeType: "image/png", costMillicents: 250 })));
     expect(await run(Effect.flip(attempt()(picture)))).toMatchObject({ signature: "media_not_a_file", retryable: false, charged: "maybe" });
     expect(notes.spent()).toBe(250);
+  });
+
+  // Another try would pay for another job, though it is the account that needs a look.
+  // @spec INV-WF-143
+  it("fails for good when a page still stood at the address of a file that was paid for at once", async () => {
+    let asked = 0;
+    const url = await serve((_, res) => {
+      asked += 1;
+      res.end("<title>Sign in</title>");
+    });
+    const { attempt } = stepWith(linking(url).provider);
+    const lost = await Effect.runPromise(
+      Effect.gen(function* () {
+        const making = yield* Effect.forkChild(Effect.flip(attempt()(picture)));
+        while (making.pollUnsafe() === undefined) yield* Effect.andThen(TestClock.withLive(Effect.sleep(5)), TestClock.adjust("20 seconds"));
+        return yield* Fiber.join(making);
+      }).pipe(Effect.provide(TestClock.layer())),
+    );
+    expect(lost).toMatchObject({ signature: "media_not_a_file", retryable: false, charged: "maybe" });
+    expect(asked).toBe(5);
   });
 
   // @spec INV-WF-143

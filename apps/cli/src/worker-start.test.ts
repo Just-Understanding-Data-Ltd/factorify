@@ -96,6 +96,8 @@ describe("factorify worker start", () => {
     expect(cp.registered[0]?.body).toContain('"name":"Render box"');
     await run(["--name", "Kitchen"], { ...env, FACTORIFY_WORKER_NAME: "Render box" }, cp.url);
     expect(cp.registered[1]?.body).toContain('"name":"Kitchen"');
+    await run(["--name", "夜"], { ...env, FACTORIFY_WORKER_ID: "studio-one" }, cp.url);
+    expect(cp.registered[2]?.body).toContain('"name":"夜"');
   });
 
   it("refuses an interval that would make it ask without a pause, or never", async () => {

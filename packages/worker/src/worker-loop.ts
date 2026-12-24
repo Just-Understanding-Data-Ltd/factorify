@@ -116,7 +116,7 @@ export const startWorker = (opts: WorkerLoopOptions) =>
           return Effect.logWarning(`${opts.controlPlaneUrl} does not answer yet (${error.message}); trying for about two minutes`);
         }),
       ),
-      { times: 8 },
+      { times: 8, whenUnreadable: "fail" },
     );
     yield* client
       .emitEvent({
@@ -138,30 +138,30 @@ export const startWorker = (opts: WorkerLoopOptions) =>
     const sendHeartbeat = () => {
       if (heartbeatRunning) return Effect.void;
       heartbeatRunning = true;
-      const load = readHostLoad();
-      queues.look(load);
-      return client
-        .heartbeat({
-          inFlight,
-          cwnd: queues.limit(),
-          ramFreeGb: load.ramFreeGb,
-          swapUsedMb: load.swapUsedMb,
-          diskFreeGb: load.diskFreeGb,
-          load: {
-            queues: queues.report(),
-            cpuBusy: load.cpuBusy,
-            gpuBusy: load.gpuBusy,
-            gpuMemoryFull: load.gpuMemoryFull,
-            gpuMemoryTotalGb: load.gpuMemoryTotalGb,
-          },
-        })
-        .pipe(
-          // Only auto-re-register on HTTP 404 (never un-drain a worker on transient 5xx!), and not when it is
-          // this worker that has just deregistered.
-          Effect.catch((err) => (err.status === 404 && !draining ? registerAgain : Effect.void)),
-          Effect.ensuring(Effect.sync(() => { heartbeatRunning = false; })),
-          Effect.ignore,
-        );
+      return readHostLoad.pipe(
+        Effect.flatMap((load) => {
+          queues.look(load);
+          return client.heartbeat({
+            inFlight,
+            cwnd: queues.limit(),
+            ramFreeGb: load.ramFreeGb,
+            swapUsedMb: load.swapUsedMb,
+            diskFreeGb: load.diskFreeGb,
+            load: {
+              queues: queues.report(),
+              cpuBusy: load.cpuBusy,
+              gpuBusy: load.gpuBusy,
+              gpuMemoryFull: load.gpuMemoryFull,
+              gpuMemoryTotalGb: load.gpuMemoryTotalGb,
+            },
+          });
+        }),
+        // Only auto-re-register on HTTP 404 (never un-drain a worker on transient 5xx!), and not when it is
+        // this worker that has just deregistered.
+        Effect.catch((err) => (err.status === 404 && !draining ? registerAgain : Effect.void)),
+        Effect.ensuring(Effect.sync(() => { heartbeatRunning = false; })),
+        Effect.ignore,
+      );
     };
 
     const owedSpend = makeOwedSpendStore(opts.controlPlaneUrl, opts.workerId);

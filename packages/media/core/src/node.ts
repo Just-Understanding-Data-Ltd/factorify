@@ -82,6 +82,7 @@ const priced = (millicents: number | undefined): number | undefined =>
   millicents !== undefined && Number.isFinite(millicents) && millicents >= 0 ? Math.ceil(millicents) : undefined;
 
 const FILE_GONE = "media_file_gone";
+const NOT_A_FILE = "media_not_a_file";
 const isGone = ({ signature }: MediaProviderError): boolean => signature === FILE_GONE;
 
 const DOWNLOAD_TIMEOUT_MS = 20 * 60_000;
@@ -198,7 +199,7 @@ export const makeMedia = <E>(site: MediaSite<E>) => {
       else yield* download(content.url, content.headers ?? {}, part);
       if (yield* onDisk("read the file", () => isNoFile(part))) {
         return yield* new MediaProviderError({
-          signature: "media_not_a_file",
+          signature: NOT_A_FILE,
           message: `${providerId} said that all was well, but sent a message, a web page or nothing in place of the ${mimeType} file. Look at the account there before you pay for it again`,
           retryable: !("bytes" in content),
           charged: "no",
@@ -252,7 +253,8 @@ export const makeMedia = <E>(site: MediaSite<E>) => {
               Effect.flatMap((path) => Effect.map(hashOf(path), (hash) => ({ path, sha256: hash }))),
               Effect.match({
                 onSuccess: (file): JobNote => ({ state: "made", ...file, ...(requestId === undefined ? {} : { requestId }), costMillicents }),
-                onFailure: ({ signature, message, retryable }): JobNote => ({ state: "lost", signature, message, retryable }),
+                // Another try pays for another job.
+                onFailure: ({ signature, message, retryable }): JobNote => ({ state: "lost", signature, message, retryable: retryable && signature !== NOT_A_FILE }),
               }),
               Effect.map((value): Started => ({ value, cost: cost(costMillicents) })),
             );

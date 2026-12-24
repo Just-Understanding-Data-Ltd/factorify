@@ -1,6 +1,7 @@
 import { statfsSync } from "node:fs";
 import { cpus, freemem, totalmem } from "node:os";
 import type { HostLoad } from "@factorify/application/control-plane/worker";
+import { Effect } from "effect";
 import { makeGpuLoadReader, output, textIn } from "./gpu-load";
 
 /** Swap in use, from macOS's `sysctl vm.swapusage` or Linux's /proc/meminfo. */
@@ -14,8 +15,7 @@ export const parseSwapUsedMb = (text: string): number => {
 const toGb = (bytes: number): number => Number((bytes / 1024 ** 3).toFixed(2));
 
 /** What macOS would give a program that asked, which is more than it calls free. */
-const freeOnMac = (): number | undefined => {
-  const said = output("vm_stat", []);
+const freeOnMac = (said: string | undefined): number | undefined => {
   if (said === undefined) return undefined;
   const pageSize = Number(/page size of (\d+) bytes/.exec(said)?.[1] ?? 16_384);
   const pages = (kind: string) => Number(new RegExp(`Pages ${kind}:\\s+(\\d+)\\.`).exec(said)?.[1] ?? 0);
@@ -32,14 +32,15 @@ const freeOnDisk = (): number => {
 };
 
 /** Free memory, swap and disk, without touching a folder macOS asks permission for. */
-const readMemoryAndDisk = () => {
-  const isMac = process.platform === "darwin";
-  return {
-    ramFreeGb: toGb((isMac ? freeOnMac() : undefined) ?? freemem()),
+const makeMemoryAndDiskReader = () => {
+  const nothing = Effect.succeed(undefined);
+  const [vmStat, swapUsage] = process.platform === "darwin" ? [output("vm_stat", []), output("sysctl", ["vm.swapusage"])] : [nothing, nothing];
+  return Effect.map(Effect.all([vmStat, swapUsage], { concurrency: "unbounded" }), ([free, swap]) => ({
+    ramFreeGb: toGb(freeOnMac(free) ?? freemem()),
     ramTotalGb: toGb(totalmem()),
-    swapUsedMb: parseSwapUsedMb((isMac ? output("sysctl", ["vm.swapusage"]) : textIn("/proc/meminfo")) ?? ""),
+    swapUsedMb: parseSwapUsedMb(swap ?? textIn("/proc/meminfo") ?? ""),
     diskFreeGb: toGb(freeOnDisk()),
-  };
+  }));
 };
 
 const cpuTimes = () => {
@@ -53,14 +54,13 @@ const cpuTimes = () => {
 };
 
 /** Reads the host's load; the processor's share is what it did since the last reading. */
-export const makeHostLoadReader = () => {
+export const makeHostLoadReader = (): Effect.Effect<HostLoad & { readonly diskFreeGb: number }> => {
   let before = cpuTimes();
-  const readGpuLoad = makeGpuLoadReader();
-  return (): HostLoad & { readonly diskFreeGb: number } => {
+  return Effect.map(Effect.all([makeMemoryAndDiskReader(), makeGpuLoadReader()], { concurrency: "unbounded" }), ([memoryAndDisk, gpu]) => {
     const now = cpuTimes();
     const elapsed = now.total - before.total;
     const cpuBusy = elapsed > 0 ? 1 - (now.idle - before.idle) / elapsed : 0;
     before = now;
-    return { ...readMemoryAndDisk(), cpuBusy, ...readGpuLoad() };
-  };
+    return { ...memoryAndDisk, cpuBusy, ...gpu };
+  });
 };

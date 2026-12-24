@@ -1,9 +1,11 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { tempDir } from "@factorify/testing/testing";
-import { beforeEach, describe, expect, it } from "vitest";
+import { Effect } from "effect";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { parseGpuBusy, parseNvidiaSmi, readAmdGpus } from "./gpu-load";
-import { parseSwapUsedMb } from "./telemetry";
+import { makeHostLoadReader, parseSwapUsedMb } from "./telemetry";
+import { fakeProgram, linesOf } from "./testing";
 
 describe("the GPU's load on macOS", () => {
   it("is read from ioreg, and unknown when ioreg does not say", () => {
@@ -83,4 +85,29 @@ describe("swap in use", () => {
     expect(parseSwapUsedMb("MemTotal: 62358012 kB\nSwapTotal:       8388608 kB\nSwapFree:        4194304 kB\n")).toBe(4096);
     expect(parseSwapUsedMb("")).toBe(0);
   });
+});
+
+describe("a GPU whose program hangs", () => {
+  // Its worker stood still for as long: it lost its leases and its place on the GPU, while its step there went on beside the next one.
+  it("is unknown, holds up nothing else meanwhile, and is not asked again before that one is gone", async () => {
+    const bin = tempDir();
+    const asked = join(bin, "asked");
+    for (const name of ["ioreg", "nvidia-smi"]) fakeProgram(bin, name, [`echo asked >> '${asked}'`, "trap '' TERM", "while :; do sleep 0.1; done"]);
+    vi.stubEnv("PATH", `${bin}:${process.env["PATH"] ?? ""}`);
+    let lastMs = performance.now();
+    let longestMs = 0;
+    const ticking = setInterval(() => {
+      longestMs = Math.max(longestMs, performance.now() - lastMs);
+      lastMs = performance.now();
+    }, 10);
+    const read = makeHostLoadReader();
+    const first = Effect.runPromise(read);
+    await vi.waitFor(() => expect(linesOf(asked)).toHaveLength(1), { timeout: 10_000 });
+    const readings = [await Effect.runPromise(read), await first];
+    clearInterval(ticking);
+    expect(readings).toEqual([expect.objectContaining({ gpuBusy: undefined }), expect.objectContaining({ gpuBusy: undefined })]);
+    expect(readings.every(({ ramTotalGb }) => ramTotalGb > 0)).toBe(true);
+    expect(linesOf(asked)).toHaveLength(1);
+    expect(longestMs).toBeLessThan(1_000);
+  }, 20_000);
 });

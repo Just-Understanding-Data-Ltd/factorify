@@ -3,10 +3,11 @@
  * files, and an NVIDIA GPU through `nvidia-smi`. Intel's Linux driver gives no reading without root,
  * so it stays unknown there, and then the GPU's tasks run one after the other.
  */
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { HostLoad } from "@factorify/application/control-plane/worker";
+import { Effect } from "effect";
 
 type GpuLoad = Pick<HostLoad, "gpuBusy" | "gpuMemoryFull" | "gpuMemoryTotalGb">;
 
@@ -87,27 +88,33 @@ export const readAmdGpus = (drm = "/sys/class/drm"): GpuLoad => {
   );
 };
 
-/** What a program that answers at once prints; undefined when it fails or is not there. */
-export const output = (bin: string, args: ReadonlyArray<string>): string | undefined => {
-  try {
-    return execFileSync(bin, args, { encoding: "utf8", timeout: 2000, stdio: ["ignore", "pipe", "ignore"] });
-  } catch {
-    return undefined;
-  }
+/** How long a program that answers at once is given. */
+const ANSWERS_WITHIN_MS = 2_000;
+
+/**
+ * What a program that answers at once prints; undefined when it fails, is not there or hangs. The worker does not stand
+ * still meanwhile, or nobody would renew its leases or stop its steps. One that hangs in its driver, as `nvidia-smi` does
+ * when a GPU is lost, cannot even be killed, so it is not waited for, and not started again before it is gone.
+ */
+export const output = (bin: string, args: ReadonlyArray<string>): Effect.Effect<string | undefined> => {
+  let isThere = false;
+  return Effect.callback((resume) => {
+    if (isThere) return resume(Effect.succeed(undefined));
+    isThere = true;
+    const giveUp = setTimeout(() => resume(Effect.succeed(undefined)), 1.5 * ANSWERS_WITHIN_MS);
+    execFile(bin, args, { encoding: "utf8", timeout: ANSWERS_WITHIN_MS, killSignal: "SIGKILL" }, (error, stdout) => {
+      isThere = false;
+      clearTimeout(giveUp);
+      resume(Effect.succeed(error ? undefined : stdout));
+    });
+  });
 };
 
-export const makeGpuLoadReader = (): (() => GpuLoad) => {
+export const makeGpuLoadReader = (): Effect.Effect<GpuLoad> => {
   if (process.platform === "darwin") {
-    return () => ({ gpuBusy: parseGpuBusy(output("ioreg", ["-r", "-d", "1", "-c", "IOAccelerator"]) ?? "") });
+    return Effect.map(output("ioreg", ["-r", "-d", "1", "-c", "IOAccelerator"]), (said = "") => ({ gpuBusy: parseGpuBusy(said) }));
   }
-  if (process.platform !== "linux") return () => ({});
-  // Asked once: a host does not gain a GPU while the worker runs.
-  const nvidia = output("nvidia-smi", ["-L"]) !== undefined;
-  return () =>
-    busiest([
-      readAmdGpus(),
-      ...(nvidia
-        ? [parseNvidiaSmi(output("nvidia-smi", ["--query-gpu=utilization.gpu,memory.used,memory.total", "--format=csv,noheader,nounits"]) ?? "")]
-        : []),
-    ]);
+  if (process.platform !== "linux") return Effect.succeed({});
+  const nvidia = output("nvidia-smi", ["--query-gpu=utilization.gpu,memory.used,memory.total", "--format=csv,noheader,nounits"]);
+  return Effect.map(nvidia, (said = "") => busiest([readAmdGpus(), parseNvidiaSmi(said)]));
 };
