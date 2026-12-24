@@ -92,9 +92,29 @@ export const drain = (worker: RunningWorker) => askBoth(worker, cp.workers.drain
 /** Lets a worker that was drained take runs again. */
 export const resume = (worker: RunningWorker) => askBoth(worker, cp.workers.resumeWorker);
 
-/** Takes a drain back, and says so when that does not work. A worker that its control plane does not have takes nothing anyway. */
-export const giveBack = (worker: RunningWorker, print: CommandContext["print"]) =>
-  resume(worker).pipe(Effect.catch(({ code, message }) => Effect.sync(() => (code === "not_found" ? undefined : print(`${worker.workerId} still takes no runs: ${message}`)))));
+/** Drains workers, and takes that back from those that were not restarted or removed since. */
+export const makeDrain = (print: CommandContext["print"]) => {
+  /** Whether each is known to have been told: the answer may get lost. */
+  const drained = new Map<RunningWorker, boolean>();
+  return {
+    begin: (worker: RunningWorker) => {
+      drained.set(worker, false);
+      return Effect.tap(drain(worker), () => Effect.sync(() => drained.set(worker, true)));
+    },
+    wasRestarted: (worker: RunningWorker): void => void drained.delete(worker),
+    undo: Effect.suspend(() =>
+      Effect.forEach(
+        drained,
+        ([worker, wasTold]) =>
+          resume(worker).pipe(
+            // One that its control plane does not have takes nothing anyway.
+            Effect.catch(({ code, message }) => Effect.sync(() => (wasTold && code !== "not_found" ? print(`${worker.workerId} still takes no runs: ${message}`) : undefined))),
+          ),
+        { discard: true },
+      ),
+    ),
+  };
+};
 
 /** What a worker does for a run now, in the words of the diagnosis when it may be asked for that. */
 const doingFor = ({ plane, workerId }: RunningWorker, runId: string, step: string) =>

@@ -5,7 +5,7 @@ import { Effect, Option, Result } from "effect";
 import type { CommandLine } from "../flags";
 import { buildPage, installPackages, markReady, moveTo, tablesAt, usePage } from "../machine/checkout";
 import { lastWords } from "../machine/machine";
-import { bringUp, drain, giveBack, type Running, type RunningWorker, untilIdle } from "../machine/running";
+import { bringUp, makeDrain, type Running, type RunningWorker, signOf, untilIdle } from "../machine/running";
 import { serviceManager } from "../machine/services";
 import { type CommandContext, printed, refuse } from "./command";
 import { describeFleet } from "./status";
@@ -75,20 +75,6 @@ const restartAll = Effect.fnUntraced(function* (parts: ReadonlyArray<Part>, { ma
   if (failures.length > 0) return yield* refuse(failures.join("\n"));
 });
 
-/** Tells workers to take nothing new, and takes that back unless they were restarted. */
-const makeDrain = (print: CommandContext["print"]) => {
-  const drained = new Set<RunningWorker>();
-  return {
-    begin: (worker: RunningWorker) => {
-      // Before it is asked, as the answer may get lost.
-      drained.add(worker);
-      return drain(worker);
-    },
-    wasRestarted: (worker: RunningWorker): void => void drained.delete(worker),
-    undo: Effect.suspend(() => Effect.forEach(drained, (worker) => giveBack(worker, print), { discard: true })),
-  };
-};
-
 /** Every control plane that these services have to do with, and its workers on all machines, each with its version. */
 const describeFleets = Effect.fnUntraced(function* (parts: ReadonlyArray<Part>) {
   const planes = new Map(parts.flatMap(({ running }) => (running ? [[running.plane.baseUrl, running.plane] as const] : [])));
@@ -105,7 +91,7 @@ export const updateHere = Effect.fnUntraced(function* (line: CommandLine, contex
   const { machine, print } = context;
   const isPatient = !line.switches.has("now");
   yield* noteVerticals(machine, namesIn(line.values.get("verticals")));
-  const { target, version, next, changed, cutOff, pageBuilt, fresh, parts, others } = yield* look(context, line);
+  const { target, version, next, changed, cutOff, pageBuilt, fresh, parts, others, databases, unknown } = yield* look(context, line);
   if (changed.length > 0) {
     return yield* refuse(`These files in ${machine.checkout} have changes, which an update would lose. Commit them or undo them first:\n${changed.map((file) => `  ${file}`).join("\n")}`);
   }
@@ -118,16 +104,30 @@ export const updateHere = Effect.fnUntraced(function* (line: CommandLine, contex
     yield* forgetVerticals(machine);
     return printed([`Nothing is new: this is ${version}.`, ...(yield* describeFleets(parts))].join("\n"));
   }
+  const [tables, nextTables] = yield* Effect.all([tablesAt(machine, target.from), tablesAt(machine, target.commit)]);
+  // Loaded while the code is still that of this version. After an update that was cut off it may lack a package, which this one installs.
+  const tablesOf = yield* Effect.tryPromise(() => import("@factorify/application/control-plane")).pipe(
+    Effect.match({ onSuccess: (loaded) => loaded.tablesOf, onFailure: () => () => Effect.succeed(undefined) }),
+  );
+  for (const { id, path } of databases) {
+    const found = yield* tablesOf(path);
+    // One that cannot be read has the tables of the version that uses it.
+    const has = found ?? (restarts.some(({ service }) => service.id === id) ? tables : undefined);
+    if (!isTooOldFor(nextTables, has)) continue;
+    const why = `${next} knows the tables of the database up to version ${nextTables}, and those that this one uses are of version ${has}, so its control plane would not start. Put back the copy of the database from before the update first: ${HOW_TO_RESTORE}`;
+    if (found !== undefined) return yield* refuse(why);
+    if (isPatient) return yield* refuse(`${why}\nTo restart it all the same: --now`);
+    print(why);
+  }
   if (isPatient) {
     for (const { service, runs } of restarts) {
       if (Result.isFailure(runs)) return yield* refuse(`${service.id} cannot be asked what it holds: ${runs.failure.message} Put that right, or restart it all the same: --now`);
     }
   }
-  const [tables, nextTables] = yield* Effect.all([tablesAt(machine, target.from), tablesAt(machine, target.commit)]);
-  if (isTooOldFor(nextTables, tables) && restarts.some(({ running }) => running?.role === "control-plane")) {
-    const why = `${next} knows the tables of the database up to version ${nextTables}, and those that this one uses are of version ${tables}, so its control plane would not start. Put back the copy of the database from before the update first: ${HOW_TO_RESTORE}`;
-    if (isPatient) return yield* refuse(`${why}\nTo restart it all the same: --now`);
-    print(why);
+  if (unknown.length > 0 && isTooOldFor(nextTables, tables)) {
+    print(
+      `Not checked, as nothing says what they run while they have no process: ${listed(unknown)}. A control plane among them does not start with ${next} until the copy of its database from before the update is back: ${HOW_TO_RESTORE}`,
+    );
   }
   if (cutOff) print("The last update was cut off, so this one finishes it.");
   if (isNew) print(`From ${version} to ${next}${target.behind > 0 ? `: ${counted(target.behind, "commit")} from ${target.name}` : ""}.`);
@@ -183,17 +183,29 @@ export const updateHere = Effect.fnUntraced(function* (line: CommandLine, contex
     }
     yield* copyDatabases;
   });
+  const namesOf = (services: ReadonlyArray<{ readonly id: string }>): string => listed(services.map(({ id }) => id));
   const putBack = Effect.gen(function* () {
     yield* draining.undo;
-    if (isNew) {
-      print(`Putting the checkout back to ${version}`);
-      yield* moveTo(machine, target.from);
-      yield* installPackages(machine).pipe(Effect.mapError(({ message }) => refuse(`The checkout is back, but its packages are not: ${message}`)));
-      if (!cutOff) yield* markReady(machine);
+    if (!isNew) return print("Everything is as it was, and nothing was restarted.");
+    const overtaken = changesTables ? yield* Effect.filter(databases, ({ path }) => Effect.map(tablesOf(path), (has) => isTooOldFor(tables, has))) : [];
+    if (overtaken.length > 0) {
+      const why = `${namesOf(overtaken)} started with ${next} by itself and changed the tables of its database, so the checkout stays at that version.`;
+      return print([`${why} To go on: pnpm factorify update`, ...wayBack()].join("\n"));
     }
-    print("Everything is as it was, and nothing was restarted.");
+    const early = yield* Effect.filter(restarts, (part) =>
+      part.running === undefined || isCurrent(part) ? Effect.succeed(false) : Effect.match(signOf(part.running), { onSuccess: (sign) => sign?.version === next, onFailure: () => false }),
+    );
+    print(`Putting the checkout back to ${version}`);
+    yield* moveTo(machine, target.from);
+    yield* installPackages(machine).pipe(Effect.mapError(({ message }) => refuse(`The checkout is back, but its packages are not: ${message}`)));
+    if (!cutOff) yield* markReady(machine);
+    print(
+      early.length === 0
+        ? "Everything is as it was, and nothing was restarted."
+        : [`The checkout is as it was, but ${namesOf(early.map(({ service }) => service))} started with ${next} by itself. To go on: pnpm factorify update`, ...wayBack()].join("\n"),
+    );
   }).pipe(Effect.catch(({ message }) => Effect.sync(() => print(message))));
-  // Until the new page is shown nothing has changed for anybody, so a failure or Ctrl-C takes everything back.
+  // Until the new page is shown the update has changed nothing for anybody, so a failure or Ctrl-C takes everything back.
   yield* Effect.uninterruptibleMask((restore) => restore(prepare).pipe(Effect.andThen(usePage(machine)), Effect.andThen(markReady(machine)), Effect.onError(() => putBack)));
 
   yield* restartAll(restarts, context, ({ running }) => running?.role === "worker" && draining.wasRestarted(running)).pipe(

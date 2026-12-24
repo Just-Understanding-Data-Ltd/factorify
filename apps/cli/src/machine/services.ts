@@ -2,7 +2,7 @@
 import { dirname, join } from "node:path";
 import { Effect, FileSystem, Option, Result, Schedule } from "effect";
 import { type CommandFailure, refuse } from "../commands/command";
-import { makeFolder, removeFile, writeFile } from "./files";
+import { makeFolder, readText, removeFile, writeFile } from "./files";
 import { answerOf, endOf, LAST_LINES, type Machine, mustRun } from "./machine";
 import { type Code, codeOf, readSettings, type Role } from "./processes";
 import { type InstalledService, launchdFile, readServiceFile, systemdFile } from "./service-files";
@@ -73,10 +73,9 @@ const launchd = (machine: Machine): ServiceManager => {
       yield* removeFile(fileOf(id));
     }),
     lastLines: Effect.fnUntraced(function* (id: string) {
-      const fs = yield* FileSystem.FileSystem;
       const { stdout } = yield* about(id);
       const logs = new Set([...stdout.matchAll(/^\s*std(?:out|err) path = (.+)$/gm)].flatMap(([, path]) => path ?? []));
-      const texts = yield* Effect.forEach(logs, (path) => fs.readFileString(path).pipe(Effect.orElseSucceed(() => "")));
+      const texts = yield* Effect.forEach(logs, readText);
       return texts.filter((text) => text !== "").map(endOf).join("\n");
     }),
     logCommand: (id) => `tail -f ${logOf(id)}`,

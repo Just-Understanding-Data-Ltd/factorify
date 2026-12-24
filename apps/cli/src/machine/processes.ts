@@ -4,7 +4,8 @@
  */
 import { join, resolve } from "node:path";
 import { parseEnv } from "node:util";
-import { Effect, FileSystem } from "effect";
+import { Effect } from "effect";
+import { readText } from "./files";
 import type { Machine } from "./machine";
 
 export type Role = "control-plane" | "worker";
@@ -78,10 +79,7 @@ const optionOf = (command: string, name: string): string | undefined => new RegE
 const OPTIONS = [["url", "FACTORIFY_URL"], ["name", "FACTORIFY_WORKER_NAME"], ["token", "FACTORIFY_WORKER_TOKEN"]] as const;
 
 /** The settings in an env file; none when it cannot be read. */
-export const readSettings = Effect.fnUntraced(function* (path: string) {
-  const fs = yield* FileSystem.FileSystem;
-  return yield* fs.readFileString(path).pipe(Effect.map((text): Settings => parseEnv(text)), Effect.orElseSucceed((): Settings => ({})));
-});
+export const readSettings = (path: string) => Effect.map(readText(path), (text): Settings => parseEnv(text));
 
 /** What the process with this id runs, or something below it. Undefined when none of that is Factorify's. */
 export const codeOf = Effect.fnUntraced(function* (machine: Machine, pid: number) {

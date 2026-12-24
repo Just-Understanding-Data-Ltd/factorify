@@ -53,6 +53,20 @@ const copyAndCheck = (from: string | null, to: string): Effect.Effect<boolean, C
     return Effect.promise(() => thread.terminate());
   });
 
+/** The SCHEMA_VERSION of the program that last changed the tables; 0 for one from before there was that. */
+const tablesIn = (db: DatabaseSync): number => Number(db.prepare("PRAGMA user_version").get()?.["user_version"]);
+
+/** The same of a file, which stays as it is and may be in use. Undefined when it cannot be read. */
+export const tablesOf = (path: string): Effect.Effect<number | undefined> =>
+  attempt("open", () => {
+    const db = new DatabaseSync(path, { readOnly: true });
+    try {
+      return tablesIn(db);
+    } finally {
+      db.close();
+    }
+  }).pipe(Effect.orElseSucceed(() => undefined));
+
 export const openSqliteDb = (dbPath: string): Effect.Effect<SqliteDb, ControlPlaneError> =>
   attempt("open", (): SqliteDb | ControlPlaneError => {
     if (dbPath !== ":memory:") {
@@ -60,7 +74,7 @@ export const openSqliteDb = (dbPath: string): Effect.Effect<SqliteDb, ControlPla
     }
     const raw = new DatabaseSync(dbPath);
     // Asked before anything is written, so that a file this program is too old for stays as it is.
-    const version = Number(raw.prepare("PRAGMA user_version").get()?.["user_version"]);
+    const version = tablesIn(raw);
     if (version > SCHEMA_VERSION) {
       raw.close();
       return refuse(

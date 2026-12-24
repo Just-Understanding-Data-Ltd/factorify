@@ -2,8 +2,9 @@
 import { join } from "node:path";
 import { counted } from "@factorify/application/control-plane/schemas";
 import { atHome, CONTROL_PLANE_DEFAULTS, type FactorifyMachine, parseFactorifyConfigToml } from "@factorify/config";
-import { Effect, FileSystem, Option, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import type { CommandLine } from "../flags";
+import { readText } from "../machine/files";
 import { lastWords, type Machine, type Ran } from "../machine/machine";
 import { type CommandContext, misuse, printed, refuse } from "./command";
 import { table } from "./table";
@@ -28,9 +29,8 @@ const wrongWith = ({ name, ssh, folder, verticals }: FactorifyMachine): string |
 };
 
 const readMachines = Effect.fnUntraced(function* ({ machine, env }: CommandContext) {
-  const fs = yield* FileSystem.FileSystem;
   const path = atHome(env["FACTORIFY_CONFIG_PATH"] || CONTROL_PLANE_DEFAULTS.configPath, machine.home);
-  const text = yield* fs.readFileString(path).pipe(Effect.orElseSucceed(() => ""));
+  const text = yield* readText(path);
   const { machines } = yield* Effect.try({ try: () => parseFactorifyConfigToml(text), catch: (cause) => refuse(`${path} cannot be read: ${cause instanceof Error ? cause.message : String(cause)}`) });
   if (machines.length === 0) return yield* refuse([`${path} lists no machine to update. Add one like this:`, "", ...EXAMPLE.map((line) => `  ${line}`)].join("\n"));
   for (const other of machines) {

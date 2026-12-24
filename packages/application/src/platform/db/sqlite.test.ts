@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { Effect } from "effect";
@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { tempDir } from "@factorify/testing/testing";
 import { openTestDb } from "../testing";
 import { SCHEMA_VERSION } from "./migrations";
-import type { SqliteDb } from "./sqlite";
+import { type SqliteDb, tablesOf } from "./sqlite";
 
 const dbFile = () => join(tempDir(), "control-plane.db");
 
@@ -47,6 +47,19 @@ describe("the control plane's database file", () => {
       expect(db.raw.prepare(`SELECT COUNT(*) AS n FROM service_accounts`).get()).toEqual({ n: 0 });
       await Effect.runPromise(db.close());
     }
+  });
+
+  it("says which tables it has, also while it is in use or after its program was killed", async () => {
+    const path = dbFile();
+    const tables = () => Effect.runPromise(tablesOf(path));
+    expect([await tables(), existsSync(path)]).toEqual([undefined, false]);
+    const db = await Effect.runPromise(openTestDb(path));
+    expect(await tables()).toBe(SCHEMA_VERSION);
+    // What was written last is only in the file beside it then.
+    db.raw.exec("PRAGMA user_version = 7");
+    const killed = dbFile();
+    for (const end of ["", "-wal"]) copyFileSync(`${path}${end}`, `${killed}${end}`);
+    expect(await Effect.runPromise(tablesOf(killed))).toBe(7);
   });
 
   it("is copied and checked while other work goes on", async () => {
