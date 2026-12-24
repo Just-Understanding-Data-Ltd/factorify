@@ -3,7 +3,7 @@ import { controlPlaneContracts as cp } from "@factorify/application/control-plan
 import { counted, listed } from "@factorify/application/control-plane/schemas";
 import { Effect, Option, Result } from "effect";
 import type { CommandLine } from "../flags";
-import { buildPage, installPackages, moveTo, tablesAt, usePage } from "../machine/checkout";
+import { buildPage, installPackages, markReady, moveTo, tablesAt, usePage } from "../machine/checkout";
 import { lastWords } from "../machine/machine";
 import { bringUp, drain, giveBack, type Running, type RunningWorker, untilIdle } from "../machine/running";
 import { serviceManager } from "../machine/services";
@@ -106,12 +106,13 @@ export const updateHere = Effect.fnUntraced(function* (line: CommandLine, contex
   const { machine, print } = context;
   const isPatient = !line.switches.has("now");
   yield* noteVerticals(machine, namesIn(line.values.get("verticals")));
-  const { target, version, next, changed, pageBuilt, fresh, parts, others } = yield* look(context, line);
+  const { target, version, next, changed, cutOff, pageBuilt, fresh, parts, others } = yield* look(context, line);
   if (changed.length > 0) {
     return yield* refuse(`These files in ${machine.checkout} have changes, which an update would lose. Commit them or undo them first:\n${changed.map((file) => `  ${file}`).join("\n")}`);
   }
   const isNew = target.commit !== target.from;
-  const restarts = line.values.has("services") || fresh.length > 0 ? parts : parts.filter((part) => !isCurrent(part));
+  // After one that was cut off, a service may have started with the new code and the packages from before.
+  const restarts = line.values.has("services") || fresh.length > 0 || cutOff ? parts : parts.filter((part) => !isCurrent(part));
   if (!isNew && pageBuilt && restarts.length === 0) {
     // The code is what it was, so whatever else does not load did not load before either.
     if (fresh.length > 0) yield* compareVerticals(context, readVerticals((yield* askVerticals(machine)).stdout), fresh, false);
@@ -129,6 +130,7 @@ export const updateHere = Effect.fnUntraced(function* (line: CommandLine, contex
     if (isPatient) return yield* refuse(`${why}\nTo restart it all the same: --now`);
     print(why);
   }
+  if (cutOff) print("The last update was cut off, so this one finishes it.");
   if (isNew) print(`From ${version} to ${next}${target.behind > 0 ? `: ${counted(target.behind, "commit")} from ${target.name}` : ""}.`);
   if (restarts.length > 0) print(`Services to restart: ${listed(restarts.map(({ service }) => service.id))}.`);
   for (const { id, why } of others) print(`Left alone: ${id}, which ${why}.`);
@@ -179,11 +181,12 @@ export const updateHere = Effect.fnUntraced(function* (line: CommandLine, contex
       print(`Putting the checkout back to ${version}`);
       yield* moveTo(machine, target.from);
       yield* installPackages(machine).pipe(Effect.mapError(({ message }) => refuse(`The checkout is back, but its packages are not: ${message}`)));
+      if (!cutOff) yield* markReady(machine);
     }
     print("Everything is as it was, and nothing was restarted.");
   }).pipe(Effect.catch(({ message }) => Effect.sync(() => print(message))));
   // Until the new page is shown nothing has changed for anybody, so a failure or Ctrl-C takes everything back.
-  yield* Effect.uninterruptibleMask((restore) => restore(prepare).pipe(Effect.andThen(usePage(machine)), Effect.onError(() => putBack)));
+  yield* Effect.uninterruptibleMask((restore) => restore(prepare).pipe(Effect.andThen(usePage(machine)), Effect.andThen(markReady(machine)), Effect.onError(() => putBack)));
 
   yield* restartAll(restarts, context, ({ running }) => running?.role === "worker" && draining.wasRestarted(running)).pipe(
     Effect.onError(() => draining.undo),

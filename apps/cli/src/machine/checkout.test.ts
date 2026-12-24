@@ -56,6 +56,15 @@ describe("where an update goes", () => {
     expect(git(folder, "rev-parse", "HEAD")).toBe(newest);
   });
 
+  it("goes to a branch that only the remote has, by its name alone", async () => {
+    const { first, publish, remote, folder, target, refusal } = setup();
+    const newest = publish("second", { "a.ts": "2" });
+    git(remote, "branch", "fix/lease", newest);
+    expect(await target("fix/lease")).toEqual({ from: first, commit: newest, behind: 1, name: "origin/fix/lease" });
+    expect(git(folder, "branch", "--format", "%(refname:short)")).toBe("main");
+    expect(await refusal("fix/leash")).toBe('There is no commit "fix/leash" here, and none on the remote.');
+  });
+
   it("stays where it is when it has commits that are not pushed yet", async () => {
     const { folder, publish, target, refusal } = setup();
     writeFiles(folder, { "mine.ts": "1" });

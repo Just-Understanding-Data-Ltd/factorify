@@ -12,6 +12,29 @@ const cliEvent = () =>
   JSON.stringify(makeFactoryEventEnvelope({ eventType: "run_created", source: "cli", actor: "cli:test", payload: {} }));
 
 describe("control-plane request pipeline", () => {
+  // Load balancers and uptime monitors ask with HEAD.
+  it("answers HEAD wherever it answers GET, with the same status and type and no body", async () => {
+    const { base } = await boot({ dbPath: ":memory:", workerBearerToken: "worker-token-for-tests", operatorToken: "operator-token-for-tests" });
+    const signedIn = { Authorization: "Bearer operator-token-for-tests" };
+    for (const [path, headers] of [
+      ["/health", {}],
+      ["/v1/queues", signedIn],
+      ["/v1/queues", {}],
+      ["/v1/runs/missing", signedIn],
+      ["/v1/openapi.json", signedIn],
+      ["/v1/docs", signedIn],
+      ["/v1/no-such-route", signedIn],
+    ] as const) {
+      const [got, headed] = [await fetch(`${base}${path}`, { headers }), await fetch(`${base}${path}`, { method: "HEAD", headers })];
+      await got.arrayBuffer();
+      expect([headed.status, headed.headers.get("content-type"), await headed.text()], path).toEqual([got.status, got.headers.get("content-type"), ""]);
+    }
+    expect((await fetch(`${base}/health`, { method: "HEAD" })).status).toBe(200);
+    // One that asks for the live events this way reads none, so none are kept for it.
+    expect((await fetch(`${base}/v1/events`, { method: "HEAD", headers: signedIn })).headers.get("content-type")).toContain("text/event-stream");
+    expect(await readJson(fetch(`${base}/health`), Schema.Struct({ sseSubscribers: Schema.Number }))).toEqual({ sseSubscribers: 0 });
+  });
+
   it("refuses a cross-site state change on every kind of route before any handler runs", async () => {
     const { srv, base } = await start();
     const crossSite = { "Sec-Fetch-Site": "cross-site", "Content-Type": "application/json" };

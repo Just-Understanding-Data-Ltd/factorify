@@ -220,10 +220,10 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
         const here = "http://control-plane";
         if (!URL.canParse(rawReqUrl, here)) return yield* refuse("bad_request", "The address of the request cannot be read");
         const url = new URL(rawReqUrl, here);
-        const method = req.method ?? "GET";
+        const method = req.method === undefined || req.method === "HEAD" ? "GET" : req.method;
         const isBinaryAttachmentUpload = method === "POST" && /^\/v1\/runs\/[^/]+\/attachments$/.test(url.pathname);
         const bodyText =
-          method === "GET" || method === "HEAD" || isBinaryAttachmentUpload || isRunFileUpload(method, url.pathname)
+          method === "GET" || isBinaryAttachmentUpload || isRunFileUpload(method, url.pathname)
             ? ""
             : yield* readBody(req).pipe(
                 Effect.timeoutOrElse({
@@ -244,7 +244,7 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
         // Before any handler: a page from elsewhere must not change state here. A webhook delivery proves who it is
         // from with its signature, which no browser adds, so its sender may name any Origin.
         const isWebhookDelivery = /^\/v1\/webhooks\/[^/]+\/ingest$/.test(url.pathname);
-        if (method !== "GET" && method !== "HEAD" && !isWebhookDelivery) yield* checkCrossSiteCsrf(req, opts.allowedHosts ?? []);
+        if (method !== "GET" && !isWebhookDelivery) yield* checkCrossSiteCsrf(req, opts.allowedHosts ?? []);
 
         // Both check each use case's own auth.
         if (yield* serveUseCase(ctx)) return;
@@ -259,7 +259,7 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
 
         if (yield* handleRunAttachmentUpload(ctx, useCaseDeps)) return;
 
-        if ((method === "GET" || method === "HEAD") && page.serve(method, url.pathname, res)) return;
+        if (method === "GET" && page.serve(url.pathname, res)) return;
         sendJson(res, 404, { error: "Not found", path: url.pathname });
       }).pipe(
         Effect.tapCause(logServerError),

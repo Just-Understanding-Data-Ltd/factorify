@@ -4,12 +4,13 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { closeWithTest, git, interceptFetch, must, parseJson, writeFiles } from "@factorify/testing/testing";
 import { codeVersion } from "@factorify/config";
+import { Effect } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { runFactorifyCli } from "../factorify-cli";
 import { MIGRATIONS } from "../machine/checkout";
 import type { Machine } from "../machine/machine";
 import { systemdFile } from "../machine/service-files";
-import { factorifyRemote, makeMachine, pagePnpm, said, type StandInProgram } from "../machine/testing";
+import { carryOut, factorifyRemote, makeMachine, pagePnpm, said, type StandInProgram } from "../machine/testing";
 import { open } from "./testing";
 import type { Vertical } from "./verticals";
 
@@ -257,6 +258,7 @@ describe("factorify update", { timeout: 30_000 }, () => {
     expect(stopped.lines.slice(-2)).toEqual([`Putting the checkout back to 1.4.0+${first.slice(0, 7)}`, "Everything is as it was, and nothing was restarted."]);
     expect([head(), page(), (await statusOf())?.[0]]).toEqual([first, "page 1", "online"]);
     expect(happened).toEqual(["install", "build", "install"]);
+    expect((await update("--check")).stdout).toContain("The workbench's page is built.");
 
     const waits = updating();
     await vi.waitFor(() => expect(waits.lines.at(-1)).toContain("run_rivers"), 10_000);
@@ -401,6 +403,38 @@ describe("factorify update", { timeout: 30_000 }, () => {
     other.isThere = false;
     expect((await update()).exitCode).toBe(0);
     expect([head(), existsSync(join(folder, ".factorify/updating"))]).toEqual([newest, false]);
+  });
+
+  // The services start by themselves with the machine, from the new code, so no version tells that something is missing.
+  // @spec INV-DISPATCH-058
+  it("finishes an update in which the machine went down, however many tries that takes", async () => {
+    let pnpm: "never ends" | "fails" | "works" = "never ends";
+    const { machine, publish, head, update, updating, happened, page } = await setup({
+      programs: {
+        corepack: (args, options) => (pnpm === "never ends" ? Effect.never : pnpm === "fails" ? said("", 1, "ERR_PNPM_FETCH") : pagePnpm(() => `page of ${head()}`)(args, options)),
+      },
+    });
+    const newest = publish("second", { "a.ts": "2" });
+    const cutOff = updating();
+    await vi.waitFor(() => expect(cutOff.lines.at(-1)).toBe("Installing the packages"), 10_000);
+    for (const id of [PLANE, WORKER]) {
+      await carryOut(machine.run("systemctl", ["--user", "restart", id]));
+      await vi.waitFor(async () => expect((await update("--check")).stdout).toMatch(new RegExp(`${id} +1\\.4\\.0\\+${newest.slice(0, 7)}`)), 10_000);
+    }
+    expect([head(), page()]).toEqual([newest, "page 1"]);
+
+    pnpm = "fails";
+    for (const _ of [1, 2]) {
+      const check = await update("--check");
+      expect([check.exitCode, check.stdout]).toEqual([1, expect.stringContaining("The workbench's page is not built.")]);
+      expect(await update()).toMatchObject({ exitCode: 1, stderr: "Installing the packages failed:\n  ERR_PNPM_FETCH\n" });
+    }
+    pnpm = "works";
+    happened.length = 0;
+    const done = await update();
+    expect([done.exitCode, done.lines[0]]).toEqual([0, "The last update was cut off, so this one finishes it."]);
+    expect([page(), happened]).toEqual([`page of ${newest}`, [`restart ${PLANE}`, `restart ${WORKER}`]]);
+    expect((await update("--check")).exitCode).toBe(0);
   });
 
   it("says why a service did not come back, and how to go back", async () => {

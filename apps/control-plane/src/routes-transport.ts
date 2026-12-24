@@ -55,6 +55,10 @@ const streamEvents = (ctx: HttpCtx, deps: TransportDeps): void => {
     "Cache-Control": "no-cache, no-transform",
     Connection: "keep-alive",
   });
+  if (ctx.req.method === "HEAD") {
+    ctx.res.end();
+    return;
+  }
   deps.activeSseResponses.add(ctx.res);
   let cleaned = false;
   let keepAlive: ReturnType<typeof setInterval> | undefined;
@@ -109,7 +113,7 @@ const streamEvents = (ctx: HttpCtx, deps: TransportDeps): void => {
 /** Stream a stored file from local disk or R2 with HTTP Range (206/416) and a strict MIME allowlist. */
 export const sendArtifact = (ctx: HttpCtx, mimeType: string, source: ArtifactSource): Effect.Effect<void, ControlPlaneError> =>
   Effect.gen(function* () {
-    const isHead = ctx.method === "HEAD";
+    const isHead = ctx.req.method === "HEAD";
     const rangeHeader = ctx.req.headers.range;
     const mimeHeaders = safeArtifactHeaders(mimeType);
 
@@ -203,7 +207,7 @@ export const handleTransportRoute = (ctx: HttpCtx, deps: TransportDeps): Effect.
       return true;
     }
     const artifactMatch = /^\/v1\/artifacts\/([^/]+)\/([^/]+)$/.exec(pathname);
-    if ((method === "GET" || method === "HEAD") && artifactMatch) {
+    if (method === "GET" && artifactMatch) {
       const runId = yield* safeDecodePathSegment(artifactMatch[1] ?? "", "runId");
       const filename = yield* safeDecodePathSegment(artifactMatch[2] ?? "", "filename");
       const { mimeType, source } = yield* locateRunArtifact(deps, runId, filename);
@@ -211,7 +215,7 @@ export const handleTransportRoute = (ctx: HttpCtx, deps: TransportDeps): Effect.
       return true;
     }
     const comparedMatch = /^\/v1\/comparisons\/([^/]+)\/files\/([ab])\/(\d{1,6})$/.exec(pathname);
-    if ((method === "GET" || method === "HEAD") && comparedMatch) {
+    if (method === "GET" && comparedMatch) {
       const comparisonId = yield* safeDecodePathSegment(comparedMatch[1] ?? "", "comparisonId");
       const { mimeType, source } = yield* locateComparedFile(deps, { comparisonId, side: comparedMatch[2] === "a" ? "a" : "b", n: Number(comparedMatch[3]) });
       yield* sendArtifact(ctx, mimeType, source);

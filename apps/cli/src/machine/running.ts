@@ -2,7 +2,7 @@
 import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
 import { counted } from "@factorify/application/control-plane/schemas";
 import { CONTROL_PLANE_DEFAULTS } from "@factorify/config";
-import { workerIdOf } from "@factorify/worker";
+import { supervisorIdOf, workerIdOf } from "@factorify/worker";
 import { Effect, Option, Schedule } from "effect";
 import { type CommandContext, refuse } from "../commands/command";
 import { type ControlPlane, makeControlPlane, planeAddress } from "../control-plane";
@@ -79,7 +79,7 @@ export const signOf = (running: Running) =>
     : Effect.map(running.plane.ask(cp.admin.checkHealth, {}), ({ value: { version } }): Sign | undefined => ({ version, status: "online", at: undefined }));
 
 /** The worker that one starts beside itself when agents look after its factories. It is of the same service, so it ends with it. */
-const besideOf = (worker: RunningWorker): RunningWorker => ({ ...worker, workerId: `${worker.workerId}-supervisor` });
+const besideOf = (worker: RunningWorker): RunningWorker => ({ ...worker, workerId: supervisorIdOf(worker.workerId) });
 
 /** Asks this of a worker, and of the one beside it if there is one. */
 const askBoth = (worker: RunningWorker, contract: typeof cp.workers.drainWorker | typeof cp.workers.resumeWorker) => {

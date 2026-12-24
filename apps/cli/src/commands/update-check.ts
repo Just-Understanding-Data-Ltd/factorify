@@ -4,7 +4,7 @@ import { counted, listed } from "@factorify/application/control-plane/schemas";
 import { codeVersion, versionAt } from "@factorify/config";
 import { Effect, FileSystem, Result, Schema } from "effect";
 import type { CommandLine } from "../flags";
-import { findTarget, isPageBuilt, packageAt, readCheckout } from "../machine/checkout";
+import { findTarget, isPageBuilt, packageAt, readCheckout, wasCutOff } from "../machine/checkout";
 import { isThere, removeFile, writeFile } from "../machine/files";
 import type { Machine } from "../machine/machine";
 import { type Running, runningOf, signOf } from "../machine/running";
@@ -95,12 +95,15 @@ export const look = Effect.fnUntraced(function* (context: CommandContext, { valu
     }),
     { concurrency: "unbounded" },
   );
+  const cutOff = yield* wasCutOff(machine);
   return {
     target,
     version: codeVersion(machine.checkout),
     next,
     changed,
-    pageBuilt: yield* isPageBuilt(machine),
+    /** The last update did not get as far as to have the packages and the page of the version that is here. */
+    cutOff,
+    pageBuilt: !cutOff && (yield* isPageBuilt(machine)),
     /** Verticals that were changed since the services were started. */
     fresh: yield* readNote(machine),
     parts,
