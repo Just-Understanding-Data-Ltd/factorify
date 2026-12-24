@@ -1,5 +1,5 @@
+import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
-import { describe, expect, it } from "vitest";
 import { agentEnvironment, installedStatus, programSignIn } from "./environment";
 
 const host = { env: { HOME: "/home/user" }, home: "/home/user", isolatedHome: "/isolated" };
@@ -21,7 +21,7 @@ describe("a settings folder of its own", () => {
 });
 
 // This stands beside the agent's name in a list, so it does not name the program again.
-it("says which version is there of an agent that cannot tell who is signed in", async () => {
+it.live("says which version is there of an agent that cannot tell who is signed in", () => Effect.gen(function* () {
   const status = installedStatus(host, () => Effect.succeed({ code: 0, stdout: "1.4.2\n", stderr: "" }));
-  expect(await Effect.runPromise(status)).toEqual({ oauthStatus: "unknown", oauthAccount: "version 1.4.2, sign-in not checked" });
-});
+  expect(yield* status).toEqual({ oauthStatus: "unknown", oauthAccount: "version 1.4.2, sign-in not checked" });
+}));

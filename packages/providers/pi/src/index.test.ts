@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import type { RpcSessionState } from "@earendil-works/pi-coding-agent";
+import { describe, expect, it, vi } from "@effect/vitest";
 import { turnProcess } from "@factorify/provider-core/node";
 import { ANSWER, describeProvider, type RequestChanges, SOMETHING_BROKE, type Talk, talkingStandIn, tryTurn, turnRequest } from "@factorify/provider-testing";
 import { Effect } from "effect";
-import { describe, expect, it, vi } from "vitest";
 import { piAgent, piProvider } from "./index";
 import { type AssistantMessage, hear, type PiRecord } from "./rpc";
 
@@ -114,16 +114,16 @@ const talks = {
 describeProvider(piProvider, talkingStandIn(talks), (_id, value) => `"--thinking","${String(value)}"`);
 
 /** A turn in which pi talks like this. */
-const turnOf = async (answers: Talk) => {
-  const trial = await tryTurn(piProvider, talkingStandIn({ ...talks, answers }), "answers");
-  return { trial, result: await trial.run() };
-};
-const resultOf = async (...records: ReadonlyArray<PiRecord>) => (await turnOf(talk(...records, settled))).result;
+const turnOf = (answers: Talk) => Effect.gen(function* () {
+  const trial = yield* tryTurn(piProvider, talkingStandIn({ ...talks, answers }), "answers");
+  return { trial, result: yield* trial.run() };
+});
+const resultOf = (...records: ReadonlyArray<PiRecord>) => Effect.map(turnOf(talk(...records, settled)), ({ result }) => result);
 
 describe("Pi's models", { timeout: 30_000 }, () => {
-  it("have the levels pi says, and a short name when it is only theirs", async () => {
-    const trial = await tryTurn(piProvider, talkingStandIn(talks), "answers");
-    const models = await Effect.runPromise(piProvider.models(trial.instance));
+  it.live("have the levels pi says, and a short name when it is only theirs", () => Effect.gen(function* () {
+    const trial = yield* tryTurn(piProvider, talkingStandIn(talks), "answers");
+    const models = yield* piProvider.models(trial.instance);
     const levels = models.map(({ options = [] }) => options.flatMap((option) => (option.type === "select" ? option.options.map(({ id }) => id) : [])).join(" "));
     expect(levels).toEqual(["low medium high max", "off minimal low medium high", "", "off minimal low medium high"]);
     expect(models.map(({ id, aliases, isDefault }) => ({ id, aliases, isDefault }))).toMatchObject([
@@ -132,7 +132,7 @@ describe("Pi's models", { timeout: 30_000 }, () => {
       { id: "one/shared", aliases: undefined },
       { id: "two/shared", aliases: undefined },
     ]);
-  });
+  }));
 });
 
 describe("Pi's command", () => {
@@ -187,8 +187,8 @@ describe("Pi's command", () => {
 });
 
 describe("Pi's turn", { timeout: 30_000 }, () => {
-  it("hands on each piece of the answer and of the thinking as it comes, and the answer once", async () => {
-    const { trial, result } = await turnOf(talks.answers);
+  it.live("hands on each piece of the answer and of the thinking as it comes, and the answer once", () => Effect.gen(function* () {
+    const { trial, result } = yield* turnOf(talks.answers);
     expect(result).toMatchObject({ success: { text: ANSWER, nativeSessionId: SESSION, costMillicents: 2000, usage: { usedTokens: 518 } } });
     const events = trial.outputs.flatMap((output) => output.events).map(({ itemId, detailText, appendDelta }) => [itemId, detailText, appendDelta]);
     expect(events).toEqual([
@@ -200,15 +200,15 @@ describe("Pi's turn", { timeout: 30_000 }, () => {
       ["turn_1_msg", ANSWER, false],
       ["turn_1_usage", "", undefined],
     ]);
-  });
+  }));
 
-  it("reads why a message failed, which nothing else says", async () => {
-    expect(await resultOf(...failed("429 Too many requests"))).toMatchObject({ failure: { reason: "rate_limited", retryable: true } });
-    expect(await resultOf(...failed("401 Unauthorized"))).toMatchObject({ failure: { reason: "signed_out", retryable: false } });
-  });
+  it.live("reads why a message failed, which nothing else says", () => Effect.gen(function* () {
+    expect(yield* resultOf(...failed("429 Too many requests"))).toMatchObject({ failure: { reason: "rate_limited", retryable: true } });
+    expect(yield* resultOf(...failed("401 Unauthorized"))).toMatchObject({ failure: { reason: "signed_out", retryable: false } });
+  }));
 
-  it("goes on while pi tries again, and adds up what each try cost", async () => {
-    const result = await resultOf(
+  it.live("goes on while pi tries again, and adds up what each try cost", () => Effect.gen(function* () {
+    const result = yield* resultOf(
       ...failed("429 Too many requests", 0.01),
       { type: "agent_end", messages: [], willRetry: true },
       { type: "auto_retry_start", attempt: 1, maxAttempts: 3, delayMs: 1, errorMessage: "429 Too many requests" },
@@ -217,11 +217,11 @@ describe("Pi's turn", { timeout: 30_000 }, () => {
       { type: "agent_end", messages: [], willRetry: false },
     );
     expect(result).toMatchObject({ success: { text: ANSWER, costMillicents: 3000 } });
-  });
+  }));
 
-  it("goes on while pi makes its conversation shorter, and counts what that cost", async () => {
+  it.live("goes on while pi makes its conversation shorter, and counts what that cost", () => Effect.gen(function* () {
     const summed = { summary: "Short", firstKeptEntryId: "e1", tokensBefore: 900, usage: usage(40, 0.005) };
-    const result = await resultOf(
+    const result = yield* resultOf(
       ...failed("prompt is too long", 0),
       { type: "agent_end", messages: [], willRetry: false },
       { type: "compaction_start", reason: "overflow" },
@@ -229,47 +229,47 @@ describe("Pi's turn", { timeout: 30_000 }, () => {
       ...said(ANSWER, 0.02),
     );
     expect(result).toMatchObject({ success: { text: ANSWER, costMillicents: 2500 } });
-  });
+  }));
 
-  it("does not take an answer that was cut off for a whole one", async () => {
-    const cut = await resultOf(...ended({ content: [{ type: "text", text: "Hello th" }], stopReason: "length", usage: usage(9, 0.02) }));
+  it.live("does not take an answer that was cut off for a whole one", () => Effect.gen(function* () {
+    const cut = yield* resultOf(...ended({ content: [{ type: "text", text: "Hello th" }], stopReason: "length", usage: usage(9, 0.02) }));
     expect(cut).toMatchObject({ failure: { reason: "failed", said: "Hello th", costMillicents: 2000 } });
-  });
+  }));
 
-  it("fails when pi dies half way, however it exits, with what was said, spent and known", async () => {
+  it.live("fails when pi dies half way, however it exits, with what was said, spent and known", () => Effect.gen(function* () {
     const half = talk(...failed("500 Try again", 0.01), delta("text_delta", "Hello th"));
     const died = (exitCode: number, stderr: string) => turnOf({ ...half, dies: { after: "prompt", exitCode, stderr } });
     const known = { said: "Hello th", nativeSessionId: SESSION, costMillicents: 1000 };
-    expect((await died(1, "Out of memory")).result).toMatchObject({ failure: { ...known, reason: "crashed", exitCode: 1, message: "Out of memory" } });
-    expect((await died(0, "")).result).toMatchObject({ failure: { ...known, reason: "failed" } });
+    expect((yield* died(1, "Out of memory")).result).toMatchObject({ failure: { ...known, reason: "crashed", exitCode: 1, message: "Out of memory" } });
+    expect((yield* died(0, "")).result).toMatchObject({ failure: { ...known, reason: "failed" } });
     const silent = { ...talk(delta("text_delta", "Hello th")), dies: { after: "prompt", exitCode: 0, stderr: "" } };
-    expect((await turnOf(silent)).result).toMatchObject({ failure: { reason: "failed", said: "Hello th" } });
-  });
+    expect((yield* turnOf(silent)).result).toMatchObject({ failure: { reason: "failed", said: "Hello th" } });
+  }));
 
-  it("fails when pi stops before it listens, as it does for a conversation it does not have", async () => {
-    const { result } = await turnOf({ ...talk(), dies: { after: "start", exitCode: 1, stderr: "No session found matching 'n-1'" } });
+  it.live("fails when pi stops before it listens, as it does for a conversation it does not have", () => Effect.gen(function* () {
+    const { result } = yield* turnOf({ ...talk(), dies: { after: "start", exitCode: 1, stderr: "No session found matching 'n-1'" } });
     expect(result).toMatchObject({ failure: { reason: "crashed", exitCode: 1, message: "No session found matching 'n-1'" } });
-  });
+  }));
 
-  it("ends when no run starts: the prompt was refused, or something else dealt with it", async () => {
-    expect((await turnOf(refused("Cannot submit a prompt now"))).result).toMatchObject({ failure: { reason: "failed", message: "Cannot submit a prompt now", nativeSessionId: SESSION } });
+  it.live("ends when no run starts: the prompt was refused, or something else dealt with it", () => Effect.gen(function* () {
+    expect((yield* turnOf(refused("Cannot submit a prompt now"))).result).toMatchObject({ failure: { reason: "failed", message: "Cannot submit a prompt now", nativeSessionId: SESSION } });
     const handled: PiRecord = { type: "response", command: "prompt", success: true, data: { disposition: "handled" } };
-    expect((await turnOf({ answers: { ...talk().answers, prompt: [handled] } })).result).toMatchObject({ failure: { reason: "failed" } });
-  });
+    expect((yield* turnOf({ answers: { ...talk().answers, prompt: [handled] } })).result).toMatchObject({ failure: { reason: "failed" } });
+  }));
 
-  it("answers an extension that asks something with a cancel", async () => {
+  it.live("answers an extension that asks something with a cancel", () => Effect.gen(function* () {
     const asked: PiRecord = { type: "extension_ui_request", id: "ask-1", method: "confirm", title: "Go on?", message: "Really?" };
     const waiting = { answers: { ...talk(asked).answers, extension_ui_response: [...said(ANSWER), settled] } };
-    const { trial, result } = await turnOf(waiting);
+    const { trial, result } = yield* turnOf(waiting);
     expect(result).toMatchObject({ success: { text: ANSWER } });
     expect(trial.seen()).toContain(JSON.stringify({ type: "extension_ui_response", id: "ask-1", cancelled: true }));
-  });
+  }));
 
-  it("keeps the answer of a pi that does not leave when it is done, and stops it", async () => {
-    const { trial, result } = await turnOf({ ...talks.answers, stays: true });
+  it.live("keeps the answer of a pi that does not leave when it is done, and stops it", () => Effect.gen(function* () {
+    const { trial, result } = yield* turnOf({ ...talks.answers, stays: true });
     expect(result).toMatchObject({ success: { text: ANSWER } });
-    await vi.waitFor(() => expect(trial.isRunning()).toBe(false), { timeout: 500 });
-  });
+    yield* Effect.promise(() => vi.waitFor(() => expect(trial.isRunning()).toBe(false), { timeout: 500 }));
+  }));
 
   it("reads a message in which some things are odd or new", () => {
     const content = [{ type: "text", text: 7 }, { type: "from tomorrow" }, { type: "text", text: ANSWER }];

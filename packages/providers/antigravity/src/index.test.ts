@@ -1,9 +1,9 @@
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { describe, expect, it } from "@effect/vitest";
 import { type ToolServer, turnProcess } from "@factorify/provider-core/node";
 import { ANSWER, cliStandIn, describeProvider, failureOf, GIVEN_TOOL, limitsOf, type Recording, SOMETHING_BROKE, tryTurn, turnRequest } from "@factorify/provider-testing";
-import { Result } from "effect";
-import { describe, expect, it } from "vitest";
+import { Effect, Result } from "effect";
 import { antigravityAgent, antigravityProvider, readStatus } from "./index";
 import { readLine } from "./lines";
 
@@ -189,31 +189,31 @@ describe("Antigravity's output", () => {
     expect(shown(toolStep("ERROR", refused))).toMatchObject([{ ...call, status: "failed", detailText: "permission check failed" }]);
   });
 
-  it("does not take what it said before an error for its answer", async () => {
+  it.live("does not take what it said before an error for its answer", () => Effect.gen(function* () {
     const broken = { event: "result", result: { ...result.result, status: "ERROR", error: SOMETHING_BROKE } };
-    const trial = await tryTurn(antigravityProvider, cliStandIn({ ...recordings, answers: { lines: [init, broken] } }), "answers");
-    expect(failureOf(await trial.run())).toMatchObject({ reason: "failed", said: ANSWER, message: SOMETHING_BROKE });
-  });
+    const trial = yield* tryTurn(antigravityProvider, cliStandIn({ ...recordings, answers: { lines: [init, broken] } }), "answers");
+    expect(failureOf(yield* trial.run())).toMatchObject({ reason: "failed", said: ANSWER, message: SOMETHING_BROKE });
+  }));
 
-  it("fails with why when it ends with nothing but an error", async () => {
+  it.live("fails with why when it ends with nothing but an error", () => Effect.gen(function* () {
     const piece = { event: "step_update", step_update: { ...step, text_delta: "Half an" } };
     const broken = { event: "result", result: { status: "ERROR", error: "quota exceeded" } };
-    const trial = await tryTurn(antigravityProvider, cliStandIn({ ...recordings, answers: { lines: [init, piece, broken] } }), "answers");
-    expect(failureOf(await trial.run())).toMatchObject({ reason: "rate_limited", said: "Half an", message: "quota exceeded" });
-  });
+    const trial = yield* tryTurn(antigravityProvider, cliStandIn({ ...recordings, answers: { lines: [init, piece, broken] } }), "answers");
+    expect(failureOf(yield* trial.run())).toMatchObject({ reason: "rate_limited", said: "Half an", message: "quota exceeded" });
+  }));
 });
 
 describe("Antigravity's limits", () => {
-  const asked = async (says: Recording) => {
-    const trial = await tryTurn(antigravityProvider, cliStandIn({ ...recordings, answers: says }), "answers");
-    return { trial, limits: await limitsOf(antigravityProvider, trial) };
-  };
+  const asked = (says: Recording) => Effect.gen(function* () {
+    const trial = yield* tryTurn(antigravityProvider, cliStandIn({ ...recordings, answers: says }), "answers");
+    return { trial, limits: yield* limitsOf(antigravityProvider, trial) };
+  });
   const usage = (...groups: ReadonlyArray<object>): Recording => ({ lines: [{ status: "SUCCESS", command: { name: "usage", data: { description: "", groups } } }] });
   const week = { id: "gemini-weekly", name: "Weekly Limit Remaining", window: "weekly", remaining_fraction: 0.9254, reset_time: "2027-03-01T12:00:00Z" };
   const hours = { id: "3p-5h", name: "Five Hour Limit Remaining", window: "5h", remaining_fraction: 1 };
 
-  it("are read for each family of models, without a turn", async () => {
-    const { trial, limits } = await asked(usage({ name: "Gemini Models", description: "", buckets: [week] }, { name: "Claude and GPT models", buckets: [hours] }));
+  it.live("are read for each family of models, without a turn", () => Effect.gen(function* () {
+    const { trial, limits } = yield* asked(usage({ name: "Gemini Models", description: "", buckets: [week] }, { name: "Claude and GPT models", buckets: [hours] }));
     expect(limits).toEqual(
       Result.succeed([
         { name: "Weekly", models: { label: "Gemini", words: ["gemini"], isUsual: true }, periodMinutes: 10_080, remainingPct: 92.5, resetsAt: "2027-03-01T12:00:00.000Z" },
@@ -222,17 +222,17 @@ describe("Antigravity's limits", () => {
     );
     expect(trial.seen()).toContain('"args":["usage","--json"]');
     expect(trial.starts()).toBe(1);
-  });
+  }));
 
-  it("are read past what this version does not know", async () => {
+  it.live("are read past what this version does not know", () => Effect.gen(function* () {
     const odd = [{ ...week, window: "blue moon" }, { window: "weekly" }, 7, { ...hours, reset_time: null, more: true }];
-    expect((await asked(usage({ name: "Gemini", buckets: odd }, { title: "Of another shape" }))).limits).toMatchObject({ success: [{ name: "5 hours", remainingPct: 100 }] });
-  });
+    expect((yield* asked(usage({ name: "Gemini", buckets: odd }, { title: "Of another shape" }))).limits).toMatchObject({ success: [{ name: "5 hours", remainingPct: 100 }] });
+  }));
 
-  it("are unknown, not absent, when it does not say", async () => {
+  it.live("are unknown, not absent, when it does not say", () => Effect.gen(function* () {
     const signedOut = { lines: [], stderr: "Error: Please sign in to view account usage.\n", exitCode: 1 };
-    expect((await asked(signedOut)).limits).toMatchObject({ failure: { message: "Antigravity (agy) did not say what is left of its limits: Error: Please sign in to view account usage." } });
+    expect((yield* asked(signedOut)).limits).toMatchObject({ failure: { message: "Antigravity (agy) did not say what is left of its limits: Error: Please sign in to view account usage." } });
     const older = { lines: [], stderr: 'Error: unexpected argument "usage".\n', exitCode: 2 };
-    for (const says of [older, { lines: [{ status: "ERROR" }] }, usage(), recordings.answers]) expect(Result.isFailure((await asked(says)).limits)).toBe(true);
-  });
+    for (const says of [older, { lines: [{ status: "ERROR" }] }, usage(), recordings.answers]) expect(Result.isFailure((yield* asked(says)).limits)).toBe(true);
+  }));
 });

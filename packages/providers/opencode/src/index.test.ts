@@ -1,8 +1,8 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { describe, expect, it } from "@effect/vitest";
 import { acpSetting, acpStandIn, describeProvider, tryTurn, turnRequest } from "@factorify/provider-testing";
-import { Schema } from "effect";
-import { describe, expect, it } from "vitest";
+import { Effect, Schema } from "effect";
 import { openCodeAgent, openCodeProvider } from "./index";
 
 const standIn = acpStandIn({
@@ -58,11 +58,11 @@ describe("OpenCode", { timeout: 30_000 }, () => {
     expect(openCodeAgent.isolateHome?.(home, isolatedHome, false).env["OPENCODE_DB"]).toBe(join(data, "opencode.db"));
   });
 
-  it("runs the model a turn names", async () => {
-    const trial = await tryTurn(openCodeProvider, standIn, "answers", { model: "opencode:vendor/model-1" });
-    expect(await trial.run()).toMatchObject({ _tag: "Success" });
+  it.live("runs the model a turn names", () => Effect.gen(function* () {
+    const trial = yield* tryTurn(openCodeProvider, standIn, "answers", { model: "opencode:vendor/model-1" });
+    expect(yield* trial.run()).toMatchObject({ _tag: "Success" });
     expect(trial.seen()).toContain('"configId":"model","value":"vendor/model-1"');
-  });
+  }));
 
   it("keeps its own keys, and needs somebody at the machine to sign in", () => {
     expect(openCodeProvider.missingSetup({ apiKey: "k" })).toContain("opencode auth login");

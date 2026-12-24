@@ -5,7 +5,7 @@ import type { IncomingHttpHeaders } from "node:http";
 import { join } from "node:path";
 import { ANSWER, answerByMessage, FORBIDDEN_SETTINGS, GIVEN_TOOL, type Scene, SOMETHING_BROKE, type StandIn } from "@factorify/provider-testing";
 import { serve } from "@factorify/testing/testing";
-import { Result, Schema } from "effect";
+import { Effect, Result, Schema } from "effect";
 import { recordsOf } from "./server";
 import { keepToken } from "./sign-in";
 
@@ -157,7 +157,7 @@ interface Held extends FakeItem {
 /** What is in a thread that was there before the test. */
 const OLD: ReadonlyArray<Held> = [{ type: "user_message", text: "An earlier question" }, said("An earlier answer")].map((item) => ({ ...item, runId: "run-0" }));
 
-export const fakeT3 = async (scene: Scene, dir: string, { looks: planned = LOOKS[scene], token = "good", refusals = {}, stubborn = false }: FakeT3Options = {}): Promise<FakeT3> => {
+export const fakeT3 = (scene: Scene, dir: string, { looks: planned = LOOKS[scene], token = "good", refusals = {}, stubborn = false }: FakeT3Options = {}): Effect.Effect<FakeT3> => Effect.gen(function* () {
   const home = join(dir, "t3-home");
   const program = join(dir, "t3");
   const log = join(dir, "pairing");
@@ -293,7 +293,7 @@ export const fakeT3 = async (scene: Scene, dir: string, { looks: planned = LOOKS
     return [200, scene === "answers among garbage" ? streamed : reply, { "mcp-session-id": "session-1" }];
   };
 
-  const origin = await serve((request, response) => {
+  const origin = yield* Effect.promise(() => serve((request, response) => {
     const path = request.url ?? "";
     requests.push({ path, headers: request.headers });
     let body = "";
@@ -303,7 +303,7 @@ export const fakeT3 = async (scene: Scene, dir: string, { looks: planned = LOOKS
       const [status, reply, headers = {}] = answer(path, body, request.headers);
       response.writeHead(status, { "content-type": "application/json", ...headers }).end(reply);
     });
-  });
+  }));
   writeFileSync(join(home, "userdata", "server-runtime.json"), JSON.stringify({ version: 1, pid: 1, port: 1, origin, startedAt: "now" }));
   const pairing = () => (existsSync(log) ? readFileSync(log, "utf8") : "");
 
@@ -321,4 +321,4 @@ export const fakeT3 = async (scene: Scene, dir: string, { looks: planned = LOOKS
     pairing,
     requests: () => requests,
   };
-};
+});

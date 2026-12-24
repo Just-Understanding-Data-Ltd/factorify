@@ -1,9 +1,9 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { describe, expect, it, vi } from "@effect/vitest";
 import { acpSetting, acpStandIn, ANSWER, describeProvider, failureOf, GIVEN_TOOL, type RequestChanges, type SessionConfigOption, type SessionUpdate, type ToolCallUpdate, tryTurn } from "@factorify/provider-testing";
 import { boundedTurn, type TurnTool } from "@factorify/provider-core";
-import { Effect, Option, Schema } from "effect";
-import { describe, expect, it, vi } from "vitest";
+import { Effect, Fiber, Option, Schema } from "effect";
 import { type AcpAgent, acpProvider } from "./index";
 
 const decodeAsked = Schema.decodeUnknownOption(Schema.Struct({ example: Schema.Struct({ server: Schema.String, tool: Schema.String }) }));
@@ -26,7 +26,7 @@ type Odd = Parameters<typeof acpStandIn>[1];
 
 const standIn = (plan: Plan = {}, odd?: Odd) => acpStandIn({ toolAsk: { toolCall: { title: "Look up a price" }, ...about("factorify", GIVEN_TOOL.name) }, ...plan }, odd);
 const turn = (plan: Plan, changes?: RequestChanges, odd?: Odd) => tryTurn(provider, standIn(plan, odd), "answers", changes);
-const endOf = async (plan: Plan, changes?: RequestChanges) => (await turn(plan, changes)).run();
+const endOf = (plan: Plan, changes?: RequestChanges) => Effect.flatMap(turn(plan, changes), ({ run }) => run());
 const say = (text: string, messageId?: string): SessionUpdate => ({ sessionUpdate: "agent_message_chunk", ...(messageId ? { messageId } : {}), content: { type: "text", text } });
 const cost = (amount: number): SessionUpdate => ({ sessionUpdate: "usage_update", used: 100, size: 1000, cost: { amount, currency: "USD" } });
 
@@ -43,8 +43,8 @@ const chosen = (seen: string): ReadonlyArray<string | undefined> =>
 
 // Each test starts several programs, which takes long on a busy machine.
 describe("an agent that speaks the Agent Client Protocol", { timeout: 30_000 }, () => {
-  it("is answered at once when it asks for leave, and is not lent our own view of the files", async () => {
-    const trial = await turn({
+  it.live("is answered at once when it asks for leave, and is not lent our own view of the files", () => Effect.gen(function* () {
+    const trial = yield* turn({
       asks: [
         leave({ toolCallId: "a", kind: "read", locations: [{ path: "notes.md" }] }),
         leave({ toolCallId: "b", kind: "execute" }),
@@ -53,99 +53,99 @@ describe("an agent that speaks the Agent Client Protocol", { timeout: 30_000 }, 
       ],
     });
     writeFileSync(join(trial.workspacePath, "notes.md"), "mine");
-    expect(await trial.run()).toMatchObject({ _tag: "Success" });
+    expect(yield* trial.run()).toMatchObject({ _tag: "Success" });
     expect(chosen(trial.seen())).toEqual(["allow_once", "reject_once", undefined]);
     expect(trial.seen()).toMatch(/"id":"ask-3","error":\{"code":-32601/);
-  });
+  }));
 
-  it("can be lent tools by message, all in one conversation, and does not answer with what it said before", async () => {
+  it.live("can be lent tools by message, all in one conversation, and does not answer with what it said before", () => Effect.gen(function* () {
     const byMessage = acpProvider({ ...agent, tools: { by: "messages" } });
-    const lent = async (answer: string) => {
+    const lent = (answer: string) => Effect.gen(function* () {
       let calls = 0;
       const tool: TurnTool = { name: GIVEN_TOOL.name, description: "", inputSchema: { type: "object" }, call: () => Effect.sync(() => ({ text: answer, isError: (calls += 1) > 1 })) };
-      const trial = await tryTurn(byMessage, standIn(), "uses a tool", { tools: [tool] });
-      const ended = await trial.run();
+      const trial = yield* tryTurn(byMessage, standIn(), "uses a tool", { tools: [tool] });
+      const ended = yield* trial.run();
       expect(trial.seen().match(/"method":"session\/(?:new|prompt)"/g)).toEqual(['"method":"session/new"', '"method":"session/prompt"', '"method":"session/prompt"']);
       expect(trial.seen()).toContain('"mcpServers":[]');
       expect(calls).toBe(1);
       return ended;
-    };
-    expect(await lent("It costs 12 euros")).toMatchObject({ success: { text: "It costs 12 euros", nativeSessionId: "conv-new" } });
+    });
+    expect(yield* lent("It costs 12 euros")).toMatchObject({ success: { text: "It costs 12 euros", nativeSessionId: "conv-new" } });
     // It says nothing to that, and what it said before was a call.
-    expect(failureOf(await lent(""))).toMatchObject({ reason: "failed", message: "Example ended without an answer" });
-  });
+    expect(failureOf(yield* lent(""))).toMatchObject({ reason: "failed", message: "Example ended without an answer" });
+  }));
 
-  it("answers with its last message, not with what it said between its tools", async () => {
+  it.live("answers with its last message, not with what it said between its tools", () => Effect.gen(function* () {
     const tool: SessionUpdate = { sessionUpdate: "tool_call", toolCallId: "t1", title: "Look", kind: "read" };
-    expect(await endOf({ updates: [say("Let me look. "), tool, say("Hello "), say("there")] })).toMatchObject({ success: { text: ANSWER } });
-    expect(await endOf({ updates: [say("First.", "m1"), say(ANSWER, "m2")] })).toMatchObject({ success: { text: ANSWER } });
+    expect(yield* endOf({ updates: [say("Let me look. "), tool, say("Hello "), say("there")] })).toMatchObject({ success: { text: ANSWER } });
+    expect(yield* endOf({ updates: [say("First.", "m1"), say(ANSWER, "m2")] })).toMatchObject({ success: { text: ANSWER } });
     // A tool that ends while it speaks does not start another answer.
     const ended: SessionUpdate = { sessionUpdate: "tool_call_update", toolCallId: "t1", status: "completed" };
-    expect(await endOf({ updates: [tool, say("Hello "), ended, say("there")] })).toMatchObject({ success: { text: ANSWER } });
-  });
+    expect(yield* endOf({ updates: [tool, say("Hello "), ended, say("there")] })).toMatchObject({ success: { text: ANSWER } });
+  }));
 
   // The protocol gives the cost of the whole conversation. Counted as it is, each turn of a long
   // one would be charged for all the turns before it.
-  it("costs what the turn added to its conversation", async () => {
+  it.live("costs what the turn added to its conversation", () => Effect.gen(function* () {
     const updates = [say(ANSWER), cost(1.02)];
-    expect(await endOf({ updates: [say(ANSWER), cost(0.02)] })).toMatchObject({ success: { costMillicents: 2_000 } });
-    expect(await endOf({ updates }, { conversation: { nativeSessionId: "conv-1" } })).toMatchObject({
+    expect(yield* endOf({ updates: [say(ANSWER), cost(0.02)] })).toMatchObject({ success: { costMillicents: 2_000 } });
+    expect(yield* endOf({ updates }, { conversation: { nativeSessionId: "conv-1" } })).toMatchObject({
       success: { costMillicents: 2_000, nativeSessionId: "conv-1", usage: { usedTokens: 100, maxTokens: 1000 } },
     });
-  });
+  }));
 
-  it("fails a turn it cannot run as asked, rather than run another one", async () => {
-    const failsWith = async (words: string, plan: Plan, changes?: RequestChanges) => {
-      const trial = await turn(plan, changes);
-      const { reason, message } = failureOf(await trial.run());
+  it.live("fails a turn it cannot run as asked, rather than run another one", () => Effect.gen(function* () {
+    const failsWith = (words: string, plan: Plan, changes?: RequestChanges) => Effect.gen(function* () {
+      const trial = yield* turn(plan, changes);
+      const { reason, message } = failureOf(yield* trial.run());
       expect(reason).toBe("failed");
       expect(message).toContain(words);
       expect(trial.seen()).not.toContain("session/prompt");
-    };
-    await failsWith("cannot continue a conversation", { capabilities: {} }, { conversation: { nativeSessionId: "conv-1" } });
-    await failsWith("version 2", { protocolVersion: 2 });
-    await failsWith("cannot use \"model-1\"", { models: {} }, { model: "example:model-1" });
-  });
+    });
+    yield* failsWith("cannot continue a conversation", { capabilities: {} }, { conversation: { nativeSessionId: "conv-1" } });
+    yield* failsWith("version 2", { protocolVersion: 2 });
+    yield* failsWith("cannot use \"model-1\"", { models: {} }, { model: "example:model-1" });
+  }));
 
   const level = { id: "effort", name: "Effort", category: "thought_level", type: "select" as const, currentValue: "low" };
   const choice = (value: string) => ({ value, name: value });
 
-  it("does not run with a setting the agent took and did not keep, or cannot say it has", async () => {
+  it.live("does not run with a setting the agent took and did not keep, or cannot say it has", () => Effect.gen(function* () {
     const effort = { ...level, options: [choice("low"), choice("high")] };
-    const unsupported = async (plan: Plan, changes: RequestChanges) => {
-      const trial = await turn(plan, changes);
-      expect(await trial.run()).toMatchObject({ failure: { reason: "unsupported", retryable: false } });
+    const unsupported = (plan: Plan, changes: RequestChanges) => Effect.gen(function* () {
+      const trial = yield* turn(plan, changes);
+      expect(yield* trial.run()).toMatchObject({ failure: { reason: "unsupported", retryable: false } });
       expect(trial.seen()).not.toContain("session/prompt");
-    };
-    await unsupported({ models: { m: [effort] }, stubborn: true }, { reasoning: "high" });
-    await unsupported({ models: { m: [], n: [] }, stubborn: true }, { model: "n" });
+    });
+    yield* unsupported({ models: { m: [effort] }, stubborn: true }, { reasoning: "high" });
+    yield* unsupported({ models: { m: [], n: [] }, stubborn: true }, { model: "n" });
     // Its answer to a change of model says nothing of the new one's settings.
-    await unsupported({ models: { m: [effort], n: [effort] }, terse: true }, { model: "n", reasoning: "high" });
-    expect(await endOf({ models: { m: [effort] }, terse: true }, { reasoning: "high" })).toMatchObject({ _tag: "Success" });
-  });
+    yield* unsupported({ models: { m: [effort], n: [effort] }, terse: true }, { model: "n", reasoning: "high" });
+    expect(yield* endOf({ models: { m: [effort] }, terse: true }, { reasoning: "high" })).toMatchObject({ _tag: "Success" });
+  }));
 
-  it("never offers a setting that is one of its safeguards, whatever it is called", async () => {
+  it.live("never offers a setting that is one of its safeguards, whatever it is called", () => Effect.gen(function* () {
     const caution: SessionConfigOption = { id: "caution", name: "Caution", category: "model_config", type: "select", currentValue: "high", options: [choice("high"), choice("none")] };
     const careful = acpProvider({ ...agent, safeguards: [{ id: "caution", value: "high" }] });
-    const trial = await tryTurn(careful, acpStandIn({ settings: [caution] }), "answers", { options: { caution: "none" } });
-    expect(failureOf(await trial.run()).reason).toBe("unsupported");
+    const trial = yield* tryTurn(careful, acpStandIn({ settings: [caution] }), "answers", { options: { caution: "none" } });
+    expect(failureOf(yield* trial.run()).reason).toBe("unsupported");
     expect(trial.seen()).not.toContain('"value":"none"');
-  });
+  }));
 
-  it("reads grouped choices, and passes over a setting of a kind it does not know", async () => {
+  it.live("reads grouped choices, and passes over a setting of a kind it does not know", () => Effect.gen(function* () {
     const grouped = { ...level, options: [{ group: "g", name: "G", options: [choice("low"), choice("high")] }, choice("max")] };
     const bare = { id: "effort", category: "thought_level", currentValue: 3, options: [{ value: "high", more: true }] };
     for (const setting of [grouped, bare]) {
       const configOptions = [{ id: "later", type: "slider", options: 7 }, { type: "nameless" }, 7, setting];
-      const trial = await turn({ models: {} }, { reasoning: "high" }, { session: { configOptions } });
-      expect(failureOf(await trial.run()).message).toContain("refused session/set_config_option");
+      const trial = yield* turn({ models: {} }, { reasoning: "high" }, { session: { configOptions } });
+      expect(failureOf(yield* trial.run()).message).toContain("refused session/set_config_option");
       expect(trial.seen()).toContain(acpSetting("effort", "high"));
     }
-  });
+  }));
 
-  it("shows a call with what it was given and what came of it, and ends each thought when something else begins", async () => {
+  it.live("shows a call with what it was given and what came of it, and ends each thought when something else begins", () => Effect.gen(function* () {
     const thinks = (text: string): SessionUpdate => ({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text } });
-    const trial = await turn({
+    const trial = yield* turn({
       updates: [
         thinks("Look "),
         thinks("first."),
@@ -155,7 +155,7 @@ describe("an agent that speaks the Agent Client Protocol", { timeout: 30_000 }, 
         say(ANSWER),
       ],
     });
-    await trial.run();
+    yield* trial.run();
     const events = trial.outputs.flatMap(({ events }) => events).filter(({ itemType }) => itemType !== "message_delta");
     expect(events.map(({ itemId, status, detailText }) => [itemId, status, detailText])).toEqual([
       ["turn_1_think_1", "inProgress", "Look "],
@@ -169,11 +169,11 @@ describe("an agent that speaks the Agent Client Protocol", { timeout: 30_000 }, 
     expect(events.at(-3)?.payloadJson).toBe(JSON.stringify({ input: { command: "pnpm test" }, filePath: "/work/notes.md" }));
     // It ends the thought without a word more, instead of taking the place of what was thought.
     expect(events.at(-1)?.appendDelta).toBe(true);
-  });
+  }));
 
   // Agents add fields and kinds of their own, and leave out some they must send.
-  it("hears an agent that does not quite keep to the protocol", async () => {
-    const trial = await turn({}, undefined, {
+  it.live("hears an agent that does not quite keep to the protocol", () => Effect.gen(function* () {
+    const trial = yield* turn({}, undefined, {
       capabilities: { loadSession: "yes", sessionCapabilities: 7, later: {} },
       updates: [
         { sessionUpdate: "later", content: { type: "text", text: "not this" } },
@@ -186,82 +186,82 @@ describe("an agent that speaks the Agent Client Protocol", { timeout: 30_000 }, 
         { sessionUpdate: "usage_update", cost: { amount: 0.02, currency: "USD" } },
       ],
     });
-    expect(await trial.run()).toMatchObject({ success: { text: ANSWER, costMillicents: 2_000, usage: { usedTokens: 120.5 } } });
+    expect(yield* trial.run()).toMatchObject({ success: { text: ANSWER, costMillicents: 2_000, usage: { usedTokens: 120.5 } } });
     const tools = trial.outputs.flatMap(({ events }) => events).filter(({ itemId }) => itemId === "turn_1_tool_t1");
     expect(tools).toMatchObject([{ title: "Tool" }, { title: "later", status: "inProgress", detailText: "notes.md" }]);
-    const stopped = await turn({}, undefined, { ends: { stopReason: "later" } });
-    expect(failureOf(await stopped.run())).toMatchObject({ reason: "failed", message: "The agent stopped before it was done (later)", said: ANSWER });
-  });
+    const stopped = yield* turn({}, undefined, { ends: { stopReason: "later" } });
+    expect(failureOf(yield* stopped.run())).toMatchObject({ reason: "failed", message: "The agent stopped before it was done (later)", said: ANSWER });
+  }));
 
   // Answering a log line with an error would put a message the agent never expects among its input.
-  it("sends nothing in answer to output that is no message", async () => {
-    const trial = await turn({ garbled: true });
-    expect(await trial.run()).toMatchObject({ _tag: "Success" });
+  it.live("sends nothing in answer to output that is no message", () => Effect.gen(function* () {
+    const trial = yield* turn({ garbled: true });
+    expect(yield* trial.run()).toMatchObject({ _tag: "Success" });
     const sent = trial.seen().split("\n").filter((line) => line.includes('"jsonrpc"'));
     expect(sent.length).toBeGreaterThan(2);
     expect(sent.filter((line) => !line.includes('"method"'))).toEqual([]);
-  });
+  }));
 
-  it("judges a request for leave by all it knows of the tool, and by the last it was told", async () => {
+  it.live("judges a request for leave by all it knows of the tool, and by the last it was told", () => Effect.gen(function* () {
     const options = [{ optionId: "yes", kind: "allow_once" }, { optionId: "later", kind: "later" }, { optionId: "no", kind: "reject_once" }];
     const leave = (toolCall: object) => ({ method: "session/request_permission", params: { sessionId: 7, toolCall: { toolCallId: "t1", ...toolCall }, options } });
-    const trial = await turn(
+    const trial = yield* turn(
       { firstUpdates: [{ sessionUpdate: "tool_call", toolCallId: "t1", title: "Look", kind: "read", locations: [{ path: "notes.md" }] }] },
       undefined,
       // A kind we do not know is no reason to go by the one before it.
       { asks: [leave({}), leave({ kind: "later" }), { method: "session/request_permission", params: { toolCall: {} } }] },
     );
     writeFileSync(join(trial.workspacePath, "notes.md"), "mine");
-    expect(await trial.run()).toMatchObject({ _tag: "Success" });
+    expect(yield* trial.run()).toMatchObject({ _tag: "Success" });
     expect(trial.seen()).toContain('"id":"ask-0","result":{"outcome":{"outcome":"selected","optionId":"yes"}}');
     expect(trial.seen()).toContain('"id":"ask-1","result":{"outcome":{"outcome":"selected","optionId":"no"}}');
     expect(trial.seen()).toContain('"id":"ask-2","result":{"outcome":{"outcome":"cancelled"}}');
-  });
+  }));
 
-  it("fails at once when its program ends before it has said anything", async () => {
-    const trial = await turn({}, { setup: { binaryPath: "/usr/bin/true" } });
-    expect(await trial.run()).toMatchObject({ failure: { reason: "crashed", exitCode: 0 } });
-  });
+  it.live("fails at once when its program ends before it has said anything", () => Effect.gen(function* () {
+    const trial = yield* turn({}, { setup: { binaryPath: "/usr/bin/true" } });
+    expect(yield* trial.run()).toMatchObject({ failure: { reason: "crashed", exitCode: 0 } });
+  }));
 
-  it("puts its model back once it has read the settings of each", async () => {
-    const trial = await turn({});
-    const models = await Effect.runPromise(provider.models(trial.instance));
+  it.live("puts its model back once it has read the settings of each", () => Effect.gen(function* () {
+    const trial = yield* turn({});
+    const models = yield* provider.models(trial.instance);
     expect(models.map(({ id, isDefault }) => [id, isDefault])).toEqual([["model-a", true], ["model-b", undefined]]);
     const chosen = [...trial.seen().matchAll(/"configId":"model","value":"([^"]+)"/g)].map(([, model]) => model);
     expect(chosen).toEqual(["model-a", "model-b", "model-a"]);
-  });
+  }));
 
-  it("says why a turn stopped short, with what had been said", async () => {
-    expect(await endOf({ ends: { stopReason: "refusal" } })).toMatchObject({ failure: { reason: "refused", retryable: false, said: ANSWER } });
-    expect(await endOf({ ends: { stopReason: "max_tokens" } })).toMatchObject({ failure: { reason: "failed", said: ANSWER } });
-    expect(await endOf({ ends: { exitCode: 3, stderr: "out of memory" } })).toMatchObject({
+  it.live("says why a turn stopped short, with what had been said", () => Effect.gen(function* () {
+    expect(yield* endOf({ ends: { stopReason: "refusal" } })).toMatchObject({ failure: { reason: "refused", retryable: false, said: ANSWER } });
+    expect(yield* endOf({ ends: { stopReason: "max_tokens" } })).toMatchObject({ failure: { reason: "failed", said: ANSWER } });
+    expect(yield* endOf({ ends: { exitCode: 3, stderr: "out of memory" } })).toMatchObject({
       failure: { reason: "crashed", retryable: true, exitCode: 3, message: "out of memory", said: ANSWER, nativeSessionId: "conv-new" },
     });
-  });
+  }));
 
-  it("has the time to save its conversation when its turn failed", async () => {
-    const trial = await turn({ updates: [], ends: { error: { code: -32603, message: "Internal error" } } });
-    expect(failureOf(await trial.run()).reason).toBe("failed");
+  it.live("has the time to save its conversation when its turn failed", () => Effect.gen(function* () {
+    const trial = yield* turn({ updates: [], ends: { error: { code: -32603, message: "Internal error" } } });
+    expect(failureOf(yield* trial.run()).reason).toBe("failed");
     expect(trial.seen()).toContain("input closed");
-  });
+  }));
 
-  it("is asked to stop first, and made to when it does not", async () => {
-    const stop = async (ends: "when cancelled" | "never") => {
-      const trial = await turn({ ends });
+  it.live("is asked to stop first, and made to when it does not", () => Effect.gen(function* () {
+    const stop = (ends: "when cancelled" | "never") => Effect.gen(function* () {
+      const trial = yield* turn({ ends });
       const given = new AbortController();
-      const ended = Effect.runPromise(Effect.flip(boundedTurn(trial.turn, { timeoutMs: 60_000, signal: given.signal })));
-      await vi.waitFor(() => expect(trial.outputs.length).toBeGreaterThan(1), { timeout: 15_000 });
+      const ended = yield* Effect.forkChild(Effect.flip(boundedTurn(trial.turn, { timeoutMs: 60_000, signal: given.signal })), { startImmediately: true });
+      yield* Effect.promise(() => vi.waitFor(() => expect(trial.outputs.length).toBeGreaterThan(1), { timeout: 15_000 }));
       given.abort();
-      expect((await ended).reason).toBe("interrupted");
+      expect((yield* Fiber.join(ended)).reason).toBe("interrupted");
       expect(trial.seen()).toContain('"session/cancel","params":{"sessionId":"conv-new"}');
-      await vi.waitFor(() => expect(trial.isRunning()).toBe(false), { timeout: 500 });
-    };
-    await Promise.all([stop("when cancelled"), stop("never")]);
-  }, 30_000);
+      yield* Effect.promise(() => vi.waitFor(() => expect(trial.isRunning()).toBe(false), { timeout: 500 }));
+    });
+    yield* Effect.all([stop("when cancelled"), stop("never")], { concurrency: "unbounded" });
+  }), 30_000);
 
-  it("is signed out when it wants a sign-in that was never named", async () => {
-    expect(await endOf({ wantsAuthentication: true })).toMatchObject({ failure: { reason: "signed_out", retryable: false } });
-  });
+  it.live("is signed out when it wants a sign-in that was never named", () => Effect.gen(function* () {
+    expect(yield* endOf({ wantsAuthentication: true })).toMatchObject({ failure: { reason: "signed_out", retryable: false } });
+  }));
 });
 
 describe("the tools of a turn, for an agent that speaks the Agent Client Protocol", { timeout: 30_000 }, () => {
@@ -271,25 +271,25 @@ describe("the tools of a turn, for an agent that speaks the Agent Client Protoco
   const using = (plan: Plan, changes?: RequestChanges) => tryTurn(provider, standIn(plan), "uses a tool", { tools, ...changes });
 
   // @spec INV-WF-057
-  it("are at a server that it is told of when its conversation opens, whichever way that is, and in no other turn", async () => {
+  it.live("are at a server that it is told of when its conversation opens, whichever way that is, and in no other turn", () => Effect.gen(function* () {
     const conversation = { nativeSessionId: "conv-1" };
     const resumes = { loadSession: true, mcpCapabilities: { http: true }, sessionCapabilities: { resume: {} } };
     const ways: ReadonlyArray<readonly [string, Plan, RequestChanges]> = [["session/new", {}, {}], ["session/load", {}, { conversation }], ["session/resume", { capabilities: resumes }, { conversation }]];
     for (const [method, plan, changes] of ways) {
-      const trial = await using(plan, changes);
-      expect(await trial.run(), method).toMatchObject({ _tag: "Success", success: { text: "12 euros" } });
+      const trial = yield* using(plan, changes);
+      expect(yield* trial.run(), method).toMatchObject({ _tag: "Success", success: { text: "12 euros" } });
       const { url, token } = trial.toolServer?.() ?? expect.unreachable();
       const server = { type: "http", name: "factorify", url, headers: [{ name: "Authorization", value: `Bearer ${token}` }] };
       const opening = trial.seen().split("\n").filter((line) => line.includes(`"method":"${method}"`));
       expect(opening).toHaveLength(1);
       expect(opening[0]).toContain(`"mcpServers":${JSON.stringify([server])}`);
-      const without = await turn(plan, changes);
-      expect(await without.run()).toMatchObject({ _tag: "Success" });
+      const without = yield* turn(plan, changes);
+      expect(yield* without.run()).toMatchObject({ _tag: "Success" });
       expect(without.seen()).toContain('"mcpServers":[]');
     }
-  });
+  }));
 
-  it("are the only ones it may call, and only while they are lent", async () => {
+  it.live("are the only ones it may call, and only while they are lent", () => Effect.gen(function* () {
     const title = "factorify: look_up_price";
     const asks = [
       leave({ toolCallId: "a", title }, about("factorify", "look_up_price")),
@@ -299,34 +299,34 @@ describe("the tools of a turn, for an agent that speaks the Agent Client Protoco
       leave({ toolCallId: "d", title, kind: "other" }),
       leave({ toolCallId: "e", title: "rm notes.md", kind: "execute" }),
     ];
-    const trial = await using({ asks });
-    expect(await trial.run()).toMatchObject({ _tag: "Success", success: { text: "12 euros" } });
+    const trial = yield* using({ asks });
+    expect(yield* trial.run()).toMatchObject({ _tag: "Success", success: { text: "12 euros" } });
     expect(chosen(trial.seen())).toEqual(["allow_once", "reject_once", "reject_once", "reject_once", "reject_once"]);
-    const without = await turn({ asks });
-    await without.run();
+    const without = yield* turn({ asks });
+    yield* without.run();
     expect(chosen(without.seen())).toEqual(asks.map(() => "reject_once"));
-  });
+  }));
 
   // @spec INV-WF-056
-  it("are refused before it is asked anything when it does not say that it takes them", async () => {
+  it.live("are refused before it is asked anything when it does not say that it takes them", () => Effect.gen(function* () {
     for (const capabilities of [{ loadSession: true }, { loadSession: true, mcpCapabilities: { sse: true } }]) {
-      const trial = await using({ capabilities });
-      const failure = failureOf(await trial.run());
+      const trial = yield* using({ capabilities });
+      const failure = failureOf(yield* trial.run());
       expect(failure).toMatchObject({ reason: "unsupported", retryable: false });
       expect(failure.message).toContain("Example");
       expect(trial.seen()).not.toContain("session/new");
-      expect(await endOf({ capabilities })).toMatchObject({ _tag: "Success" });
+      expect(yield* endOf({ capabilities })).toMatchObject({ _tag: "Success" });
     }
-  });
+  }));
 
-  it("are reached past a proxy, which would be given their token", async () => {
+  it.live("are reached past a proxy, which would be given their token", () => Effect.gen(function* () {
     const env = { HTTP_PROXY: "http://proxy.test:8080", NO_PROXY: "intranet.test" };
-    const trial = await using({}, { env });
-    await trial.run();
+    const trial = yield* using({}, { env });
+    yield* trial.run();
     expect(trial.seen()).toContain('"NO_PROXY":"intranet.test,127.0.0.1"');
     expect(trial.seen()).not.toContain("FACTORIFY_TOOLS");
-    const without = await turn({}, { env });
-    await without.run();
+    const without = yield* turn({}, { env });
+    yield* without.run();
     expect(without.seen()).toContain('"NO_PROXY":"intranet.test"');
-  });
+  }));
 });
