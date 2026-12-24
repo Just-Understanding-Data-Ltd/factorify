@@ -8,7 +8,7 @@ export { type AnyFactory, type ArmConfig, defineFactory, type Factory, type Fact
 export type { Improve, LearnFrom, RewardFormula, RewardTerm } from "./factory-settings";
 export { StepFailed } from "./failure";
 export * from "./journal";
-export type { StepOptions } from "./make-step";
+export { asStepError, type StepOptions } from "./make-step";
 export { FileOf, TextOf } from "./output";
 export * from "./plugin";
 export { asData } from "./prompt";

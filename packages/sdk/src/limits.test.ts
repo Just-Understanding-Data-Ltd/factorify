@@ -171,7 +171,7 @@ describe("a step that says how long it may take", () => {
           yield* askAgent({ model: "sonnet", prompt: "20" });
           return yield* command(["1"]);
         });
-        const flow = workflow("w", options, () => step("calls", { timeout: "1 minute" }, calls));
+        const flow = workflow("w", options, () => step("calls", { needs: ["agent"], timeout: "1 minute" }, calls));
         const memory = makeRun(flow, { maxAttempts: 1 });
         const running = yield* Effect.forkChild(attemptOf(flow, memory, host));
         for (const [count, seconds] of [[1, 20], [2, 25], [3, 20]] as const) {

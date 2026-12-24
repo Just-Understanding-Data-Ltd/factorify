@@ -9,7 +9,7 @@ import { type AnyFactory, defineFactory, definePlugin, workflow } from "@factori
 import { acceptedBy } from "@factorify/sdk/protocol";
 import { DEFAULT_REVIEW_SETTINGS } from "@factorify/sdk/protocol";
 import { tempDir } from "@factorify/testing/testing";
-import { importPluginFiles } from "./plugin-files";
+import { effectVersion, importPluginFiles } from "./plugin-files";
 import { checkVerticalPlugin, loadVerticalPluginsFromDir, registerVerticalPlugin } from "./plugins";
 import { factory } from "./run-workflow/testing";
 import { openTestDb } from "../platform/testing";
@@ -592,5 +592,26 @@ describe("importPluginFiles", () => {
       ["verticals/nothing", undefined, false],
     ]);
     expect(await Effect.runPromise(importPluginFiles(join(dir, "absent")))).toEqual([]);
+  });
+
+  // @spec INV-WF-161
+  it("refuses one that has another version of Effect beside it, unless only the last number differs", async () => {
+    const dir = tempDir();
+    const [major = 0, minor = 0, patch = 0] = (effectVersion ?? "").split(".").map(Number);
+    for (const [name, version] of Object.entries({ same: effectVersion, later: `${major}.${minor}.${patch + 7}`, older: `${major}.${minor + 1}.0` })) {
+      const effect = join(dir, name, "node_modules", "effect");
+      mkdirSync(effect, { recursive: true });
+      writeFileSync(join(effect, "package.json"), JSON.stringify({ name: "effect", version }));
+      writeFileSync(join(dir, name, "index.mjs"), `export default { id: "${name}" };`);
+    }
+    const files = await Effect.runPromise(importPluginFiles(dir));
+    expect(files.map(({ exported, problem }) => ({ exported, problem }))).toEqual([
+      { exported: { id: "later" }, problem: undefined },
+      {
+        exported: undefined,
+        problem: `Failed to load vertical plugin older: it has effect ${major}.${minor + 1}.0, and Factorify has ${effectVersion}. Values and schemas of the one do not work in the other. Install effect ${effectVersion} where the vertical is`,
+      },
+      { exported: { id: "same" }, problem: undefined },
+    ]);
   });
 });

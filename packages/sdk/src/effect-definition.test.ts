@@ -6,6 +6,7 @@ import {
   Agent,
   askAgent,
   askJudge,
+  asStepError,
   command,
   defineFactory,
   definePlugin,
@@ -26,6 +27,7 @@ import {
 } from "./index";
 import { buildSite, built } from "./effect-definition";
 import { runWorkflow } from "./engine";
+import { mustHaveCode } from "./factory";
 import { memoryRun, neverUsed, replayRun, testFactory, testHost } from "./testing";
 
 const run = Effect.runPromise;
@@ -145,7 +147,8 @@ describe("a workflow made with Workflow.make and toLayer", () => {
 
   it("must be given with its layer", () => {
     const Film = Workflow.make("film", { payload: {}, idempotencyKey: () => "one" });
-    expect(() => defineFactory({ workflow: Film })).toThrow('The workflow "film" is made with Workflow.make, so its factory needs its code too: layer: film.toLayer(...)');
+    // `defineFactory` asks this for a vertical in plain JavaScript. In TypeScript the types refuse it before.
+    expect(() => mustHaveCode(Film)).toThrow('The workflow "film" is made with Workflow.make, so its factory needs its code too: layer: film.toLayer(...)');
   });
 
   it("is data for the control plane, which never builds the layer", () => {
@@ -222,6 +225,18 @@ describe("an activity", () => {
         expect(tries).toBe(3);
         expect(test.state()).toEqual({ status: "finished", value: 'caught {"_tag":"StepError","signature":"busy","message":"Come back later","retryable":true,"step":"pay"}' });
         expect(test.entries()).toMatchObject([{ name: "pay", outcome: { ok: false, error: { signature: "busy", message: "Come back later" } } }]);
+      }),
+    ));
+
+  it("can say any failure as a StepError, which keeps its name and whether it may pass", () =>
+    run(
+      Effect.gen(function* () {
+        class Busy extends Schema.TaggedError<Busy>()("Busy", { retryable: Schema.Boolean }) {}
+        let tries = 0;
+        const busy = Effect.suspend(() => ((tries += 1), new Busy({ retryable: true })));
+        const test = yield* alone(Activity.make({ name: "pay", success: Schema.Null, error: StepError, execute: Effect.catchCause(busy, asStepError) }));
+        expect(tries).toBe(3);
+        expect(test.state()).toEqual({ status: "finished", value: 'caught {"_tag":"StepError","signature":"Busy","message":"Busy","retryable":true,"step":"pay"}' });
       }),
     ));
 
@@ -302,7 +317,7 @@ describe("a deferred", () => {
         const Film = Workflow.make("film", { payload: {}, success: Schema.String, error: StepError, idempotencyKey: () => "one" });
         const layer = Film.toLayer(() =>
           Effect.gen(function* () {
-            const draft = yield* Activity.make({ name: "draft", success: Schema.String, error: StepError, execute: Effect.map(askAgent({ agent: Writer, prompt: "Write" }), ({ value }) => value) });
+            const draft = yield* Activity.make({ name: "draft", success: Schema.String, error: StepError, execute: Effect.map(askAgent({ agent: Writer, prompt: "Write" }), ({ value }) => value) }).annotate(Needs, [Writer]);
             const { by, note = "" } = yield* DurableDeferred.await(Approval).pipe(Effect.provideService(ForReview, { show: { draft }, rewindTo: "draft", page: "film" }));
             return `${draft} ${by} ${note}`;
           }),
@@ -374,7 +389,9 @@ describe("another workflow's execute", () => {
         expect(failed).toEqual({ status: "failed", error: { signature: "Refused", message: "Refused", failure: { _tag: "Refused", code: 402 } } });
         const test = yield* testFactory(films(), { input: {} });
         const name = test.entries()[0]?.name ?? "";
-        expect(yield* test.failChild(name, failed.status === "failed" ? failed.error : { signature: "", message: "" })).toEqual(failed);
+        const error = failed.status === "failed" ? failed.error : { signature: "", message: "" };
+        // It says which child that was.
+        expect(yield* test.failChild(name, error)).toEqual({ status: "failed", error: { ...error, step: name } });
         const other = yield* testFactory(films(), { input: {} });
         expect(yield* other.failChild(name, { signature: "child_cancelled", message: "It was cancelled" })).toMatchObject({ status: "failed", error: { signature: "child_cancelled", step: name } });
       }),
@@ -395,6 +412,24 @@ describe("another workflow's execute", () => {
         expect(test.state()).toEqual({ status: "waiting", waitingFor: ["scene/1"] });
         expect(yield* test.finishChild("scene/1", "clip")).toEqual({ status: "finished", value: ["clip", "clip", "clip"] });
         expect(test.entries()).toHaveLength(1);
+      }),
+    ));
+
+  it("is a mistake when it is asked for twice as two different runs, which would both be the first", () =>
+    run(
+      Effect.gen(function* () {
+        const Film = Workflow.make("film", { payload: {}, success: Schema.Array(Schema.String), error: Refused, idempotencyKey: () => "one" });
+        const by = (armId: string) => Clip.execute({ scene: 1 }).pipe(Effect.provideService(RunAs, { armId }));
+        const layer = Film.toLayer(() => Effect.all([by("clips-warm"), by("clips-cold")], { concurrency: 2 }));
+        const test = yield* testFactory(defineFactory({ workflow: Film, layer }), { input: {} });
+        expect(test.state()).toEqual({
+          status: "failed",
+          error: {
+            signature: "workflow_mistake",
+            message:
+              'clip is executed twice with the idempotency key "scene 1", but not with the same RunAs. They are one run, so the second would be given what the first made: have the key say what differs',
+          },
+        });
       }),
     ));
 
@@ -476,6 +511,53 @@ describe("what the run gives the code", () => {
         const layer = Mixed.toLayer(() => Effect.orDie(waitForSignal("go", Schema.String)));
         const test = yield* testFactory(defineFactory({ workflow: Mixed, layer }), { input: {} });
         expect(yield* test.signal("go", "on")).toEqual({ status: "finished", value: "on" });
+      }),
+    ));
+});
+
+describe("a run that fails with a failure of the author's own", () => {
+  it("says which activity that came from, the last one that failed with it", () =>
+    run(
+      Effect.gen(function* () {
+        const Film = Workflow.make("film", { payload: {}, success: Schema.Void, error: Refused, idempotencyKey: () => "one" });
+        const refuse = (name: string, code: number) => Activity.make({ name, error: Refused, execute: Effect.fail(new Refused({ code })) });
+        const layer = Film.toLayer(() =>
+          Effect.gen(function* () {
+            yield* Effect.ignore(refuse("first", 402));
+            yield* Effect.ignore(refuse("second", 402));
+            yield* Effect.ignore(refuse("third", 500));
+            return yield* new Refused({ code: 402 });
+          }),
+        );
+        const test = yield* testFactory(defineFactory({ workflow: Film, layer }), { input: {} });
+        expect(test.state()).toEqual({ status: "failed", error: { signature: "Refused", message: "Refused", step: "second", failure: { _tag: "Refused", code: 402 } } });
+      }),
+    ));
+});
+
+describe("an agent that is asked in a test", () => {
+  const Writer = Agent("writer");
+  const asks = (needs: ReadonlyArray<string | Agent>) => {
+    const Film = Workflow.make("film", { payload: {}, success: Schema.String, error: StepError, idempotencyKey: () => "one" });
+    const draft = Activity.make({ name: "draft", success: Schema.String, error: StepError, execute: Effect.map(askAgent({ agent: Writer, prompt: "Write" }), ({ value }) => value) });
+    return defineFactory({ workflow: Film, layer: Film.toLayer(() => draft.annotate(Needs, needs)), agents: [Writer], arms: { plain: {}, other: { agents: { writer: { instanceId: "codex" } } } } });
+  };
+
+  it("is one that the activity says it needs, or no worker would keep a place for it", () =>
+    run(
+      Effect.gen(function* () {
+        const agent = { writer: "A draft" };
+        const without = yield* testFactory(asks(["gpu"]), { input: {}, agent });
+        expect(without.state()).toMatchObject({
+          status: "failed",
+          error: { signature: "needs_agent", message: 'Step "draft" asks the agent "writer" and does not say that it needs it. Name the agent there: .annotate(Needs, [Writer]), or needs: [Writer]' },
+        });
+        for (const needs of [[Writer], ["agent"], ["agent:claude"]]) {
+          expect((yield* testFactory(asks(needs), { input: {}, agent })).state()).toEqual({ status: "finished", value: "A draft" });
+        }
+        // An arm may give it to somebody else.
+        expect((yield* testFactory(asks([Writer]), { arm: "other", input: {}, agent })).state()).toEqual({ status: "finished", value: "A draft" });
+        expect((yield* testFactory(asks(["agent:claude"]), { arm: "other", input: {}, agent })).state()).toMatchObject({ error: { signature: "needs_agent" } });
       }),
     ));
 });

@@ -29,7 +29,10 @@ const toldOf = <E>(cause: Cause.Cause<E>) => {
   const needs = cause.reasons.flatMap((reason) => (Cause.isFailReason(reason) && isNeedy(reason.error) ? reason.error.needs : []));
   return { ...describeFailure(cause), ...(retryable ? { retryable } : {}), ...(needs.length > 0 ? { needs } : {}) };
 };
-/** Any failure of a handler, as the kind that the tools of a step fail with. */
+/**
+ * Any failure as the kind that `command` and `askAgent` fail with, for an Activity that has only that one in its `error`:
+ * `execute: work.pipe(Effect.catchCause(asStepError))`. A failure keeps its `_tag` as the signature, and whether it is `retryable`.
+ */
 export const asStepError = <E>(cause: Cause.Cause<E>): Effect.Effect<never, StepError> => new StepError(toldOf(cause));
 
 interface Made<Success> extends StepOptions {

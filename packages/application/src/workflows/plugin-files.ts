@@ -2,10 +2,11 @@
  * Finding and importing plugin files. The control plane registers what they hold in its database and
  * a worker takes their workflows, so nothing here may pull in the SQLite store.
  */
-import { existsSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { createRequire } from "node:module";
 import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 
 /** A module namespace is always an object; what it exports is checked where it is used. */
 const asModule = Schema.decodeUnknownPromise(Schema.ObjectKeyword);
@@ -21,15 +22,38 @@ export interface PluginFile {
   readonly problem?: string;
 }
 
+const readManifest = Schema.decodeOption(Schema.fromJsonString(Schema.Struct({ version: Schema.String })));
+/** The version of Effect that the code in this file gets, where it gets one. */
+const effectOf = (file: string): string | undefined => {
+  try {
+    const text = readFileSync(createRequire(file).resolve("effect/package.json"), "utf8");
+    return Option.getOrUndefined(readManifest(text))?.version;
+  } catch {
+    return undefined;
+  }
+};
+export const effectVersion = effectOf(import.meta.url);
+
+/** Why this plugin's Effect does not go with Factorify's. A vertical that has none of its own, or is linked to Factorify's, has the same one. */
+const otherEffect = (entryFile: string): string | undefined => {
+  const its = existsSync(entryFile) ? effectOf(realpathSync(entryFile)) : undefined;
+  if (its === undefined || effectVersion === undefined) return undefined;
+  const compatible = (version: string) => version.split(".").slice(0, 2).join(".");
+  if (compatible(its) === compatible(effectVersion)) return undefined;
+  return `it has effect ${its}, and Factorify has ${effectVersion}. Values and schemas of the one do not work in the other. Install effect ${effectVersion} where the vertical is`;
+};
+
 /**
  * Import one plugin. One that fails to import (a syntax error, a missing dependency) is answered with its problem,
  * so it cannot stop the others. `address` is where to import it from, when that is not simply its file.
  */
 export const importPluginFile = ({ source, entryFile }: Pick<PluginFile, "source" | "entryFile">, address = pathToFileURL(entryFile).href): Effect.Effect<PluginFile> =>
-  Effect.tryPromise({
-    try: () => import(address).then(asModule),
-    catch: (err) => `Failed to load vertical plugin ${basename(source)}: ${err instanceof Error ? err.message : String(err)}`,
+  Effect.suspend(() => {
+    const other = otherEffect(entryFile);
+    if (other !== undefined) return Effect.fail(other);
+    return Effect.tryPromise({ try: () => import(address).then(asModule), catch: (err) => (err instanceof Error ? err.message : String(err)) });
   }).pipe(
+    Effect.mapError((why) => `Failed to load vertical plugin ${basename(source)}: ${why}`),
     Effect.match({
       onFailure: (problem): PluginFile => ({ source, entryFile, exported: undefined, problem }),
       onSuccess: (mod): PluginFile => {

@@ -110,14 +110,20 @@ interface PreviousDefinition<LE> {
   readonly layer: Layer.Layer<never, LE, RunServices>;
   readonly settings?: Settings;
 }
-interface FactoryItself<I, O, S extends object, AgentName extends string, Fields extends Settings, LE> extends OldFields<AgentName> {
-  /**
-   * Carries out its runs. It says what a run takes, what comes out, which agents it asks and what an arm may set. One made
-   * with Effect's own `Workflow.make` says the first two; its code is the `layer`, and `agents` and `settings` say the rest.
-   */
-  readonly workflow: Workflow<I, O, S, AgentName> | EffectDefinition<I, O>;
-  /** What `toLayer` made of the code of a workflow of Effect's, with the layers of the services it uses. A worker builds it once, for all runs. */
-  readonly layer?: Layer.Layer<never, LE, RunServices>;
+/** One of Effect's own comes with its code. One that `workflow` made has it inside. */
+type CarriedOutBy<I, O, S extends object, AgentName extends string, LE> =
+  | {
+      /** Carries out its runs. It says what a run takes, what comes out, which agents it asks and what an arm may set. */
+      readonly workflow: Workflow<I, O, S, AgentName>;
+      readonly layer?: never;
+    }
+  | {
+      /** Carries out its runs. It says what a run takes and what comes out; `layer` is its code, and `agents` and `settings` say the rest. */
+      readonly workflow: EffectDefinition<I, O>;
+      /** What `toLayer` made of its code, with the layers of the services it uses. A worker builds it once, for all runs. */
+      readonly layer: Layer.Layer<never, LE, RunServices>;
+    };
+interface FactoryItself<AgentName extends string, Fields extends Settings, LE> extends OldFields<AgentName> {
   /** What an arm may set, for a workflow of Effect's: its code reads them with `(yield* RunContext).settings(...)`. */
   readonly settings?: Fields;
   /** Versions of the workflow that runs under way were made with. Workers go on carrying them out; new runs use `workflow`. Remove one when its runs have all ended. */
@@ -169,14 +175,14 @@ type SetBy<S, Fields extends Settings> = [keyof Fields] extends [never] ? S : Sc
 /** Arms can be left out when there is no setting without a default. */
 type MayHaveArms<S, AgentName extends string, ArmName extends string> = Record<never, never> extends S ? Partial<HasArms<S, AgentName, ArmName>> : HasArms<S, AgentName, ArmName>;
 /** What `defineFactory` takes. */
-export type FactoryDefinition<I, O, S extends object, AgentName extends string, ArmName extends string, Fields extends Settings = Record<never, never>, LE = never> = FactoryItself<
+export type FactoryDefinition<I, O, S extends object, AgentName extends string, ArmName extends string, Fields extends Settings = Record<never, never>, LE = never> = CarriedOutBy<
   I,
   O,
   S,
   AgentName,
-  Fields,
   LE
 > &
+  FactoryItself<AgentName, Fields, LE> &
   MayHaveArms<SetBy<S, Fields>, AgentName, ArmName>;
 
 /** A factory with nothing left out. `definePlugin` also takes one that is written like this by hand, as factories were before `defineFactory` filled them in. */
@@ -225,7 +231,7 @@ interface GivenArm extends ArmItself {
 }
 type GivenArms = { readonly [name: string]: GivenArm } | ListOf<AnyFactory["arms"][number]>;
 /** Either form, once its types have been checked. */
-interface Given extends OldFields<string>, Pick<FactoryItself<never, never, never, string, never, never>, "id" | "name" | "version" | "approval" | "rubric" | "reward" | "supervisor" | "review" | "unit"> {
+interface Given extends OldFields<string>, Pick<FactoryItself<string, never, never>, "id" | "name" | "version" | "approval" | "rubric" | "reward" | "supervisor" | "review" | "unit"> {
   readonly improve?: Improve;
   readonly arms?: GivenArms;
   readonly previousWorkflows?: ReadonlyArray<AnyWorkflow>;
@@ -294,6 +300,13 @@ export const complete = <W extends AnyWorkflow>({ workflow, ...given }: Given & 
   };
 };
 
+/** The types say it too, but nothing checks those before a vertical is loaded. */
+export const mustHaveCode = (workflow: object) => {
+  if (!("_tag" in workflow)) return;
+  const name = String(workflow._tag);
+  throw new TypeError(`The workflow "${name}" is made with Workflow.make, so its factory needs its code too: layer: ${name}.toLayer(...)`);
+};
+
 /**
  * Define a factory: a workflow, what its work is judged by, and the ways of doing it that are tried.
  *
@@ -326,11 +339,12 @@ export const defineFactory = <
 >(
   factory: FactoryDefinition<I, O, S, AgentName, ArmName, Fields, LE>,
 ): Factory<I, O, ArmName> => {
-  const { workflow, layer, settings, agents } = factory;
+  const { settings, agents } = factory;
   const previousWorkflows = factory.previousWorkflows?.map((each) => ("layer" in each ? effectWorkflow({ agents, ...each }) : each)) ?? [];
-  if (!("payloadSchema" in workflow)) return complete({ ...factory, workflow, previousWorkflows });
-  if (layer === undefined) {
-    throw new TypeError(`The workflow "${workflow._tag}" is made with Workflow.make, so its factory needs its code too: layer: ${workflow._tag}.toLayer(...)`);
+  if (factory.layer !== undefined) {
+    const { workflow, layer } = factory;
+    return complete<Workflow<I, O, never, AgentName>>({ ...factory, workflow: effectWorkflow({ workflow, layer, agents, settings }), previousWorkflows });
   }
-  return complete({ ...factory, workflow: effectWorkflow({ workflow, layer, agents, settings }), previousWorkflows });
+  mustHaveCode(factory.workflow);
+  return complete({ ...factory, workflow: factory.workflow, previousWorkflows });
 };

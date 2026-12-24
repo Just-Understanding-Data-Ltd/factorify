@@ -121,8 +121,8 @@ export const makeWorkflowEngine = (attempt: Attempt, info: RunInfo): WorkflowEng
       return exitWith(yield* Effect.interruptible(Effect.raceFirst(attempt.wait(asked), Deferred.await(fromInside))));
     });
 
-  /** The names of the child runs that were asked for. Asked for once more, one is the same run. */
-  const childNames = new Set<string>();
+  /** The child runs that were asked for, by their names, each with whose run it is. Asked for once more, one is the same run. */
+  const childNames = new Map<string, string>();
   /** How each ended, by its execution id. */
   const children = new Map<string, Ended>();
 
@@ -172,8 +172,13 @@ export const makeWorkflowEngine = (attempt: Attempt, info: RunInfo): WorkflowEng
         const name = isEntryName(byKey) && !isNote(byKey) ? byKey : `${child._tag}/${executionId}`;
         const as = { ...Context.get(child.annotations, RunAs), ...(yield* RunAs) };
         const input = yield* Effect.orDie(writtenAs(child.payloadSchema, payload));
-        if (!childNames.has(name)) yield* attempt.claim(name);
-        childNames.add(name);
+        const whose = JSON.stringify([as.factoryId, as.armId, as.title, as.parentClosePolicy]);
+        const before = childNames.get(name);
+        if (before === undefined) yield* attempt.claim(name);
+        else if (before !== whose) {
+          return yield* attempt.mistake(`${child._tag} is executed twice with the idempotency key "${key}", but not with the same RunAs. They are one run, so the second would be given what the first made: have the key say what differs`);
+        }
+        childNames.set(name, whose);
         const outcome = yield* attempt.wait({ ...as, kind: "child", name, factoryId: as.factoryId ?? child._tag, title: as.title ?? (key || child._tag), input });
         const exit = outcome.ok
           ? Exit.succeed(yield* Effect.orDie(readFrom(child.successSchema, outcome.value, name)))

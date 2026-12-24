@@ -12,7 +12,7 @@
  */
 import type { MediaKind, MediaRequest } from "@factorify/media-core";
 import { Duration, Effect, type Layer, Schema } from "effect";
-import { choiceOf } from "./settings";
+import { agentCapability, choiceOf } from "./settings";
 import { buildSite, built, type RunServices } from "./effect-definition";
 import { runWorkflow } from "./engine";
 import { armNamed, type Factory } from "./factory";
@@ -87,10 +87,15 @@ const testAgents = (played: TestHostOptions["agent"]) => {
   };
 };
 
+/** The needs that stand for every agent. */
+const ALL_AGENTS = ["agent", "agent-bridge"];
+/** An agent called "fact-checker" is most likely the constant FactChecker. */
+const inCode = (agent: string): string => agent.replaceAll(/(?:^|[^A-Za-z0-9]+)([A-Za-z0-9])/g, (_, letter: string) => letter.toUpperCase());
+
 /** A machine that answers from the test. */
 export const testHost = (options: TestHostOptions = {}): StepHost => {
   const askAgent = testAgents(options.agent);
-  const tools: StepHost["tools"] = ({ name, report }) => {
+  const tools: StepHost["tools"] = ({ name, needs, report }) => {
     const missing = (what: string) =>
       new StepError({ signature: "not_in_test", message: `Step "${name}" used ${what}, which this test does not provide` });
     const pay = (millicents = options.costMillicents) => (millicents === undefined ? Effect.void : report.addCost({ millicents, providerId: "test" }));
@@ -99,6 +104,12 @@ export const testHost = (options: TestHostOptions = {}): StepHost => {
       addCost: report.addCost,
       folder: "/test-run",
       askAgent: (ask) => {
+        // A worker that has the agent answers all the same, but keeps no place for it: more would be at work than its queue allows.
+        if (![agentCapability(ask.instanceId), ...ALL_AGENTS].some((need) => needs.includes(need))) {
+          const agent = ask.agent === undefined ? `"${agentCapability(ask.instanceId)}"` : inCode(ask.agent);
+          const whom = `the agent "${ask.agent ?? ask.instanceId}"`;
+          return new StepError({ signature: "needs_agent", message: `Step "${name}" asks ${whom} and does not say that it needs it. Name the agent there: .annotate(Needs, [${agent}]), or needs: [${agent}]` });
+        }
         const reply = askAgent(ask, name);
         return reply ? Effect.andThen(paid, reply) : missing(ask.agent === undefined ? "an agent" : `the agent "${ask.agent}"`);
       },

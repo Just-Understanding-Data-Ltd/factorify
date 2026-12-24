@@ -96,6 +96,8 @@ export interface Attempt {
   readonly wait: (wait: Wait) => Effect.Effect<EntryOutcome>;
   /** The signals the workflow has waited for and was not given. */
   readonly signalsGivenUp: () => ReadonlyArray<string>;
+  /** The same failure of the workflow with the name of what failed with it, where it does not say that itself: the last one, if the code let more than one pass. */
+  readonly traced: (error: EntryError) => EntryError;
   /** Keep an outcome the workflow's code came to by itself, unless one is kept already. */
   readonly record: (name: string, outcome: EntryOutcome) => Effect.Effect<void>;
   /** The outcome kept first of any of these, by this attempt or an earlier one. */
@@ -678,5 +680,12 @@ export const makeAttempt = Effect.fnUntraced(function* (
 
   const signalsGivenUp = () => [...signals].filter((name) => !given.has(kept.get(name)?.position ?? -1));
 
-  return { mistake, mistaken: Deferred.await(wrong), claim, step, wait, signalsGivenUp, record, recall, fibers, stopped: Effect.raceAllFirst([Deferred.await(over), nothingLeftToDo, listen]) };
+  const traced: Attempt["traced"] = (error) => {
+    if (error.step !== undefined || error.failure === undefined) return error;
+    const failure = JSON.stringify(error.failure);
+    const from = [...kept].filter(([, { outcome }]) => !outcome.ok && JSON.stringify(outcome.error.failure) === failure).at(-1);
+    return from === undefined ? error : { ...error, step: from[0] };
+  };
+
+  return { mistake, mistaken: Deferred.await(wrong), claim, step, wait, signalsGivenUp, traced, record, recall, fibers, stopped: Effect.raceAllFirst([Deferred.await(over), nothingLeftToDo, listen]) };
 });

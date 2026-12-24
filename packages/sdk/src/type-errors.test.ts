@@ -7,7 +7,8 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 const root = join(import.meta.dirname, "../../..");
 const tsc = join(dirname(createRequire(import.meta.url).resolve("typescript/package.json")), "bin/tsc");
 
-const SETUP = `import { Effect, Schema } from "effect";
+const SETUP = `import { Effect, FileSystem, Schema } from "effect";
+import { Workflow } from "effect/workflow";
 import { Agent, type Criteria, defineFactory, judge, runChild, workflow } from "../../src/index";
 import { testFactory } from "../../src/testing";
 const [Writer, Critic] = [Agent("writer"), Agent("critic")];
@@ -18,6 +19,7 @@ const criteria = { length: { label: "300 words at most", blocker: true }, links:
 export const editorial = defineFactory({ workflow: article, rubric: { passMark: 85, criteria }, arms: { direct: { settings: { tone: "direct" } }, dry: { settings: { tone: "dry" } } } });
 const [title, workflow_] = ["A", { workflow: article }];
 const usual = { workflow: workflow("usual", { version: 1, input, agents: [Writer], settings: { mood: Schema.Literals(["warm", "cold"]).pipe(Schema.withDecodingDefaultKey(Effect.succeed("warm"))) } }, () => Effect.succeed("done")) };
+const Film = Workflow.make("film", { payload: { topic: Schema.String }, success: Schema.String, idempotencyKey: ({ topic }) => topic });
 `;
 const TONES = '{ readonly tone: "direct" | "dry"; readonly words?: number; }';
 
@@ -57,6 +59,11 @@ const SLIPS = {
   "an input in a test that a run does not take": ['export const g = testFactory(editorial, { input: { ^audience: 3 } });', "Type 'number' is not assignable to type 'string'"],
   "what a test takes from the factory": ['export const h = testFactory(editorial, { input: {}, ^passMark: 90 });', "'passMark' does not exist in type 'FactoryTestOptions<{ readonly audience?: string; }, \"direct\" | \"dry\">'"],
   "a child's workflow without its factory": ['export const c = runChild("c", article, ^{ title, input: {} });', "Property 'factoryId' is missing in type"],
+  "a workflow of Effect's without its code": ["export const i = defineFactory(^{ workflow: Film });", "Property 'layer' is missing in type"],
+  "code for a workflow of Effect's that takes a service nobody gives it": [
+    'export const j = defineFactory({ workflow: Film, ^layer: Film.toLayer(() => Effect.as(Effect.service(FileSystem.FileSystem), "done")) });',
+    "Type 'FileSystem' is not assignable to type",
+  ],
   "somebody who does not approve": ['defineFactory({ ...workflow_, arms: { dry: { settings: { tone: "dry" } } }, ^approval: "never" });', `Type '"never"' is not assignable to type '"afterwards" | "auto" | "person" | { readonly from: number; }'`],
   "what a criterion does not say": ['defineFactory({ ...workflow_, arms: { dry: { settings: { tone: "dry" } } }, rubric: { passMark: 85, criteria: { facts: { label: "True", ^hardBlocker: true } } } });', "'hardBlocker' does not exist in type 'Criterion'"],
   "a criterion that a judge in code leaves out": ['export const d = judge("d", { by: criteria, ^handler: Effect.succeed({ length: { passed: true } }) });', "Property 'links' is missing in type '{ length: { passed: boolean; }; }' but required in type '{ readonly length: Checked; readonly links: Checked; }'"],

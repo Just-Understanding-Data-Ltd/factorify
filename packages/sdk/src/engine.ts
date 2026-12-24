@@ -71,7 +71,7 @@ const callOnce = (workflow: AnyWorkflow, open: OpenRun, machine: Machine): Effec
           Effect.catchCause((cause) => Effect.succeed<EntryOutcome>({ ok: false, error: describeFailure(cause) })),
         );
         const running = yield* Effect.forkIn(call, scope);
-        const ended = Effect.map(Fiber.join(running), (outcome): Ended => ({ outcome, signalsGivenUp: attempt.signalsGivenUp() }));
+        const ended = Effect.map(Fiber.join(running), (outcome): Ended => ({ outcome: outcome.ok ? outcome : { ok: false, error: attempt.traced(outcome.error) }, signalsGivenUp: attempt.signalsGivenUp() }));
         return yield* Effect.raceFirst(ended, attempt.stopped);
       }),
     ({ scope, instance }) =>

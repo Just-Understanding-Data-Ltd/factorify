@@ -781,6 +781,11 @@ invariants:
     enforcement: integration_test
     subsystem: layers
     test_ref: packages/worker/src/effect-workflow.e2e.test.ts
+  - id: INV-WF-161
+    rule: "A vertical whose code gets another version of Effect than Factorify has shall not be loaded, by a control plane or a worker, and both versions shall be named, unless only their last numbers differ. A value made with the one can be read as nothing by the other, without a failure."
+    enforcement: integration_test
+    subsystem: versions
+    test_ref: packages/application/src/workflows/plugins.test.ts
   - id: INV-WF-072
     rule: "While its steps have tries left and nobody sends it back or cancels it, a run shall end with the status and the value it has undisturbed (which branch wins a race aside), whatever worker dies or loses its lease at whatever moment, whichever call to the control plane is lost or repeated, and however early, late or often its waits are answered; and it shall end after a bounded number of claims."
     enforcement: integration_test

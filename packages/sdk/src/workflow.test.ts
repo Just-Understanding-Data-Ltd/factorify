@@ -131,7 +131,7 @@ describe("an author's workflow", () => {
     run(
       Effect.gen(function* () {
         let asked = 0;
-        const judged = workflow("judged", { version: 1, input: Topic }, () => judge("judge", { handler: Effect.map(askAgent({ prompt: "Judge" }), ({ value }) => value) }));
+        const judged = workflow("judged", { version: 1, input: Topic }, () => judge("judge", { needs: ["agent"], handler: Effect.map(askAgent({ prompt: "Judge" }), ({ value }) => value) }));
         const test = yield* testWorkflow(judged, {
           input,
           maxAttempts: 3,
