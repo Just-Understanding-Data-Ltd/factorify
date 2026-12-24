@@ -5,8 +5,8 @@ import { dirname, join, resolve, sep } from "node:path";
 import { type AnswerOf, controlPlaneContracts, pathSegment } from "@factorify/application/control-plane/catalog";
 import { listed } from "@factorify/application/control-plane/schemas";
 import { runProcess } from "@factorify/provider-core/node";
-import { StepContext, StepError } from "@factorify/sdk";
-import { type WorkflowRegistry, workflowRegistry } from "@factorify/sdk/engine";
+import { type AnyWorkflow, StepContext, StepError } from "@factorify/sdk";
+import { type LayerFailed, type WorkflowRegistry, workflowRegistry } from "@factorify/sdk/engine";
 import type { SupervisionHost } from "@factorify/supervisor";
 import { Effect, type Schema } from "effect";
 import { type ControlPlaneClient, isTransient, patiently, type RunHeld, type WorkerClientError } from "../client";
@@ -58,7 +58,10 @@ const onDisk = <A>(work: () => A): Effect.Effect<A, StepError> => Effect.try({ t
 /** What `makeControlPlaneClient` gives that a supervisor's machine uses. */
 type Client = Pick<ControlPlaneClient, "readNews" | "readRun" | "stopSupervised" | "startSupervised" | "recordChange" | "makeRunAgain" | "tellPerson" | "readPublishedFile">;
 
-export const supervisionHost = (factory: SupervisedFactory, client: Client, registry: Pick<WorkflowRegistry, "renew">): SupervisionHost => {
+/** Has the code of these workflows ready to be called, or says why it cannot be. */
+export type MakeReady = (workflows: ReadonlyArray<AnyWorkflow>) => Effect.Effect<ReadonlyArray<AnyWorkflow>, LayerFailed>;
+
+export const supervisionHost = (factory: SupervisedFactory, client: Client, registry: Pick<WorkflowRegistry, "renew">, makeReady: MakeReady = Effect.succeed): SupervisionHost => {
   const { folder } = factory;
 
   /** Where a path of the agent's is. It has commands for what is elsewhere, so this only catches its mistakes. */
@@ -186,8 +189,9 @@ export const supervisionHost = (factory: SupervisedFactory, client: Client, regi
         }
         const unusable = (why: string) => failed("code_unusable", `The code from before stays in use, because this cannot be used: ${why}`);
         yield* Effect.mapError(factory.check, unusable);
-        const { workflows, use } = yield* Effect.mapError(factory.load, unusable);
+        const { workflows: loaded, use } = yield* Effect.mapError(factory.load, unusable);
         // Whatever can be wrong with it is found before it counts, and before any of it is used.
+        const workflows = yield* Effect.mapError(makeReady(loaded), ({ message }) => unusable(message));
         yield* Effect.mapError(workflowRegistry(workflows), ({ message }) => unusable(message));
         // One id for however often it has to be said.
         const changeId = randomUUID();

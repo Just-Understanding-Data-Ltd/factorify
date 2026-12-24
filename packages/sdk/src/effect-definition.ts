@@ -169,10 +169,13 @@ export const buildSite: Effect.Effect<BuildSite, never, Scope.Scope> = Effect.ge
 /** The workflow ready to be called: with its code, where that is in a layer. */
 export const built = (workflow: AnyWorkflow, site: BuildSite): Effect.Effect<AnyWorkflow, LayerFailed> => workflow.effect?.build(site) ?? Effect.succeed(workflow);
 
+/** How long the layer of one workflow may take to be built. */
+const LAYER_LIMIT = "1 minute";
 const codeOf = <E>(key: string, layer: Layer.Layer<never, E, RunServices>, { services, memoMap, scope, found }: BuildSite): Effect.Effect<Code, LayerFailed> =>
   Layer.buildWithMemoMap(layer, memoMap, scope).pipe(
     Effect.provideContext(services),
     Effect.catchCause((cause) => new LayerFailed({ workflow: key, message: `The layer of ${key} could not be built: ${describeFailure(cause).message}` })),
+    Effect.timeoutOrElse({ duration: LAYER_LIMIT, orElse: () => new LayerFailed({ workflow: key, message: `The layer of ${key} was not built after ${LAYER_LIMIT}` }) }),
     Effect.flatMap(() => {
       const code = found.get(key);
       if (code !== undefined) return Effect.succeed(code);
@@ -207,7 +210,7 @@ export const effectWorkflow = <I, O, AgentName extends string, E>({ workflow: de
           // An arm that does not fit is refused before the code begins, which reads it again from `RunContext`.
           if (settings) yield* readSettings(settings, key, info);
           return yield* code(input, info.runId);
-        }).pipe(Effect.catchCause((cause) => Effect.succeed<EntryOutcome>({ ok: false, error: describeFailure(cause) }))),
+        }).pipe(Effect.catch((failed) => Effect.succeed<EntryOutcome>({ ok: false, error: describeFailure(Cause.fail(failed)) }))),
       ),
     };
     return self;

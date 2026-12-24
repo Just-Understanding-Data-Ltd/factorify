@@ -5,7 +5,7 @@ import { codeVersion } from "@factorify/config";
 import type { MediaProvider } from "@factorify/media-core";
 import { improveInstructions } from "@factorify/optimizer";
 import type { AnyWorkflow } from "@factorify/sdk";
-import { runWorkflow, type WorkflowRegistry, workflowRegistry } from "@factorify/sdk/engine";
+import { type BuildSite, buildSite, built, runWorkflow, type WorkflowRegistry, workflowRegistry } from "@factorify/sdk/engine";
 import { workflowKey } from "@factorify/sdk/protocol";
 import { codeCapability, supervise, supervisorIdOf } from "@factorify/supervisor";
 import { Effect, Schema } from "effect";
@@ -14,7 +14,7 @@ import { makeControlPlaneClient, type WorkerClientError } from "./client";
 import { mediaCapabilities } from "./media";
 import { thisHost } from "./oauth-driver";
 import type { SupervisedFactory } from "./supervision/factory-code";
-import { supervisionHost } from "./supervision/machine";
+import { type MakeReady, supervisionHost } from "./supervision/machine";
 import { startWorker } from "./worker-loop";
 
 /** Why a worker could not start, or ended by itself (`outdated`); `message` says what to do about it. */
@@ -104,6 +104,15 @@ const startError =
 const registryOf = (workflows: ReadonlyArray<AnyWorkflow>): Effect.Effect<WorkflowRegistry, WorkerStartError> =>
   Effect.mapError(workflowRegistry(workflows), ({ message }) => new WorkerStartError({ reason: "duplicate_workflow", message }));
 
+/** Those whose layer can be built. The others are not offered, so their runs wait for a worker that can carry them out. */
+const readyIn = (workflows: ReadonlyArray<AnyWorkflow>, site: BuildSite): Effect.Effect<ReadonlyArray<AnyWorkflow>> =>
+  Effect.map(
+    Effect.forEach([...new Set(workflows)], (workflow) =>
+      Effect.catch(Effect.map(built(workflow, site), (ready) => [ready]), ({ message }) => Effect.as(Effect.logError(`${message}. This worker does not take its runs`), [])),
+    ),
+    (each) => each.flat(),
+  );
+
 /** One worker, which carries out what is in this registry. */
 const work = (options: WorkerOptions, registry: WorkflowRegistry, engine: typeof runWorkflow): Effect.Effect<never, WorkerStartError> =>
   Effect.gen(function* () {
@@ -177,13 +186,13 @@ const SUPERVISOR_RENEW_MS = 5_000;
  * The worker beside a worker, for the agents that look after its factories. It has places of its own, so that they are
  * asked also while the other one is full, and it puts the code that they change in the place of the other one's.
  */
-const workOfSupervisors = (options: WorkerOptions, supervised: ReadonlyArray<SupervisedFactory>, code: WorkflowRegistry, engine: typeof runWorkflow) =>
+const workOfSupervisors = (options: WorkerOptions, supervised: ReadonlyArray<SupervisedFactory>, code: WorkflowRegistry, makeReady: MakeReady, engine: typeof runWorkflow) =>
   Effect.gen(function* () {
     const { url, token, hostSlug, version, pollIntervalMs, heartbeatIntervalMs, shutdownGraceMs } = options;
     const id = supervisorIdOf(options.id ?? workerIdOf(hostSlug ?? hostname(), options.name));
     const name = options.name === undefined ? "Supervisor" : `${options.name} supervisor`;
     const client = makeControlPlaneClient({ baseUrl: url, bearerToken: token ?? "", workerId: id });
-    const hosts = new Map(supervised.map((factory) => [factory.id, supervisionHost(factory, client, code)]));
+    const hosts = new Map(supervised.map((factory) => [factory.id, supervisionHost(factory, client, code, makeReady)]));
     const workflows = [supervise((factoryId) => hosts.get(factoryId))];
     const own: WorkerOptions = {
       url,
@@ -211,11 +220,15 @@ const workOfSupervisors = (options: WorkerOptions, supervised: ReadonlyArray<Sup
 export const makeWorker = (options: WorkerOptions, engine: typeof runWorkflow): Worker => {
   const running = Effect.gen(function* () {
     const { supervised = [] } = options;
-    const registry = yield* registryOf([...options.workflows, ...BUILT_IN_WORKFLOWS]);
-    const main = work(options, registry, engine);
+    // Layers stay open until everything that this worker holds has ended.
+    const site = yield* buildSite;
+    const workflows = yield* readyIn(options.workflows, site);
+    const registry = yield* registryOf([...workflows, ...BUILT_IN_WORKFLOWS]);
+    const main = work({ ...options, workflows }, registry, engine);
+    const makeReady: MakeReady = (changed) => Effect.forEach(changed, (workflow) => built(workflow, site));
     // Either one that cannot start ends both.
-    return yield* supervised.length === 0 ? main : Effect.raceFirst(main, workOfSupervisors(options, supervised, registry, engine));
-  });
+    return yield* supervised.length === 0 ? main : Effect.raceFirst(main, workOfSupervisors(options, supervised, registry, makeReady, engine));
+  }).pipe(Effect.scoped);
   // A script runs it in a fiber, which would end without a word.
   return { run: () => (options.onStarted ? running : Effect.tapError(running, ({ message }) => Effect.logError(message))) };
 };

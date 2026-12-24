@@ -658,7 +658,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
         ...(failure ? { errorSignature: failure.signature, errorMessage: failure.message } : {}),
         artifact,
         signalsGivenUp: input.signalsGivenUp,
-        ...(outcome.ok ? { value: outcome.value } : { errorStep: outcome.error.step }),
+        ...(outcome.ok ? { value: outcome.value } : { errorStep: outcome.error.step, errorFailure: outcome.error.failure }),
       });
       return { status };
     });

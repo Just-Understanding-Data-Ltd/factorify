@@ -3,7 +3,7 @@ import { Cause, Duration, Effect, Exit, Fiber, identity, Schema, Scope } from "e
 import { DurableClock, Workflow as EffectWorkflow, WorkflowEngine } from "effect/workflow";
 import { readSettings } from "./arm-settings";
 import { makeAttempt, type Stop } from "./attempt";
-import { buildSite, built } from "./effect-definition";
+import { type BuildSite, buildSite, built, type LayerFailed } from "./effect-definition";
 import { makeWorkflowEngine } from "./effect-workflow";
 import { describeFailure, failedAt, type StepFailed } from "./failure";
 import { JournalError, type RunJournal, type StepHost } from "./journal";
@@ -15,6 +15,8 @@ export type AttemptEnd =
   | { readonly end: "finished"; readonly status: string }
   | { readonly end: "released"; readonly reason: "waiting" | "elsewhere" | "retry"; readonly status: string }
   | { readonly end: "cancelled" };
+
+export { type BuildSite, buildSite, built, type LayerFailed };
 
 interface Machine {
   readonly journal: RunJournal;

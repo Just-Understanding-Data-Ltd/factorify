@@ -15,6 +15,7 @@ import {
   publishFile,
   Reviewed,
   RunAs,
+  runChild,
   RunContext,
   StepContext,
   StepError,
@@ -378,6 +379,17 @@ describe("another workflow's execute", () => {
         expect(yield* test.failChild(name, failed.status === "failed" ? failed.error : { signature: "", message: "" })).toEqual(failed);
         const other = yield* testFactory(films(), { input: {} });
         expect(yield* other.failChild(name, { signature: "child_cancelled", message: "It was cancelled" })).toMatchObject({ status: "failed", error: { signature: "child_cancelled", step: name } });
+      }),
+    ));
+
+  it("is also what runChild starts, from a workflow of ours", () =>
+    run(
+      Effect.gen(function* () {
+        const clips = defineFactory({ workflow: Clip, id: "clips", layer: Clip.toLayer(({ scene }) => Effect.succeed(`clip ${scene}`)) });
+        const parent = workflow("parent", { version: 1, input: Schema.Null, output: Schema.String }, () => runChild("one", clips, { title: "One", input: { scene: 1 } }));
+        const test = yield* testFactory(defineFactory({ workflow: parent }), { input: null });
+        expect(test.entries()[0]?.wait).toMatchObject({ kind: "child", factoryId: "clips", input: { scene: 1 } });
+        expect(yield* test.finishChild("one", "clip 1")).toEqual({ status: "finished", value: "clip 1" });
       }),
     ));
 

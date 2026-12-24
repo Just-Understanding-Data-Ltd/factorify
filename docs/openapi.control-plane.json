@@ -1313,6 +1313,14 @@
                                   "type": "null"
                                 }
                               ]
+                            },
+                            "failure": {
+                              "anyOf": [
+                                {},
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             }
                           },
                           "required": [
@@ -1636,6 +1644,14 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "failure": {
+                            "anyOf": [
+                              {},
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -1740,6 +1756,14 @@
                           {
                             "type": "string"
                           },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "failure": {
+                        "anyOf": [
+                          {},
                           {
                             "type": "null"
                           }
@@ -2088,6 +2112,14 @@
                               {
                                 "type": "string"
                               },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "failure": {
+                            "anyOf": [
+                              {},
                               {
                                 "type": "null"
                               }
@@ -2568,6 +2600,14 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "failure": {
+                            "anyOf": [
+                              {},
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -2728,6 +2768,14 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "failure": {
+                        "anyOf": [
+                          {},
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     },
                     "required": [
@@ -2818,6 +2866,14 @@
                           {
                             "type": "string"
                           },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "failure": {
+                        "anyOf": [
+                          {},
                           {
                             "type": "null"
                           }
@@ -6738,6 +6794,14 @@
                                   "type": "null"
                                 }
                               ]
+                            },
+                            "failure": {
+                              "anyOf": [
+                                {},
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             }
                           },
                           "required": [
@@ -7045,6 +7109,14 @@
                             {
                               "type": "string"
                             },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "failure": {
+                          "anyOf": [
+                            {},
                             {
                               "type": "null"
                             }
@@ -18545,6 +18617,14 @@
                             {
                               "type": "string"
                             },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "failure": {
+                          "anyOf": [
+                            {},
                             {
                               "type": "null"
                             }
