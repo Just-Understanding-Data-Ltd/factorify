@@ -2,11 +2,20 @@
 
 > **The factory must grow.** The motto of [Factorio](https://www.factorio.com) players, and ours.
 
-Write repeatable work as a TypeScript function, and run it on your own machines: agents, scripts, checks and human approval, with every finished step saved.
+You write the job once as code. Factorify makes the thing, checks it and shows it to you. Then it uses your verdict and the real-world result to choose how to make the next one. It runs on your own machines, with the agent logins you already have.
+
+It's one loop with four parts:
+
+| Part | What it does | You may know it from |
+| --- | --- | --- |
+| **Make** | Runs [the workflow](#a-workflow) and saves every finished step, so none of them is paid for twice | Temporal |
+| **Judge** | Automatic checks and [your own review](docs/WORKFLOWS.md#asking-a-person), in one place | Braintrust, Label Studio |
+| **Learn** | [Variants](#make-your-own-factory) compete, and the better ones get more of the work | A/B testing tools |
+| **Repair** (being built) | A supervisor fixes the code when something goes wrong | A coding agent you babysit |
 
 Factorify is a self-hosted control plane, a worker and a web workbench, built on [Effect](https://effect.website). It suits work that takes several steps, costs money or time, and needs checking, such as articles, reports, coding tasks, data processing and video.
 
-> **Status: early.** Everything below runs today. See [what works today](#what-works-today) for the gaps.
+> **Status: early.** Except for Repair, everything on this page runs today. See [what works today](#what-works-today) for the gaps.
 
 ## A workflow
 
