@@ -12,7 +12,7 @@ import { OutOfDate, QueryView } from "@wb/components/shared/query-view";
 import { StatusBadge } from "@wb/components/shared/status-badge";
 import { Button } from "@wb/components/ui/button";
 import { toast, ToastProvider } from "@wb/components/ui/sonner";
-import { Busy, NullableString, optStr } from "@wb/lib/field-schemas";
+import { NullableString, optStr, untilAnswered } from "@wb/lib/field-schemas";
 import { focusOn } from "@wb/lib/focus";
 import { Icon } from "@wb/lib/icon";
 import { GitBranchIcon, Settings2Icon } from "@wb/lib/icons";
@@ -69,11 +69,12 @@ const LOOK_FIRST = toast.info({ id: "review-err", title: "Look at the new versio
 /** What there is to judge. A file is named after what is in it. */
 const workOf = ({ files, main, page, run, show, steps }: ReviewSubject): string => JSON.stringify([run.input, page, show, steps, files, main]);
 
-/** Whether the run is no longer what the reviewer opened: its review is over, and there is something else to judge or another review waits. */
+/** Whether the run is no longer what the reviewer opened: its review is over, and there is something else to judge or another review waits. One that had ended is made again. */
 const hasGoneOn = (shown: ReviewSubject | null, subject: ReviewSubject): boolean => {
-  const [opened, waits] = [shown?.review ?? null, subject.review];
-  if (shown === null || opened === null || opened.approvalId === waits?.approvalId) return false;
-  return workOf(shown) !== workOf(subject) || (waits !== null && waits.name !== opened.name);
+  if (shown === null) return false;
+  const [opened, waits] = [shown.review, subject.review];
+  if (opened === null) return shown.run.ended && (!subject.run.ended || workOf(shown) !== workOf(subject));
+  return opened.approvalId !== waits?.approvalId && (workOf(shown) !== workOf(subject) || (waits !== null && waits.name !== opened.name));
 };
 
 /** What is on the page once the run has been read again. It keeps the review that it was opened for, also when that has been answered. */
@@ -97,13 +98,14 @@ export const RunReview = Html.component({
     others: Schema.Array(Schema.String),
   }),
   model: Schema.Struct({
-    sending: Busy,
+    /** The run as it was when the answer was given that is on its way; null when none is. News of that answer comes before it is reported, and the page stays as it was until then. */
+    sending: untilAnswered(Schema.NullOr(Schema.toType(ReviewSubjectSchema)), null),
     /** Counts the answers given here. The page starts afresh after each. */
     round: Schema.Int,
     /** The run as the reviewer opened it, which is what they have filled in is about. What it has become since waits until they ask for it. */
     shown: Schema.NullOr(Schema.toType(ReviewSubjectSchema)),
     form: Schema.NullOr(Schema.Literals(["settings", "compare"])),
-    /** Whether it is compared with another, when its page does that: `alone` once the reviewer wants to see it by itself, `early` when they began on it before there was another. */
+    /** Whether it is compared with another, when its page does that: `alone` once the reviewer wants to see it by itself, `early` when they began on it before there was another, or before its page did that. */
     pair: Schema.Union([Schema.Literals(["none", "asked", "alone", "early"]), Schema.Struct({ comparisonId: Schema.String, withRunId: Schema.String })]),
   }),
   message: Message,
@@ -115,18 +117,17 @@ export const RunReview = Html.component({
   restore: (model) => (model.pair === "asked" ? { ...model, pair: "early" as const } : model),
 }).make({
   // Who came for one review of a run has seen whose it is, and is shown that one.
-  init: ({ props }) => ({ sending: false, round: 0, shown: null, form: null, pair: props.entry === undefined ? "none" : "alone" }),
+  init: ({ props }) => ({ sending: null, round: 0, shown: null, form: null, pair: props.entry === undefined ? "none" : "alone" }),
   update: {
     Loaded: ($) => {
       const subject = lastLoaded($.queries.subject);
-      // News of the reviewer's own answer comes before the answer is reported. The page stays as it was until then.
-      if (subject === null || $.model.sending) return $.model;
+      if (subject === null || $.model.sending !== null) return $.model;
       const { pair, shown } = $.model;
       const now = $.evolve({ shown: readAgain(shown, subject) });
       if (subject.settings.mode !== "blind-comparison" || pair !== "none") return now;
       const withRunId = subject.compareWith;
-      // One that arrives later does not take the page from under the reviewer's hands.
-      if (withRunId === null) return now.evolve({ pair: "early" });
+      // One that arrives later does not take the page from under the reviewer's hands, nor does a factory that has two compared from now on.
+      if (withRunId === null || shown !== null) return now.evolve({ pair: "early" });
       return now.evolve({ pair: "asked" }).run(openPair($.props.runId, withRunId, (why) => Message.NotPaired({ why })));
     },
     Paired: ($, pair) => $.evolve({ pair: { comparisonId: pair.comparisonId, withRunId: pair.withRunId } }),
@@ -149,7 +150,7 @@ export const RunReview = Html.component({
     },
     Answered: ($, { event }) => {
       const subject = lastLoaded($.queries.subject);
-      if (subject === null || $.model.sending) return $.model;
+      if (subject === null || $.model.sending !== null) return $.model;
       const { entry, others: [next = null] } = $.props;
       if (event._tag === "Skipped") {
         if (next !== null) return $.emit(RunReviewEvents.WentOn({ runId: next }));
@@ -162,7 +163,7 @@ export const RunReview = Html.component({
       // The list is read again before the answer is reported, and then no longer holds this run: the next one is the next one now.
       const decided = verdict !== "note";
       const after = settings.autoAdvance && decided ? next : null;
-      return $.evolve({ sending: true }).run(
+      return $.evolve({ sending: subject }).run(
         SubmitReviewCommand.make({ runId: run.id, factoryId: run.factoryId, approvalId: review?.approvalId ?? null, verdict, ...said }).pipe(
           Command.afterRefetch("5 seconds"),
           ends(() => Message.Sent({ title: decided ? sentence(VERDICT_WORDS[verdict]) : "Saved", next: after, decided })),
@@ -176,11 +177,11 @@ export const RunReview = Html.component({
       if (next !== null) return told.emit(RunReviewEvents.WentOn({ runId: next }));
       // Who came for one review came from its run, and there is nothing left to do here.
       if (decided && entry !== undefined) return told.run(openRun(runId));
-      const now = told.evolve({ sending: false, round: (round) => round + 1, shown: decided ? subject : readAgain($.model.shown, subject) });
+      const now = told.evolve({ sending: null, round: (round) => round + 1, shown: decided ? subject : readAgain($.model.shown, subject) });
       return decided ? now.run(focusOn(Title)) : now;
     },
     NotSent: ($, { why }) =>
-      $.send(ToastProvider, toast.error({ id: "review-err", title: "Your answer was not saved", description: why })).evolve({ sending: false, shown: readAgain($.model.shown, lastLoaded($.queries.subject)) }),
+      $.send(ToastProvider, toast.error({ id: "review-err", title: "Your answer was not saved", description: why })).evolve({ sending: null, shown: readAgain($.model.shown, lastLoaded($.queries.subject)) }),
     Retried: ($) => $.run(refresh("annotate")),
     WantedNew: ($) => $.evolve({ shown: lastLoaded($.queries.subject) }).run(focusOn(Title)),
     PassedBy: ($, { runId }) => $.emit(RunReviewEvents.WentOn({ runId })),
@@ -189,7 +190,7 @@ export const RunReview = Html.component({
     Closed: ($) => $.evolve({ form: null }),
   },
   view: (h, model) => {
-    const subject = lastLoaded(h.queries.subject);
+    const subject = model.sending ?? lastLoaded(h.queries.subject);
     const why = whyNotLoaded(h.queries.subject);
     if (subject === null) {
       const [next] = h.props.others;
@@ -204,28 +205,26 @@ export const RunReview = Html.component({
     const chosen = choosePage(reviewPages, { page: shown.page, factoryId: run.factoryId });
     const { pair } = model;
     // Nothing of this run by itself is shown while it is compared: that would give away which of the two it is.
-    const compared = settings.mode === "blind-comparison" && pair !== "alone" && pair !== "early" && (pair !== "none" || compareWith !== null);
-    // An answer that is on its way is still for the review that it was given to.
-    const now = { annotations, run: model.sending ? shown.run : run, settings, review: review === null && !model.sending ? null : shown.review };
+    const compared = typeof pair !== "string" || pair === "asked" || (pair === "none" && model.shown === null && settings.mode === "blind-comparison" && compareWith !== null);
+    const now = { annotations, run, settings, review: review === null ? null : (shown.review ?? review), sending: model.sending !== null };
     const page = () => {
-      const options = { key: `${model.round}`, props: { ...shown, ...now, sending: model.sending }, onEmit: (event: ReviewEvent) => Message.Answered({ event }) };
+      const options = { key: `${model.round}`, props: { ...shown, ...now }, onEmit: (event: ReviewEvent) => Message.Answered({ event }) };
       return onItsPage(h, chosen, { own: ({ component }, fallback) => component(h, { ...options, fallback }), standard: () => standardPage.component(h, options) });
     };
 
     /** That the review on the page is no longer the one that waits, or that none does. */
     const whatChanged = () => {
-      if (compared || model.sending) return null;
+      if (compared) return null;
       const opened = shown.review;
       const isOld = hasGoneOn(shown, subject);
       const stays = `What stands below is still what you opened${shown.page === subject.page ? ", and what you have filled in is kept" : ". The run as it is now has another page, so copy what you want to keep"}.`;
       const show = (what: string) => Button(h, { variant: "outline", size: "xs" }).on("click", Message.WantedNew()).children(what);
-      if (review === null) {
-        if (h.props.entry === undefined && opened === null) return null;
+      if (review === null && (h.props.entry !== undefined || opened !== null)) {
         const why = "It has been answered, or the run has moved on and asks for it again if it still needs it.";
         return isOld ? notice(h, "This review no longer waits", `${why} ${stays}`, show("Show the run as it is now")) : notice(h, "This review no longer waits", `${why} The run as it is now is below.`);
       }
-      if (!isOld || opened === null) return null;
-      return opened.name === review.name
+      if (!isOld) return null;
+      return opened === null || review === null || opened.name === review.name
         ? notice(h, "This work was made again since you opened it", `The run was sent back or went on without you. ${stays} Look at the new version before you decide.`, show("Show the new version"))
         : notice(h, "Another review of this run waits now", `It is "${review.name}". The one you began on, "${opened.name}", no longer waits. ${stays} Look at the new version before you decide.`, show("Show the new version"));
     };

@@ -727,7 +727,7 @@ invariants:
     subsystem: checks
     test_ref: packages/application/src/workflows/plugins.test.ts
   - id: INV-WF-150
-    rule: "What a reviewer opened shall stay on the page, with all that they have filled in, until they ask for the run as it is now, also when somebody else has answered its review or sent it back. Until then the page shall take no verdict on work that was made again."
+    rule: "What a reviewer opened shall stay on the page, with all that they have filled in, until they ask for the run as it is now, also when somebody else has answered its review or sent it back, when a run that had ended is made again, and when the factory shows one or two at a time from now on. Until then the page shall take no verdict on work that was made again."
     enforcement: integration_test
     subsystem: reviews
     test_ref: apps/workbench/src/features/review/review.play.test.ts

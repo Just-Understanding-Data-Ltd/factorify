@@ -1,5 +1,5 @@
 /** A reviewer at work, with the workbench as it runs. */
-import { reviewProps } from "@factorify/sdk/testing";
+import { reviewProps, type TestReview } from "@factorify/sdk/testing";
 import { Effect } from "effect";
 import { Router } from "effect/ui";
 import { HtmlLocator } from "effect/ui/html/testing";
@@ -47,6 +47,14 @@ const waiting = [
   { run: { id: "moons", title: "Moons", factoryId: "letters" }, show: "Dear moon" },
 ];
 const note = HtmlLocator.label("Note");
+
+/** What there is to judge of a run from now on. */
+const isNow = (review: TestReview) => {
+  const answer = fetch;
+  vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
+    url.includes(`/v1/runs/${review.run?.id}/review`) ? Promise.resolve(Response.json(reviewProps(review))) : answer(url, init),
+  );
+};
 
 type Play = Parameters<Parameters<typeof inWorkbench>[1]>[0];
 /** Saving the settings of the page has it read again what it shows, as news of the run does. */
@@ -111,6 +119,29 @@ it("leaves the page as it is until the answer is reported", () => {
   );
 });
 
+// The notice went, and "Send back" came, until the answer was saved. All below it moved up under the pointer.
+// @spec INV-WF-151
+it("leaves the page as it is while a run that somebody else has let end is judged", () => {
+  const run = { id: "tides", title: "Tides", factoryId: "letters" };
+  stubControlPlane(waiting);
+  return inWorkbench("/annotate/tides", (play) =>
+    Effect.gen(function* () {
+      yield* play.expect(button(/^Send back/)).toExist();
+      isNow({ run: { ...run, status: "passed", ended: true }, review: null, show: "The moon pulls the sea." });
+      const answer = fetch;
+      vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
+        url.includes("/v1/annotations") ? Promise.resolve(Response.json({ ok: true, id: "ann_1", createdAt: "2026-12-24T09:00:00.000Z" })) : answer(url, init),
+      );
+      yield* readsAgain(play);
+      yield* play.click(button(/^Approve/));
+      yield* play.expect(button(/^Approve/)).toBeDisabled();
+      yield* play.expect(button(/^Send back/)).toBeAbsent();
+      yield* play.expect(Locator.text("This review no longer waits")).toExist();
+    }),
+    "1 minute",
+  );
+});
+
 // It once said that the run was still being made, below a note that nobody was going to read.
 it("says that somebody else was first, and keeps what the reviewer wrote", () => {
   stubControlPlane(waiting);
@@ -164,10 +195,7 @@ it("keeps the page and what was filled in on it when somebody else sends the run
       yield* play.click(button("4"));
       yield* play.type(note, "Too long");
       const field = play.root.get(note);
-      const answer = fetch;
-      vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
-        url.includes("/v1/runs/tides/review") ? Promise.resolve(Response.json(reviewProps({ run: { ...run, status: "queued" }, review: null }))) : answer(url, init),
-      );
+      isNow({ run: { ...run, status: "queued" }, review: null });
       yield* readsAgain(play);
       yield* play.expect(Locator.text("This review no longer waits")).toExist();
       yield* play.expect(Locator.text("The moon pulls the sea.")).toExist();
@@ -179,6 +207,57 @@ it("keeps the page and what was filled in on it when somebody else sends the run
       yield* play.click(button("Show the run as it is now"));
       yield* play.expect(Locator.text("The moon pulls the sea.")).toBeAbsent();
       yield* play.expect(Locator.text("This review no longer waits")).toBeAbsent();
+    }),
+  );
+});
+
+// It has no review to go by. The new version took the place of the old one under the note, and Approve answered its review.
+// @spec INV-WF-150
+it("keeps a run that had ended as the reviewer opened it when it is made again", () => {
+  const run = { id: "tides", title: "Tides", factoryId: "letters" };
+  const ended = { run: { ...run, status: "failed", ended: true }, review: null };
+  const sent = stubControlPlane([{ run }]);
+  isNow({ ...ended, show: "The moon pulls the sea." });
+  return inWorkbench("/annotate/tides?queue=unjudged", (play) =>
+    Effect.gen(function* () {
+      yield* play.type(note, "Too long");
+      const again = "The sea bulges twice.";
+      for (const now of [{ run: { ...run, status: "queued" }, review: null }, { run, review: { approvalId: "appr_2" }, show: again }, { ...ended, show: again }]) {
+        isNow(now);
+        yield* readsAgain(play);
+        yield* play.expect(Locator.text("This work was made again since you opened it")).toExist();
+        yield* play.expect(Locator.text("The moon pulls the sea.")).toExist();
+        yield* "show" in now ? play.click(button(/^Approve/)) : play.expect(button(/^Approve/)).toBeAbsent();
+      }
+      expect(sent.map(({ path }) => path).filter((path) => !path.endsWith("/review-settings"))).toEqual([]);
+      yield* play.click(button("Show the new version"));
+      yield* play.expect(Locator.text(again)).toExist();
+      yield* play.expect(note).toHaveValue("Too long");
+      yield* play.click(button(/^Reject/));
+      expect(sent.at(-1)?.path).toBe("/v1/annotations");
+    }),
+  );
+});
+
+// Whoever saves the settings of the factory may be somebody else. The page went, with all that was filled in on it.
+// @spec INV-WF-150
+it("keeps the page that the reviewer writes on when the factory shows one or two at a time from now on", () => {
+  const tides = (id: string, mode: "single" | "blind-comparison") => ({ run: { id, title: "Tides", factoryId: "letters" }, show: `This is ${id}`, settings: { mode } });
+  stubControlPlane([tides("warm", "single"), tides("cold", "single")]);
+  return inWorkbench("/annotate/warm", (play) =>
+    Effect.gen(function* () {
+      yield* play.type(note, "Too long");
+      stubControlPlane([tides("warm", "blind-comparison"), tides("cold", "blind-comparison")]);
+      yield* readsAgain(play);
+      yield* play.expect(Locator.text("Another of this title is there now")).toExist();
+      yield* play.expect(note).toHaveValue("Too long");
+      yield* play.click(button(/^Skip/));
+      yield* play.type(HtmlLocator.label("Note on B"), "Says it backwards");
+      stubControlPlane([tides("warm", "single"), tides("cold", "single")]);
+      yield* readsAgain(play);
+      yield* play.expect(HtmlLocator.label("Note on B")).toHaveValue("Says it backwards");
+      yield* play.click(button("Show one at a time"));
+      yield* play.expect(Locator.text("This is cold")).toExist();
     }),
   );
 });
