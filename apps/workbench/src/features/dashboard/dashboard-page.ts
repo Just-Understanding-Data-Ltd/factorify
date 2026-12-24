@@ -14,7 +14,6 @@ import { Attention, RightNow } from "@wb/features/dashboard/components/right-now
 import { WorkersSection } from "@wb/features/dashboard/components/workers";
 import { outcomesInWords } from "@wb/features/dashboard/outcomes";
 import {
-  AckAlertCommand,
   BackupDbCommand,
   CreateQueueCommand,
   DashboardQuery,
@@ -23,6 +22,7 @@ import {
   QueueActionCommand,
   readAgain,
 } from "@wb/features/dashboard/queries";
+import { DismissCommand, NotificationsQuery } from "@wb/features/notifications/queries";
 import { clock } from "@wb/lib/clock";
 import { DateRange, dateRangeSearch, dayIn, readDateRange } from "@wb/lib/date-range";
 import { answeredBy, lastLoaded, whyNotLoaded } from "@wb/lib/results";
@@ -78,6 +78,7 @@ export const DashboardPage = Html.component({
   message: DashboardMsg,
   queries: {
     snapshot: { query: DashboardQuery, args: () => ({}) },
+    notifications: { query: NotificationsQuery, args: () => ({}) },
     outcomes: {
       query: OutcomesQuery,
       args: ({ model, props }) => {
@@ -117,20 +118,20 @@ export const DashboardPage = Html.component({
       QueueAction: ({ queueId, action }) =>
         $.evolve({ busy: true }).run(QueueActionCommand.make({ queueId, action }).pipe(did(action === "pause" ? `${queueId} is paused` : `${queueId} goes on`))),
       StopsWork: ({ workerId }) => $.evolve({ busy: true }).run(DrainWorkerCommand.make({ workerId }).pipe(did(`${workerId} takes no new work`))),
-      Dismisses: ({ alertId }) => $.evolve({ busy: true }).run(AckAlertCommand.make({ alertId }).pipe(did("Dismissed"))),
+      Dismisses: ({ alertId }) => $.evolve({ busy: true }).run(DismissCommand.make({ alertId }).pipe(did("Dismissed"))),
       BacksUp: () => $.evolve({ busy: true }).run(BackupDbCommand.make({}).pipe(did("Backed up"))),
       Did: ({ what }) => $.send(ToastProvider, toast.success({ id: `dash-${what}`, title: what })).evolve({ busy: false }),
       Failed: ({ why }) => $.send(ToastProvider, toast.error({ id: "dash-err", title: "That did not work", description: why })).evolve({ busy: false }),
     }),
   view: (h, model) => {
     const { busy, clock, draft, openFactory } = model;
-    const { outcomes, snapshot } = h.queries;
+    const { notifications, outcomes, snapshot } = h.queries;
     const now = clock && clock.now;
     const days = asked(model, h.props);
     const data = lastLoaded(snapshot);
     const told = lastLoaded(outcomes);
     const onGo = (route: typeof WorkbenchRoute.Type) => DashboardMsg.WentTo({ route });
-    const why = whyNotLoaded(snapshot) ?? whyNotLoaded(outcomes);
+    const why = whyNotLoaded(snapshot) ?? whyNotLoaded(notifications) ?? whyNotLoaded(outcomes);
 
     return h.div.class("space-y-6").children(
       h.header.class("flex flex-wrap items-center justify-between gap-x-4 gap-y-3").children(
@@ -140,7 +141,7 @@ export const DashboardPage = Html.component({
       data ? RightNow(h, { ...data, onGo }) : snapshot._tag === "Initial" ? Skeleton(h, { class: "h-5 w-80 max-w-full" }) : null,
       // What was read before stays below it.
       why !== null && LoadProblem(h, { title: "This page could not be brought up to date", why, onRetry: DashboardMsg.AskedAgain() }),
-      data && Attention(h, { alerts: data.alerts, busy, now, onDismiss: (alertId) => DashboardMsg.Dismisses({ alertId }) }),
+      Attention(h, { notifications: lastLoaded(notifications) ?? [], busy, now, onGo, onDismiss: (alertId) => DashboardMsg.Dismisses({ alertId }) }),
       told && days
         ? OutcomesView(h, outcomesInWords({ outcomes: told.outcomes, range: told.of.range, today: days.today, timeZone: told.of.timeZone }), !Equal.equals(told.of.range, days.range))
         : outcomes._tag === "Failure"
@@ -160,7 +161,7 @@ export const DashboardPage = Html.component({
           }),
           WorkersSection(h, { workers: data.workers, version: data.version, now, busy, onDrain: (workerId) => DashboardMsg.StopsWork({ workerId }) }),
         ),
-        FactoriesSection(h, { factories: data.factories, now, opened: openFactory, onOpen: (factoryId) => DashboardMsg.OpenedFactory({ factoryId }) }),
+        FactoriesSection(h, { factories: data.factories, now, opened: openFactory, onOpen: (factoryId) => DashboardMsg.OpenedFactory({ factoryId }), onGo }),
         Foot(h, { ...data, busy, onBackUp: DashboardMsg.BacksUp() }),
       ],
     );

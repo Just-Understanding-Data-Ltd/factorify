@@ -4,7 +4,7 @@ import type { RefreshScope } from "@wb/lib/tags";
 export const refreshScopeForEvent = (eventType: string): RefreshScope => {
   // agent.stream arrives for every streamed chunk and only changes what a conversation shows.
   if (eventType === "agent.stream") return "conversation";
-  if (eventType.startsWith("worker.") || eventType.startsWith("andon.")) return "dashboard";
+  if (eventType.startsWith("worker.")) return "dashboard";
   if (eventType.startsWith("gepa.") || eventType.startsWith("bandit.")) return "bandits";
   // An annotation can judge a run that is done, which changes the run and what it earned its arm.
   if (eventType.startsWith("approval.") || eventType.startsWith("review-settings.")) return "annotate";

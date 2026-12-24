@@ -87,7 +87,7 @@ describe("the agent sessions", () => {
     listing(session("ses-1"))
       .expect(row("draft-1")).toHaveText(/^draft-1\s*Claude Code\s*How tides work\s*Done\s*3m 7s.*25%\s*1 hour ago$/)
       .expect(attr("data-provider-logo", "claude")).toExist();
-    listing(session("ses-1", { parent_session_id: "ses-0", provider_id: "claude-work" })).expect(row("draft-1")).toHaveText(/^draft-1 Copy\s*Claude Code, claude-work/);
+    listing(session("ses-1", { parent_session_id: "ses-0", forked_from_turn: 1, provider_id: "claude-work" })).expect(row("draft-1")).toHaveText(/^draft-1 Copy\s*Claude Code, claude-work/);
   });
 
   it("say that an agent works only while its run does, and how long so far", () => {

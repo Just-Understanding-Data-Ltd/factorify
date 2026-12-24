@@ -1,6 +1,7 @@
 import type { IconData } from "@wb/lib/icon";
 import {
   BadgeCheckIcon,
+  BellIcon,
   BookOpenIcon,
   BotIcon,
   CalendarDaysIcon,
@@ -39,7 +40,8 @@ export const WORKBENCH_NAV: ReadonlyArray<{ readonly label: string; readonly ite
   {
     label: "Observe",
     items: [
-      { label: "Dashboard", icon: LayoutGridIcon, route: WorkbenchRoute.Dashboard({ search: {} }) },
+      { label: "Dashboard", icon: LayoutGridIcon, route: WorkbenchRoute.Dashboard({ search: {} }), pages: ["Factory"] },
+      { label: "Notifications", icon: BellIcon, route: WorkbenchRoute.Notifications() },
       { label: "Workflows", icon: GitBranchIcon, route: WorkbenchRoute.Workflows({ search: {} }), pages: ["WorkflowDetail", "LegacyRunDetail"] },
       { label: "Schedules", icon: CalendarDaysIcon, route: WorkbenchRoute.Schedules() },
       { label: "Queue", icon: InboxIcon, route: WorkbenchRoute.Queue({ search: { bucket: "human-approval" } }) },
@@ -81,4 +83,4 @@ const PAGES = [...WORKBENCH_NAV.flatMap(({ items }) => items).filter((item) => "
 
 /** What the page is called. An unknown address shows the dashboard. */
 export const pageTitleForRoute = (route: WorkbenchRouteValue): string =>
-  route._tag === "WorkflowDetail" || route._tag === "LegacyRunDetail" ? "Workflow Run" : (PAGES.find((item) => isShown(item, route))?.label ?? "Dashboard");
+  route._tag === "Factory" ? "Factory" : route._tag === "WorkflowDetail" || route._tag === "LegacyRunDetail" ? "Workflow Run" : (PAGES.find((item) => isShown(item, route))?.label ?? "Dashboard");

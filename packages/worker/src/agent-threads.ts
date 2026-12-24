@@ -65,9 +65,6 @@ export const saidUpTo = (
   ];
 };
 
-/** The session in which a run goes on with a conversation that outlasts it. */
-export const standingSessionId = (runId: string): string => `${runId}:standing`;
-
 /** The conversations of an earlier run and those of this one, with only as many of the newest messages as fit. The question that waits for its answer always stays. */
 export const joined = (earlier: Conversations, own: Conversations, maxChars: number): Conversations => {
   const messages = [...earlier.messages, ...own.messages];

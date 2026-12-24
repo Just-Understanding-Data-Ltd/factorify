@@ -27,6 +27,7 @@ const STATUS_STYLE: Readonly<Record<string, string>> = {
   "waiting-human-review": WAITS,
   waiting: WAITS,
   paused: WAITS,
+  stopped: WAITS,
   draining: WAITS,
   candidate: WAITS,
   "sent back": WAITS,

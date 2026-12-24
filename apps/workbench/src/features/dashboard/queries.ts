@@ -4,7 +4,7 @@ import { Command, Query } from "effect/ui";
 import * as api from "@wb/lib/api-client";
 import { comparedDays, DateRange } from "@wb/lib/date-range";
 import { WorkbenchApiError } from "@wb/lib/errors";
-import { AuditTag, DashboardTag, QueueTag, WorkflowsTag } from "@wb/lib/tags";
+import { AuditTag, DashboardTag, NotificationsTag, QueueTag, WorkflowsTag } from "@wb/lib/tags";
 import { DashboardSnapshotDataSchema, FactoryShapeSchema } from "@wb/lib/types";
 
 export class DashboardQuery extends Query.Service<DashboardQuery>()("workbench/Dashboard", {
@@ -87,15 +87,6 @@ export class DrainWorkerCommand extends Command.Service<DrainWorkerCommand>()("w
   static readonly layer = this.toLayer((worker) => api.ask(cp.workers.drainWorker, worker));
 }
 
-export class AckAlertCommand extends Command.Service<AckAlertCommand>()("workbench/AckAlert", {
-  args: cp.studio.acknowledgeAlert.input.fields,
-  success: cp.studio.acknowledgeAlert.output,
-  error: WorkbenchApiError,
-  invalidates: () => [DashboardTag],
-}) {
-  static readonly layer = this.toLayer((alert) => api.ask(cp.studio.acknowledgeAlert, alert));
-}
-
 export class BackupDbCommand extends Command.Service<BackupDbCommand>()("workbench/BackupDb", {
   success: cp.admin.backupDatabase.output,
   error: WorkbenchApiError,
@@ -109,7 +100,7 @@ export class BackupDbCommand extends Command.Service<BackupDbCommand>()("workben
 class ReadAgainCommand extends Command.Service<ReadAgainCommand>()("workbench/ReadDashboardAgain", {
   success: Schema.Struct({ ok: Schema.Boolean }),
   error: Schema.Never,
-  invalidates: () => [DashboardTag, OutcomesTag],
+  invalidates: () => [DashboardTag, NotificationsTag, OutcomesTag],
 }) {
   static readonly layer = this.toLayer(() => Effect.succeed({ ok: true }));
 }
@@ -124,6 +115,5 @@ export const DashboardQueriesLayer = Layer.mergeAll(
   CreateQueueCommand.layer,
   QueueActionCommand.layer,
   DrainWorkerCommand.layer,
-  AckAlertCommand.layer,
   BackupDbCommand.layer,
 );

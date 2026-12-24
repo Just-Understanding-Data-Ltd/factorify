@@ -6,7 +6,7 @@ import { CopyIdButton } from "@wb/components/shared/copyable-id";
 import { ProviderTile } from "@wb/components/shared/provider-logo";
 import { FromNow } from "@wb/components/shared/when";
 import type { DataTableColumn } from "@wb/components/ui/data-table";
-import { agentName, contextOf, type ConversationState, conversationState, STATE_WORDS } from "@wb/lib/conversations";
+import { agentName, contextOf, type ConversationState, conversationState, isOriginal, STATE_WORDS } from "@wb/lib/conversations";
 import { fmtDuration } from "@wb/lib/format";
 import { conversationHref, plainClick, runHref } from "@wb/lib/routes";
 import { workedMs } from "@wb/lib/run-status";
@@ -47,7 +47,7 @@ export const sessionColumns = <Msg>(
     header: "Session",
     sortValue: nameOf,
     render: (session) => {
-      const { parent_session_id: parentId, protocol, provider_id: account, run_id: runId, session_id: sessionId, stage_id: stageId } = session;
+      const { protocol, provider_id: account, run_id: runId, session_id: sessionId, stage_id: stageId } = session;
       const name = h.span.class("text-[13px] font-medium text-foreground").children(nameOf(session));
       return h.div.class("flex items-center gap-3").children(
         ProviderTile(h, { protocol, name: account }),
@@ -56,7 +56,7 @@ export const sessionColumns = <Msg>(
             ? name
             : h.a.attr("href", conversationHref({ runId, stageId, sessionId })).class(LINK).on("click", plainClick(onOpen(session)), { preventDefault: true }).children(name),
           h.span.class("whitespace-nowrap").children(
-            parentId === null ? null : h.span.class("text-muted-foreground").attr("title", "It began as a copy of another conversation").children(" Copy"),
+            isOriginal(session) ? null : h.span.class("text-muted-foreground").attr("title", "It began as a copy of another conversation").children(" Copy"),
             CopyIdButton(h, sessionId, "-my-1 ml-0.5 align-middle opacity-60 hover:opacity-100 focus-visible:opacity-100"),
           ),
           stageId === null ? null : h.div.class("whitespace-nowrap text-muted-foreground").children(agentOf(session)),

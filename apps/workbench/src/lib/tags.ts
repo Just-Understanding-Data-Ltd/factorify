@@ -12,6 +12,8 @@ export const EventsTag = Query.Tag("events");
 export const SessionsTag = Query.Tag("sessions");
 export const AuditTag = Query.Tag("audit");
 export const FactoriesTag = Query.Tag("factories");
+export const SupervisorTag = Query.Tag("supervisor");
+export const NotificationsTag = Query.Tag("notifications");
 export const SchedulesTag = Query.Tag("workbench/schedules");
 export const ProvidersTag = Query.Tag("workbench/providers");
 export const WebhooksTag = Query.Tag("workbench/webhooks");
@@ -29,6 +31,8 @@ const SCOPE_TAGS = {
   sessions: SessionsTag,
   audit: AuditTag,
   factories: FactoriesTag,
+  supervisor: SupervisorTag,
+  notifications: NotificationsTag,
   schedules: SchedulesTag,
   providers: ProvidersTag,
   webhooks: WebhooksTag,

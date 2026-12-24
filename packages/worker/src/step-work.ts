@@ -14,11 +14,11 @@ import { buildSanitizedOAuthEnv, exitCodeOf, runProcess } from "@factorify/provi
 import { providerById, providerForProtocol } from "@factorify/provider-registry";
 import type { TurnTool, WantedSettings } from "@factorify/provider-core";
 import type { StandingConversation } from "@factorify/sdk";
-import { type AgentChoice, type AgentThread, type Artifact, MAX_ENTRY_VALUE_CHARS, mimeTypeOf, type StepUsage } from "@factorify/sdk/protocol";
+import { type AgentChoice, type AgentThread, type Artifact, MAX_ENTRY_VALUE_CHARS, mimeTypeOf, standingSessionId, type StepUsage } from "@factorify/sdk/protocol";
 import { choiceOf } from "@factorify/sdk/settings";
 import { Effect, Option, Schema } from "effect";
 import { runAgentTurn } from "./agent-bridge";
-import { answerOf, FACTORY_QUESTION, isAtHand, joined, nativeIdOf, standingSessionId, waitingFor, withoutFailedTurns } from "./agent-threads";
+import { answerOf, FACTORY_QUESTION, isAtHand, joined, nativeIdOf, waitingFor, withoutFailedTurns } from "./agent-threads";
 import { type AgentMessage, type ClaimedRun, type ControlPlaneClient, type Conversations, isTransient, outcomeRetries, patiently, type WorkerClientError } from "./client";
 import { programEnvironment } from "./machine-share";
 import type { Spend, WorkerRuntimeConfig } from "./runtime-config";

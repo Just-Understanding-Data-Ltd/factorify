@@ -29,6 +29,8 @@ export const WorkbenchRoute = Route.union({
   LegacyRunDetail: Route.make("/runs/:runId", {
     params: { runId: Schema.String },
   }),
+  Factory: Route.make("/factories/:factoryId", { params: { factoryId: Schema.String } }),
+  Notifications: Route.make("/notifications"),
   Schedules: Route.make("/schedules"),
   Queue: Route.make("/queue", {
     search: {
@@ -86,7 +88,8 @@ export type WorkbenchRouteValue = typeof WorkbenchRoute.Type;
 export const navigatePush = (route: WorkbenchRouteValue) => Router.push(WorkbenchRoute, route).pipe(Command.asNoop);
 export const navigateReplace = (route: WorkbenchRouteValue) => Router.replace(WorkbenchRoute, route).pipe(Command.asNoop);
 
-const runPage = (runId: string) => WorkbenchRoute.WorkflowDetail({ params: { runId }, search: {} });
+export const factoryPage = (factoryId: string) => WorkbenchRoute.Factory({ params: { factoryId } });
+export const runPage = (runId: string) => WorkbenchRoute.WorkflowDetail({ params: { runId }, search: {} });
 /** The review of a run: the one named `entry`, or the one that has waited longest. */
 const reviewPage = (runId: string, entry?: string) => WorkbenchRoute.AnnotateRun({ params: { runId }, search: filled({ entry }) });
 export const openRun = (runId: string) => navigatePush(runPage(runId));
@@ -98,7 +101,7 @@ interface ConversationPlace {
   readonly sessionId: string;
 }
 /** The page of a run, with one of its conversations open over it. */
-const conversationPage = ({ runId, stageId, sessionId }: ConversationPlace) =>
+export const conversationPage = ({ runId, stageId, sessionId }: ConversationPlace) =>
   WorkbenchRoute.WorkflowDetail({ params: { runId }, search: filled({ stage: stageId, session: sessionId }) });
 export const openConversation = (place: ConversationPlace) => navigatePush(conversationPage(place));
 /** Where a link to a conversation leads. */

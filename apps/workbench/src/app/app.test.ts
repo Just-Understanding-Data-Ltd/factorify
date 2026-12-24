@@ -6,6 +6,8 @@ import { ApprovalsPage } from "../features/review/approvals-page";
 import { BanditsPage } from "../features/bandits/bandits-page";
 import { BenchmarksPage } from "../features/benchmarks/benchmarks-page";
 import { DashboardPage } from "../features/dashboard/dashboard-page";
+import { FactoryPage } from "../features/factories/factory-page";
+import { NotificationsPage } from "../features/notifications/notifications-page";
 import { AuditPage, EventsPage, SessionsPage } from "../features/ops/ops-pages";
 import { ProvidersPage } from "../features/providers/providers-page";
 import { QueuePage } from "../features/queues/queue-page";
@@ -15,6 +17,7 @@ import { WorkflowDetailPage } from "../features/runs/workflow-detail-page";
 import { WorkflowsPage } from "../features/runs/workflows-page";
 import { refresh } from "../lib/queries";
 import { navigatePush, WorkbenchRoute, type WorkbenchRouteValue } from "../lib/routes";
+import { notification } from "../testing/fixtures";
 
 const shown = (route: WorkbenchRouteValue) => expect(HtmlScene.start(RouteContent, { route }).root);
 
@@ -22,6 +25,8 @@ it("each address shows its page", () => {
   shown(WorkbenchRoute.Dashboard({ search: {} })).toHaveProperty("component", DashboardPage);
   shown(WorkbenchRoute.NotFound({ params: { "*": "nowhere" } })).toHaveProperty("component", DashboardPage);
   shown(WorkbenchRoute.Workflows({ search: {} })).toHaveProperty("component", WorkflowsPage);
+  shown(WorkbenchRoute.Factory({ params: { factoryId: "articles" } })).toMatchObject({ component: FactoryPage, key: "articles", props: { factoryId: "articles" } });
+  shown(WorkbenchRoute.Notifications()).toHaveProperty("component", NotificationsPage);
   shown(WorkbenchRoute.Schedules()).toHaveProperty("component", SchedulesPage);
   shown(WorkbenchRoute.Queue({ search: {} })).toHaveProperty("component", QueuePage);
   shown(WorkbenchRoute.Annotate({ search: {} })).toHaveProperty("component", ReviewQueuePage);
@@ -62,19 +67,31 @@ it("counts the reviews that wait beside the queue, which opens on them", () => {
   const review = { id: "appr_1", run_id: "run-1", factory_id: "example", gate_id: "approve", mode: "human", status: "pending", decision: null, reviewer: null, note: null, rewind_to_stage: null, created_at: "2026-12-21T07:00:00Z", resolved_at: null, annotation_id: null };
   HtmlScene.start(App, { route: WorkbenchRoute.Providers({ search: {} }) })
     .loaded("approvals", [review, { ...review, id: "appr_2" }])
+    .loaded("notifications", [])
     .expect(HtmlLocator.role("link", { name: /^Queue/ })).toHaveText(/^Queue\s*2$/)
     .click(HtmlLocator.role("link", { name: /^Queue/ }))
     .expectHas(navigatePush(WorkbenchRoute.Queue({ search: { bucket: "human-approval" } })));
 });
 
+it("counts what waits for a person beside the notifications, on a phone too", () => {
+  HtmlScene.start(App, { route: WorkbenchRoute.Providers({ search: {} }) })
+    .loaded("approvals", [])
+    .loaded("notifications", [notification(), notification({ id: "alert-2", acknowledged: 1 }), notification({ id: "alert-3", needs_you: 0 })])
+    .expect(HtmlLocator.role("link", { name: /^Notifications/ })).toHaveCount(2)
+    .expect(HtmlLocator.role("link", { name: /^Notifications\s*1$/ })).toExist()
+    .expect(HtmlLocator.role("link", { name: "Notifications" })).toHaveText("1")
+    .click(HtmlLocator.role("link", { name: "Notifications" }))
+    .expectHas(navigatePush(WorkbenchRoute.Notifications()));
+});
+
 // Whatever happened while the event stream was down stayed unseen: the dashboard, the queues and the approvals.
 it("reads everything again once the event stream is back, and nothing when it first connects", () => {
-  const first = HtmlScene.start(App, { route: WorkbenchRoute.Providers({ search: {} }) }).keepPending("approvals").subscription("workbench/SseEvents", { _tag: "SseConnected" });
+  const first = HtmlScene.start(App, { route: WorkbenchRoute.Providers({ search: {} }) }).keepPending("approvals").keepPending("notifications").subscription("workbench/SseEvents", { _tag: "SseConnected" });
   expect(first.pending).toEqual([]);
   first.subscription("workbench/SseEvents", { _tag: "SseConnected" }).expectHas(refresh("all"));
 });
 
 it("reads again what the control plane's events made stale", () => {
-  HtmlScene.start(App, { route: WorkbenchRoute.Providers({ search: {} }) }).keepPending("approvals").subscription("workbench/SseEvents", { _tag: "Stale", scope: "annotate" })
+  HtmlScene.start(App, { route: WorkbenchRoute.Providers({ search: {} }) }).keepPending("approvals").keepPending("notifications").subscription("workbench/SseEvents", { _tag: "Stale", scope: "annotate" })
     .expectHas(refresh("annotate"));
 });

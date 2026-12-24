@@ -7,14 +7,15 @@ import { DateRangePicker, DateRangePickerEvents } from "../../components/shared/
 import { LineChart } from "../../components/shared/line-chart";
 import { toast, ToastProvider } from "../../components/ui/sonner";
 import { readDateRange, usualRange } from "../../lib/date-range";
-import { navigatePush, openRun, WorkbenchRoute } from "../../lib/routes";
-import type { DashboardSnapshotData, WorkerRow } from "../../lib/types";
+import { factoryPage, navigatePush, openRun, WorkbenchRoute } from "../../lib/routes";
+import type { DashboardSnapshotData, NotificationRow, WorkerRow } from "../../lib/types";
 import { anyAnswer, button } from "../../testing";
-import { busy, factoryRow, outcomes, outcomesOfDay, runRow, worker } from "../../testing/fixtures";
+import { busy, factoryRow, notification, outcomes, outcomesOfDay, runRow, worker } from "../../testing/fixtures";
+import { DismissCommand } from "../notifications/queries";
 import { FactoryShape } from "./components/factories";
 import { NameField, NewQueueButton } from "./components/queues";
 import { DashboardPage } from "./dashboard-page";
-import { AckAlertCommand, BackupDbCommand, CreateQueueCommand, DrainWorkerCommand, QueueActionCommand, readAgain } from "./queries";
+import { BackupDbCommand, CreateQueueCommand, DrainWorkerCommand, QueueActionCommand, readAgain } from "./queries";
 
 const { attr, text } = Locator;
 const { role } = HtmlLocator;
@@ -28,12 +29,10 @@ const queue = {
   id: "default", kind: "intake", status: "active", min_concurrency: 1, max_concurrency: 4, cwnd: 2, ssthresh: 3,
   rtt_ewma_ms: null, consecutive_failures: 0, last_failure_sig: null, spend_cap_millicents: null, healthy_streak: 0, shrunk_at: null, updated_at: "2026-12-23T03:00:00Z", running: 1, limit: 4, adapting: false, last_signal: null,
 };
-const alert = { id: "alert-1", dedupe_key: "budget", kind: "budget", severity: "high", title: "Over budget", detail: "Nothing more is started today.", from_address: "", acknowledged: 0, factory_id: null, run_id: null, needs_you: 1, created_at: "2026-12-23T01:20:00Z" };
 const snapshot: DashboardSnapshotData = {
   queues: [queue, { ...queue, id: "gpu", status: "paused" }],
   workers: [worker("studio-1"), worker("studio-2", { status: "draining" })],
   factories: [factoryRow("articles", { name: "Articles", workflow_name: "article", workflow_version: 2 }), factoryRow("clips", { name: "Clips" })],
-  alerts: [alert, { ...alert, id: "alert-2", title: "An old one", acknowledged: 1 }],
   recentRuns: [runRow({ title: "Tides", rubric_score: 91, started_at: "2026-12-23T03:00:00Z" })],
   analytics: { bucketCounts: { all: 1042, "in-flight": 2, queued: 1300, "human-approval": 7 } },
   config: {
@@ -48,7 +47,7 @@ type Search = Parameters<typeof readDateRange>[0];
 const told = (search: Search = {}, answer = outcomes) => ({ of: { range: readDateRange(search, TODAY), timeZone }, outcomes: answer });
 
 /** The page once it knows what day it is, and nothing yet of what came of the runs. */
-const opened = (search: Search = {}, over: Partial<DashboardSnapshotData> = {}) => HtmlScene.start(DashboardPage, search).loaded("snapshot", { ...snapshot, ...over }).subscription(CLOCK, now);
+const opened = (search: Search = {}, over: Partial<DashboardSnapshotData> = {}) => HtmlScene.start(DashboardPage, search).loaded("snapshot", { ...snapshot, ...over }).loaded("notifications", []).subscription(CLOCK, now);
 const open = (over: Partial<DashboardSnapshotData> = {}) => opened({}, over).loaded("outcomes", told());
 const section = (name: string) => role("region", { name });
 /** How many times a part that keeps its own state is on the page. */
@@ -75,23 +74,26 @@ describe("what is true now", () => {
 });
 
 describe("what needs attention", () => {
+  const told = (...notifications: ReadonlyArray<NotificationRow>) => open().loaded("notifications", notifications);
+
   it("is what is still open, since when, until it is dismissed", () => {
-    open()
+    told(notification(), notification({ id: "alert-2", title: "An old one", acknowledged: 1 }), notification({ id: "alert-3", title: "It was mended", needs_you: 0 }))
       .expect(section("Needs your attention")).toHaveText(/Over budget\s*2 hours ago\s*Nothing more is started today\./)
       .expect(text("An old one")).toBeAbsent()
+      .expect(text("It was mended")).toBeAbsent()
       .click(button("Dismiss"))
-      .expectHas(AckAlertCommand.make({ alertId: "alert-1" }).pipe(anyAnswer));
+      .expectHas(DismissCommand.make({ alertId: "alert-1" }).pipe(anyAnswer));
   });
 
   it("has the newest three in view, and the others folded away", () => {
-    const alerts = ["one", "two", "three", "four", "five"].map((title) => ({ ...alert, id: title, title }));
+    const alerts = ["one", "two", "three", "four", "five"].map((title) => notification({ id: title, title }));
     const folded = Locator.tag("details").pipe(Locator.inside(section("Needs your attention")));
-    open({ alerts }).expect(folded).toHaveText(/^2 more\s*four.*five/).expect(button("Dismiss")).toHaveCount(3);
-    open({ alerts: alerts.slice(0, 3) }).expect(folded).toBeAbsent();
+    told(...alerts).expect(folded).toHaveText(/^2 more\s*four.*five/).expect(button("Dismiss")).toHaveCount(3);
+    told(...alerts.slice(0, 3)).expect(folded).toBeAbsent();
   });
 
   it("takes no room while there is nothing", () => {
-    open({ alerts: [] }).expect(section("Needs your attention")).toBeAbsent();
+    told().expect(section("Needs your attention")).toBeAbsent();
   });
 });
 
@@ -210,9 +212,10 @@ describe("the queues", () => {
   // Any action that went well once closed the form and threw its text away.
   it("keep the form of a new one until it is made, whatever else ends", () => {
     drafted()
+      .loaded("notifications", [notification()])
       .type(name, "renders")
       .click(button("Dismiss"))
-      .resolve(AckAlertCommand, { ok: true, id: "alert-1" })
+      .resolve(DismissCommand, { ok: true, id: "alert-1" })
       .sent(ToastProvider, toast.success({ id: "dash-Dismissed", title: "Dismissed" }))
       .expect(name).toHaveValue("renders")
       .click(button("Create queue"))
@@ -298,12 +301,21 @@ describe("the workers", () => {
 describe("the factories", () => {
   const list = section("Factories");
 
+  it("lead to their pages, and say which are stopped", () => {
+    const stopped = { by: "operator", reason: "", at: "2026-12-23T03:00:00Z", changed: null, trialRunId: null } as const;
+    open({ factories: [factoryRow("articles", { name: "Articles", stopped }), factoryRow("clips", { name: "Clips", stopped: null })] })
+      .expect(list).toHaveText(/Articles.*stopped.*Clips/)
+      .expect(text("stopped")).toHaveCount(1)
+      .click(role("link", { name: "Articles" }))
+      .expectHas(navigatePush(factoryPage("articles")));
+  });
+
   it("name the workflow that makes their runs, or say that they have none", () => {
     open().expect(list).toHaveText(/Articles.*article@2.*Clips.*No workflow, so it can take no runs/);
   });
 
   it("show the latest run of one at a time, once it is asked for", () => {
-    const show = button(/^Articles.*Latest run$/);
+    const show = button("Latest run of Articles");
     const page = open();
     expect(drawnBy(FactoryShape, page.root)).toBe(0);
     page.click(show).expect(show).toHaveAttribute("aria-expanded", "true");
@@ -326,7 +338,7 @@ describe("the foot", () => {
   it("has one quiet notice of the settings that do not count, and none when they all do", () => {
     const gone = { line: 7, setting: "storage.r2_bucket", message: "storage.r2_bucket does nothing any more. Set R2_BUCKET in the environment instead." };
     const wrong = { line: 12, setting: "queues.max_concurrency", message: "queues.max_concurrency cannot be 90, so 3 is used." };
-    const show = (...configWarnings: DashboardSnapshotData["configWarnings"]) => open({ alerts: [], configWarnings });
+    const show = (...configWarnings: DashboardSnapshotData["configWarnings"]) => open({ configWarnings });
     show().expect(text("in config.toml")).toBeAbsent();
     show(gone).expect(text("1 setting in config.toml does not work as written")).toExist();
     show(gone, wrong)

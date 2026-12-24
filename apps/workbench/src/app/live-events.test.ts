@@ -15,6 +15,8 @@ describe("live events", () => {
     // agent.stream fires for every streamed chunk; refetching every query each time stalls the UI.
     expect(refreshScopeForEvent("agent.stream")).toBe("conversation");
     expect(refreshScopeForEvent("run.created")).toBe("all");
+    // Each is told in the list of notifications too, which every page counts.
+    for (const event of ["andon.triggered", "notification.raised", "supervisor.updated", "factory.stopped"]) expect(refreshScopeForEvent(event)).toBe("all");
   });
 
   it("refreshes each part once for many events", () => {

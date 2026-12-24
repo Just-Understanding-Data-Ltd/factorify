@@ -3,15 +3,21 @@ import type { Html } from "effect/ui/html";
 import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
 import { Icon } from "@wb/lib/icon";
-import { ExternalLinkIcon, MenuIcon, SettingsIcon, XIcon } from "@wb/lib/icons";
+import { BellIcon, ExternalLinkIcon, MenuIcon, SettingsIcon, XIcon } from "@wb/lib/icons";
 import { isShown, pageTitleForRoute, shownItems, WORKBENCH_NAV, WORKBENCH_SETTINGS } from "@wb/app/nav-registry";
 import { cn } from "@wb/lib/utils";
 import { WorkbenchRoute, type WorkbenchRouteValue } from "@wb/lib/routes";
 
+/** How much waits for a person on a page, by its route. */
+type Waiting = Readonly<Partial<Record<WorkbenchRouteValue["_tag"], number>>>;
+
+const Count = <Msg>(h: Html.H<Msg>, count: number) =>
+  count === 0 ? null : Badge(h, { variant: "secondary", class: "bg-amber-500/20 text-amber-300 border-amber-500/30 font-mono text-[10px] px-1.5" }).children(String(count));
+
 const renderNavList = <Msg>(
   h: Html.H<Msg>,
   route: WorkbenchRouteValue,
-  pendingApprovals: number,
+  waiting: Waiting,
   onNavigate: (target: WorkbenchRouteValue) => Msg,
 ) =>
   h.nav.class("flex-1 overflow-y-auto px-3 py-3 space-y-5").children(
@@ -50,12 +56,7 @@ const renderNavList = <Msg>(
                     Icon(h, item.icon, { class: "size-4 shrink-0" }),
                     h.span.class("truncate").children(item.label),
                   ),
-                  item.route._tag === "Queue" && pendingApprovals > 0
-                    ? Badge(h, {
-                        variant: "secondary",
-                        class: "bg-amber-500/20 text-amber-300 border-amber-500/30 font-mono text-[10px] px-1.5",
-                      }).children(String(pendingApprovals))
-                    : null,
+                  Count(h, waiting[item.route._tag] ?? 0),
                 ),
         ),
       ),
@@ -82,7 +83,7 @@ export const WorkbenchShell = <Msg, R>(
   h: Html.H<Msg>,
   opts: {
     readonly route: WorkbenchRouteValue;
-    readonly pendingApprovals: number;
+    readonly waiting: Waiting;
     readonly mobileDrawerOpen: boolean;
     readonly settingsMenuOpen: boolean;
     readonly onToggleMobileDrawer: Msg;
@@ -106,7 +107,7 @@ export const WorkbenchShell = <Msg, R>(
               h.span.children("Factorify"),
             ),
         ),
-        renderNavList(h, opts.route, opts.pendingApprovals, opts.onNavigate),
+        renderNavList(h, opts.route, opts.waiting, opts.onNavigate),
         h.div.class("relative px-3 py-2.5 border-t border-border/60").children(
           opts.settingsMenuOpen
             ? h.div
@@ -156,6 +157,11 @@ export const WorkbenchShell = <Msg, R>(
           h.span.class("text-muted-foreground text-xs").children("/"),
           h.span.class("text-xs text-muted-foreground truncate").children(pageTitleForRoute(opts.route)),
         ),
+        h.a
+          .attrs({ href: WorkbenchRoute.print(WorkbenchRoute.Notifications()), "aria-label": "Notifications" })
+          .class("flex h-9 min-w-9 shrink-0 items-center justify-center gap-1.5 rounded-lg px-2 text-muted-foreground hover:bg-muted/60 hover:text-foreground")
+          .on("click", () => opts.onNavigate(WorkbenchRoute.Notifications()), { preventDefault: true })
+          .children(Icon(h, BellIcon, { class: "size-4.5" }), Count(h, opts.waiting.Notifications ?? 0)),
       ),
 
     opts.mobileDrawerOpen
@@ -174,7 +180,7 @@ export const WorkbenchShell = <Msg, R>(
                 .on("click", () => opts.onCloseMobileDrawer)
                 .children(Icon(h, XIcon, { class: "size-4" })),
             ),
-            renderNavList(h, opts.route, opts.pendingApprovals, opts.onNavigate),
+            renderNavList(h, opts.route, opts.waiting, opts.onNavigate),
             h.div.class("px-3 py-2.5 border-t border-border/60 space-y-1").children(
               h.div.class("px-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5").children(
                 Icon(h, SettingsIcon, { class: "size-3" }),
