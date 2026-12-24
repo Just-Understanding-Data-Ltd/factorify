@@ -171,12 +171,12 @@ On another machine, check out the same code and verticals, and set `FACTORIFY_CO
 | Workflows of `effect/workflow`: activities, `Activity.retry`, [timers and signals](docs/WORKFLOWS.md#waiting) for minutes or months, child runs, compensation, versions | Working, with [written rules](docs/tx/design/typed-workflow-invariants.md) |
 | Queues, leases, retries, dead-lettering, cancel, schedules, signed webhooks, CSV import | Working |
 | Agents: Claude Code, Codex, pi and others, with the model, settings and tools chosen per step | Working, through each agent's own login |
-| Agents that T3 Code runs | New, and tried with T3 Code 0.1.16. It reports no tokens or cost |
+| Agents that T3 Code runs | New, and tried with T3 Code 0.1.16, also with tools of your own. It reports no tokens or cost |
 | Images, video and sound | ElevenLabs only so far. Other providers need [an adapter](docs/WORKFLOWS.md#images-video-and-sound) |
 | Judges, rework and human review | Working. [When a run waits for you](docs/WORKFLOWS.md#asking-a-person) is your choice for each factory: always, below a score, or never. A score is optional, and [can be recorded after the run](docs/WORKFLOWS.md#rewarding-what-happened-afterwards) |
 | [Review pages of your own](docs/WORKFLOWS.md#a-review-page-of-your-own), one per factory or per review, written with Effect UI | Working. What people say on any of them is kept in one list |
 | [Blind comparison](docs/WORKFLOWS.md#two-results-side-by-side) of two results, with a count of which settings were preferred | New |
-| [A supervisor](docs/WORKFLOWS.md#a-supervisor) for a factory: an agent that stops it, mends its code, proves the fix and starts it again | New, and tried with Claude Code. A fix is used by the worker that made it, without a restart |
+| [A supervisor](docs/WORKFLOWS.md#a-supervisor) for a factory: an agent that stops it, mends its code, proves the fix and starts it again | New. Any agent can be one, and it has been tried with Claude Code. A fix is used by the worker that made it, without a restart |
 | Spend limits | A daily cap per queue. An overall daily cap, a cap per run and a list of allowed providers apply once `[spend] enforced = true`. A run that meets a daily cap waits until midnight UTC, and one that reaches its own cap fails. Nobody knows what an agent's turn will cost before it runs, so a turn can pass a cap. On a key, Codex, Antigravity, Cursor, Kiro and OpenAI name no price: while a cap is on, a run's next question to one of them is refused, and the run fails |
 | Worker queues that follow the machine's load, with one GPU limit for all its workers | macOS and Linux. An Intel GPU on Linux cannot be read, so its tasks run one after the other |
 | Benchmarks | Estimates from past results. No arm is run again |

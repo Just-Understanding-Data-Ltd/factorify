@@ -243,7 +243,7 @@ yield* agent("offer", { prompt: "Write an offer for A1.", tools: [lookUpPrice] }
 
 `run` may do what a handler may. When it fails, the agent is told why and goes on. A step that is tried again may call a tool twice. Every call within a step sees the same `idempotencyKey`, so add what was asked for: `${idempotencyKey}/${sku}`.
 
-Every agent takes tools. In Cursor and T3 Code it asks for each call in a message and is told the answer in the next one, so a thread in T3 shows both.
+Every agent takes tools. In Cursor and T3 Code it asks for each call in a message and is told the answer in the next one, so a thread in T3 shows both. There, and with a service that speaks OpenAI's API, it may ask 300 times before the step fails. Cursor and Kiro have only been tried with a stand-in for the real agent.
 
 ### Better instructions by themselves
 
@@ -425,6 +425,8 @@ defineFactory({
   },
 });
 ```
+
+**Who looks.** Any agent can: name it with [`instanceId`](#whose-account-answers), or add `type: "t3"` for one that [T3 Code runs](#agents-you-run-in-t3-code).
 
 **When it looks.** `every` is in minutes, hours or days. When nothing is new it is not started, unless runs have waited or been under way for four times as long. It is one conversation from start to start, so it knows what it found before.
 

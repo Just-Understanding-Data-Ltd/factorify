@@ -46,6 +46,23 @@ Rows come out of Drizzle already typed. Their schemas are derived with `drizzle-
 
 ## Tests
 
+A test that runs an Effect is one: `it.effect` and `it.live` of `@effect/vitest` run it, and end what it started when it is over.
+
+```ts
+it.effect("asks again after ten minutes", () => Effect.gen(function* () {
+  const asking = yield* Effect.forkChild(askTwice);
+  yield* TestClock.adjust("10 minutes");
+  expect(yield* Fiber.join(asking)).toBe(2);
+}));
+```
+
+- `it.effect` has a clock that stands still until `TestClock` moves it. `it.live` has the real one, for programs and servers that take their time.
+- A helper gives an Effect too, so that only the test runs anything. Expect a failure with `Effect.flip`.
+- A plain `it` that gives an Effect would never run it. The type check refuses that.
+- `beforeEach`, `beforeAll` and `afterAll` come from `vitest`, and so does `vi` in a file with `vi.mock`.
+
+A test that drives a server, a page or a worker from outside stays an `async` function.
+
 Use a real SQLite database, in memory or in a temporary folder, and the real services. Replace only what is outside the process: a provider's API, a CLI, the clock. `rowBuilder(table)` from `@factorify/testing` fills the columns a test doesn't care about, and each domain exports one for every table it owns from `/testing`. Use it rather than an `INSERT` of your own.
 
 ## Checks
