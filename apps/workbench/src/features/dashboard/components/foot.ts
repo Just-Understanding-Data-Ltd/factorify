@@ -1,6 +1,6 @@
 import type { Html } from "effect/ui/html";
 import { Button } from "@wb/components/ui/button";
-import { Folded } from "@wb/features/dashboard/components/folded";
+import { Folded } from "@wb/components/shared/folded";
 import type { DashboardSnapshotData } from "@wb/lib/types";
 
 /** One closed line, because these are worth knowing and never urgent. Nothing when every setting counts. */

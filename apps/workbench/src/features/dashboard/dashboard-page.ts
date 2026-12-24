@@ -1,5 +1,5 @@
-import { Clock, DateTime, Equal, Schema, Stream } from "effect";
-import { Component, Head, Subscription, UiSchema } from "effect/ui";
+import { DateTime, Equal, Schema } from "effect";
+import { Component, Head, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { DateRangePicker } from "@wb/components/shared/date-range-picker";
 import { LoadProblem } from "@wb/components/shared/query-view";
@@ -23,6 +23,7 @@ import {
   QueueActionCommand,
   readAgain,
 } from "@wb/features/dashboard/queries";
+import { clock } from "@wb/lib/clock";
 import { DateRange, dateRangeSearch, dayIn, readDateRange } from "@wb/lib/date-range";
 import { answeredBy, lastLoaded, whyNotLoaded } from "@wb/lib/results";
 import { navigatePush, WorkbenchRoute } from "@wb/lib/routes";
@@ -89,13 +90,7 @@ export const DashboardPage = Html.component({
   init: () => ({ clock: null, draft: null, openFactory: null, busy: false }),
   head: () => [Head.title("Dashboard · Factorify")],
   subscriptions: () => [
-    Subscription.make(
-      "workbench/DashboardClock",
-      Stream.tick("30 seconds").pipe(
-        Stream.mapEffect(() => Clock.currentTimeMillis),
-        Stream.map((now) => DashboardMsg.Ticked({ now, timeZone: DateTime.zoneToString(DateTime.zoneMakeLocal()) })),
-      ),
-    ),
+    clock("workbench/DashboardClock", "30 seconds", (now) => DashboardMsg.Ticked({ now, timeZone: DateTime.zoneToString(DateTime.zoneMakeLocal()) })),
   ],
   update: ($, message) =>
     DashboardMsg.match(message, {

@@ -1,5 +1,5 @@
 /** The agents that factories can use: a list of them, and beside it (below it on a phone) the one that was chosen. */
-import { Clock, Schedule, Schema, Stream } from "effect";
+import { Schedule, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Head, Router, Subscription, UiSchema, type View } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
@@ -12,6 +12,7 @@ import { ProviderList } from "@wb/features/providers/components/provider-list";
 import { ProviderPanel } from "@wb/features/providers/components/provider-panel";
 import { ProvidersListQuery, WorkersQuery } from "@wb/features/providers/queries";
 import { machinesOf, machinesWith, standingOf } from "@wb/features/providers/standing";
+import { clock } from "@wb/lib/clock";
 import { refresh } from "@wb/lib/queries";
 import { lastLoaded, loadedOr } from "@wb/lib/results";
 import { navigateReplace, WorkbenchRoute } from "@wb/lib/routes";
@@ -79,7 +80,7 @@ export const ProvidersPage = Html.component({
   head: () => [Head.title("Providers · Factorify")],
   subscriptions: () => [
     Subscription.make("workbench/ProvidersPoll", Stream.fromSchedule(Schedule.spaced("4 seconds")).pipe(Stream.map(() => Message.PollTick()))),
-    Subscription.make("workbench/ProvidersClock", Stream.tick("1 minute").pipe(Stream.mapEffect(() => Clock.currentTimeMillis), Stream.map((now) => Message.Ticked({ now })))),
+    clock("workbench/ProvidersClock", "1 minute", (now) => Message.Ticked({ now })),
   ],
   update: {
     Chosen: ($, { providerId }) =>

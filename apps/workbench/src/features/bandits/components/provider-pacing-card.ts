@@ -1,7 +1,7 @@
 /** What is left of the limits of each agent, what pacing does about it, and the switch that turns pacing on or off. */
-import { Clock, Schema, Stream } from "effect";
+import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Subscription, UiSchema } from "effect/ui";
+import { Command, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { ProviderLimits } from "@wb/components/shared/provider-limits";
 import { ProviderLogo } from "@wb/components/shared/provider-logo";
@@ -12,6 +12,7 @@ import { toast, ToastProvider } from "@wb/components/ui/sonner";
 import { Switch } from "@wb/components/ui/switch";
 import { PacingQuery, SetPacingCommand } from "@wb/features/bandits/queries";
 import { ProvidersListQuery } from "@wb/features/providers/queries";
+import { clock } from "@wb/lib/clock";
 import { fmtDateTime, fmtDayAndTime } from "@wb/lib/format";
 import { refresh } from "@wb/lib/queries";
 import { answeredBy } from "@wb/lib/results";
@@ -69,7 +70,7 @@ export const ProviderPacingCard = Html.component({
 }).make({
   init: () => ({ now: null, refusal: null }),
   subscriptions: () => [
-    Subscription.make("workbench/PacingClock", Stream.tick("1 minute").pipe(Stream.mapEffect(() => Clock.currentTimeMillis), Stream.map((now) => Message.Ticked({ now })))),
+    clock("workbench/PacingClock", "1 minute", (now) => Message.Ticked({ now })),
   ],
   update: {
     // A limit starts again, and a report gets too old, without anybody telling the page.
