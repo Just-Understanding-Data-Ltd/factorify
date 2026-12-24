@@ -3,7 +3,7 @@
   "info": {
     "title": "Factorify Control Plane & Worker API",
     "version": "1.0.0",
-    "description": "Auto-generated directly from Factorify Effect 4.2.1 runtime Schemas. Covers outbound worker lifecycle, TCP AIMD backpressure, lease fencing, keyset-paginated runs, W3C spans, standardized instrumentation events, DurableDeferred approvals, and immutable audit logs."
+    "description": "Everything that operators, workers and webhook senders can ask of a control plane."
   },
   "servers": [
     {
@@ -16,7 +16,7 @@
       "workerBearer": {
         "type": "http",
         "scheme": "bearer",
-        "description": "Constant-time verified FACTORIFY_WORKER_TOKEN"
+        "description": "FACTORIFY_WORKER_TOKEN, or the token of a service account for workers"
       },
       "operatorBearer": {
         "type": "http",

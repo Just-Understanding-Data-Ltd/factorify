@@ -1,10 +1,6 @@
 # Architecture
 
-One control plane keeps the state. Workers connect out to it, so they can sit on any machine that can reach it.
-
-```text
- CLI, MCP, workbench ──▶ control plane (HTTP + SQLite) ◀── workers (claim, renew, finish)
-```
+One control plane keeps the state. Workers connect out to it, so they can sit on any machine that can reach it. The README has [the picture and the words](../README.md#how-it-fits-together).
 
 ## Where things live
 
@@ -22,6 +18,7 @@ packages/providers/<name> One agent each, behind the contract in packages/provid
 packages/runtime          The typed SQLite handle and what its failures mean
 packages/testing          Builds valid table rows for tests
 packages/tooling/lint     The lint rules that keep all this true
+packages/tooling/worktree What `pnpm dev` and `pnpm worktree` do
 apps/control-plane        HTTP routes, MCP and the workbench's files
 apps/workbench            The web interface, written with effect/ui
 apps/cli                  The factorify command, which also starts a worker
@@ -172,7 +169,7 @@ The [supervisor](WORKFLOWS.md#a-supervisor) of a factory is a run too, a *launch
 
 Its agent acts through tools that the worker carries out (`packages/worker/src/supervision`):
 
-- **On the factory**, by asking the control plane. The control plane answers only the worker that holds the launch, only for that factory, and nothing once a person has ended it. It counts the changes, and refuses a start until a run made again came out well (`workflows/supervision/held.ts`).
+- **On the factory**, by asking the control plane. The control plane answers only the worker that holds the launch, only for that factory, and nothing once a person has ended it. It counts the changes, and after one it refuses a start until a run made again came out well (`workflows/supervision/held.ts`).
 - **On the code**, in its folder. Changed code is first loaded in a process of its own. When it says the same as data, which is what the control plane goes by, the worker imports it afresh, and the runs it takes up from then on are carried out with it.
 
 Only a worker with the factory's code can carry out its launches. It does so in a second worker beside the main one, so that a supervisor never takes the place of the work it looks after.
@@ -221,7 +218,7 @@ Whoever runs two control planes can go on with one. `factorify import` brings th
 
 4. Set up sign-ins, API keys and access tokens here, put the other's verticals in `verticals/`, and give its workers the address of this control plane. Schedules and webhooks arrive paused.
 
-The import is all or nothing. It keeps a copy of the database in `backups/` beside it first, and it never writes to what it takes from. Where both have a factory, rubric, queue or the like of one name, the one here stays and the answer names those that differ. An arm that both have gets the trials of both, and the runs that were made with it there name the one here. A run that was under way goes on from its last finished step once its lease has ended. A second import takes only what the first did not. With R2 set up, a copy of the database with all that came in goes there a minute after the control plane starts again. `import/tables.ts` says what becomes of each table.
+The import is all or nothing. It keeps a copy of the database in `backups/` beside it first, and it never writes to what it takes from. Where both have a factory, rubric, queue or the like of one name, the one here stays and the answer names those that differ. An arm that both have gets the trials of both, and the runs that were made with it there name the one here. A run that was under way goes on from its last finished step. When its worker was killed, the import takes nothing until the lease of that run has ended, and says when that is. A second import takes only what the first did not. With R2 set up, a copy of the database with all that came in goes there a minute after the control plane starts again. `import/tables.ts` says what becomes of each table.
 
 If it went wrong, stop the control plane and its workers, so that none goes on with a run that the older database gives out again. Then put the copy from `backups/` in the place of the database, and remove the database's `-wal` and `-shm` files.
 
@@ -229,13 +226,11 @@ If it went wrong, stop the control plane and its workers, so that none goes on w
 
 `pnpm factorify update` brings a machine to the newest version, and says how to go back. `--check` only says what is behind, and `--all` does it on every machine that `config.toml` lists. When something fails before the restart, everything is put back as it was. When the machine itself goes down meanwhile, run it again: it finishes what was begun. If the command does not start then, run `corepack pnpm install --frozen-lockfile` first.
 
-A version from before `factorify update` does not have the command. There, note the commit (`git rev-parse HEAD`), run `git pull --ff-only && corepack pnpm install --frozen-lockfile`, and then `pnpm factorify update`. That one update cannot put the old code back by itself: `pnpm factorify update --to <the commit you noted>` does. With R2, choose first [how many database copies stay](SETTINGS.md#database-backups): that version kept more.
+A version that does not have the command yet needs `git pull --ff-only && corepack pnpm install --frozen-lockfile` first. Note its commit before that (`git rev-parse HEAD`), for `--to`.
 
 ## Going back after an update
 
 `factorify update --to <commit>` takes the code back, and keeps the database as it is. That is enough unless the newer version has changed the tables. The older version then refuses to open the database, so the command says so and changes nothing.
-
-A version from before the tables had a number does not refuse: it opens the database, and ignores what it does not know. It has no `factorify update` either, so the way forward again from it is `git reset --keep <commit>`, `corepack pnpm install --frozen-lockfile` and then `pnpm factorify update`.
 
 Before it restarts a control plane, `factorify update` copies the database and prints where the copy is: in `backups/` beside the database, or under `backups/sqlite/` in your bucket when R2 is set up. On the disk the newest 24 copies are kept. In the bucket the newest 3 stay, and this one counts: download it before three more are made if you may need it, or [keep more](SETTINGS.md#database-backups). To go back with that copy:
 

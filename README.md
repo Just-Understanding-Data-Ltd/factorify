@@ -85,7 +85,6 @@ pnpm factorify worker start
 In a third, queue a run of the example factory, which uses your own Claude Code login:
 
 ```sh
-export FACTORIFY_URL=http://127.0.0.1:4310
 pnpm factorify cp queues.push --queueId default \
   --json '{"factoryId":"example-editorial","items":[{"title":"Why rivers bend","payloadJson":"{}"}]}'
 pnpm factorify runs list
@@ -125,7 +124,7 @@ Effect.runFork(createWorker({ url: "http://127.0.0.1:4310", workflows: [film], q
 
 `run()` is an Effect that works until it is interrupted, or fails when the worker is too old for its control plane. [Starting a worker](docs/WORKFLOWS.md#starting-a-worker) shows how to stop it cleanly, and [how to run it as a service](docs/WORKFLOWS.md#run-it-as-a-service).
 
-A *worker queue* says how much of one kind of work the worker may do at once, and what it uses up: the GPU, the processor and memory, or a provider's rate limit. Each number is a ceiling. Within it the worker [fills the machine](docs/SETTINGS.md#how-a-worker-fills-the-machine), and does less when something is full.
+A [*worker queue*](docs/SETTINGS.md#worker-queues) says how much of one kind of work the worker may do at once, and what it uses up: the GPU, the processor and memory, or a provider's rate limit. Each number is a ceiling. Within it the worker [fills the machine](docs/SETTINGS.md#how-a-worker-fills-the-machine), and does less when something is full.
 
 [Several workers on one machine](docs/SETTINGS.md#several-workers-on-one-machine) share its GPU and memory, also when they work for different control planes. `pnpm factorify with-gpu -- <command>` gives [work of your own](docs/SETTINGS.md#your-own-work-on-the-gpu) its turn on the GPU.
 
@@ -158,13 +157,13 @@ On another machine, check out the same code and verticals, and set `FACTORIFY_CO
 | [Review pages of your own](docs/WORKFLOWS.md#a-review-page-of-your-own), one per factory or per review, written with Effect UI | Working. What people say on any of them is kept in one list |
 | [Blind comparison](docs/WORKFLOWS.md#two-results-side-by-side) of two results, with a count of which settings were preferred | New |
 | [A supervisor](docs/WORKFLOWS.md#a-supervisor) for a factory: an agent that stops it, mends its code, proves the fix and starts it again | New, and tried with Claude Code. A fix is used by the worker that made it, without a restart |
-| Spend limits | A daily cap per queue. An overall daily cap, a cap per run and a list of allowed providers apply once `[spend] enforced = true`. Each paid call is checked first. A run that meets a daily cap waits until midnight UTC and goes on with its finished steps, and one that reaches its own cap fails. What an agent's turn will cost is not known before it runs, so a turn can pass a cap. On a key, only Claude Code, Pi and services that send a `cost`, such as OpenRouter, name a price. Codex, Antigravity, Cursor, Kiro and OpenAI do not. While a cap is on, a run's next question to one of them is refused, and the run fails |
+| Spend limits | A daily cap per queue. An overall daily cap, a cap per run and a list of allowed providers apply once `[spend] enforced = true`. Each paid call is checked first. A run that meets a daily cap waits until midnight UTC and goes on with its finished steps, and one that reaches its own cap fails. Nobody knows what an agent's turn will cost before it runs, so a turn can pass a cap. On a key, Claude Code, pi and services that send a `cost`, such as OpenRouter, name a price. Codex, Antigravity, Cursor, Kiro and OpenAI do not. While a cap is on, a run's next question to one of them is refused, and the run fails |
 | Worker queues that follow the machine's load, with one GPU limit for all its workers | macOS and Linux. An Intel GPU on Linux cannot be read, so its tasks run one after the other |
 | Benchmarks | Estimates from past results. No arm is run again |
 
 ## Switched off until you want it
 
-These change how your work is run, spend money or remove local files, so each waits for you to turn it on. The first four are in `~/.config/factorify/config.toml`:
+These change how your work is run, spend money or remove local files. The first four are in `~/.config/factorify/config.toml`:
 
 ```toml
 [adaptive_queues]

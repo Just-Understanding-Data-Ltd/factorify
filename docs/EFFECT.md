@@ -52,17 +52,10 @@ Use a real SQLite database, in memory or in a temporary folder, and the real ser
 
 ## Checks
 
-| Command | What it runs |
-| --- | --- |
-| `pnpm type-check` | `tsc --noEmit`, with `strict`, `exactOptionalPropertyTypes`, `noUncheckedIndexedAccess` and `verbatimModuleSyntax`. This is TypeScript 7, the compiler written in Go, with Effect's diagnostics built in |
-| `pnpm lint:oxlint` | Oxlint with its type-aware rules and ours. A warning fails it |
-| `pnpm lint:project` | Rules about the repository as a whole, such as package cycles, who owns a table, and whether every table has a row builder |
-| `pnpm lint:effect` | Effect's diagnostics alone. The type check has them too, unless `tsc` is not the one that `pnpm install` puts there |
+`pnpm type-check` is TypeScript 7, the compiler written in Go, with `strict`, `exactOptionalPropertyTypes`, `noUncheckedIndexedAccess` and `verbatimModuleSyntax`. `pnpm lint` runs [our rules and the checks of the whole project](../packages/tooling/lint/README.md), and Effect's diagnostics.
 
-`pnpm lint` runs the last three. The root `tsconfig.json` lists the Effect diagnostics, each an error. `packages/tooling/lint/effect-diagnostics.test.ts` checks that the installed package knows each of them for Effect 4, and that an editor shows what the command does.
-
-`pnpm install` replaces the workspace's `tsc` with the build from `@effect/tsgo` that adds these diagnostics (the `prepare` script). Each release of `@effect/tsgo` knows certain versions of TypeScript, so raise the two together. A script that reads TypeScript code uses `typescript/sync` and `typescript/ast`: `import ts from "typescript"` only holds the version number now.
+The type check has Effect's diagnostics too: `pnpm install` replaces the workspace's `tsc` with the build from `@effect/tsgo` that adds them (the `prepare` script). The root `tsconfig.json` lists them, each an error, and `packages/tooling/lint/effect-diagnostics.test.ts` checks that the installed package knows each of them for Effect 4, and that an editor shows what the command does. Each release of `@effect/tsgo` knows certain versions of TypeScript, so raise the two together. A script that reads TypeScript code uses `typescript/sync` and `typescript/ast`: `import ts from "typescript"` only holds the version number now.
 
 To see the diagnostics in an editor, let it use the workspace's TypeScript. `.vscode/settings.json` does that for VS Code, with the TypeScript 7 extension (`TypeScriptTeam.native-preview`) installed.
 
-No code suppresses a diagnostic, tests included. A test that needs one to appear writes its program to a temporary folder and runs the checker on it, as `effect-diagnostics.test.ts` does.
+A test that needs a diagnostic to appear writes its program to a temporary folder and runs the checker on it, as `effect-diagnostics.test.ts` does.

@@ -1,6 +1,6 @@
 # Settings and access
 
-The control plane writes its settings to `~/.config/factorify/config.toml` the first time it starts, and keeps its data in `~/.local/state/factorify`. `pnpm factorify:local` and `pnpm dev` keep theirs in the checkout instead, in `.factorify/local.db`. [`config.toml.example`](../config.toml.example) lists every setting.
+The control plane writes its settings to `~/.config/factorify/config.toml` the first time it starts, and keeps its data in `~/.local/state/factorify`. `pnpm factorify:local` and `pnpm dev` read the same settings, but keep their data in the checkout, in `.factorify/`. A [worktree](../AGENTS.md#working-in-parallel) has settings of its own there too. [`config.toml.example`](../config.toml.example) lists every setting.
 
 The file is read when the control plane starts, so a change counts after a restart. A setting that nothing reads, or a value that cannot be used, never stops it: it says which line is wrong, and what counts instead, in its log, on the dashboard and in `GET /v1/config`.
 
@@ -18,7 +18,7 @@ A queue under `[[queues]]` that does not exist yet is made at the start. One tha
 | `FACTORIFY_WORKER_TOKEN` | both, and the CLI | Shared token for worker calls |
 | `FACTORIFY_SECRETS_KEY` | control plane | The key that encrypts saved provider keys and webhook secrets, as 64 hex characters. Default: the file `~/.config/factorify/secrets.key`, made at the first start. With another key, what is already saved cannot be read |
 | `FACTORIFY_URL` | CLI | The control plane to talk to. `factorify worker start` and `factorify install worker` take it too, before `FACTORIFY_CONTROL_PLANE_URL` |
-| `FACTORIFY_CONTROL_PLANE_URL` | worker | The control plane to work for, when `FACTORIFY_URL` is not set. Default `http://127.0.0.1:4310` |
+| `FACTORIFY_CONTROL_PLANE_URL` | worker | The control plane to work for, when `FACTORIFY_URL` is not set. Default `http://127.0.0.1:4310`. The CLI goes by it too |
 | `FACTORIFY_ARTIFACTS_ROOT` | both | Where finished files go without R2. The control plane's default is `artifacts` beside its database. Set it on a worker only when both share that folder |
 | `FACTORIFY_VERTICALS_DIR` | both | Where your factories live. Default `verticals` |
 | `FACTORIFY_QUEUES` | worker | [How much of each kind of work](#worker-queues) it does at once |
@@ -162,7 +162,7 @@ max_per_day = 3      # for all factories together, by UTC day
 every_runs = 0       # 0 waits for you to ask; 20 also asks by itself after every 20 finished runs
 ```
 
-The second is [`improve` on the factory](WORKFLOWS.md#better-instructions-by-themselves), which names the agents. To learn from measured reward metrics instead of judge scores and human verdicts, set `learnFrom: { by: "reward", minRuns: 20, worst: 0.25, best: 0.25 }` on `improve` (requires at least one metric in the factory's `reward`; defaults are `minRuns: 20`, `worst: 0.25`, `best: 0.25`). When posting happens after the run ends, pass `lagHours` measured from posting when recording metrics so `afterHours` windows line up cleanly.
+The second is [`improve` on the factory](WORKFLOWS.md#better-instructions-by-themselves), which names the agents. It also says whether to learn from what judges and people said of the runs, or from what the runs earned.
 
 Then press **Propose** on the workbench's Bandits page, or run `pnpm factorify cp proposals.create --factoryId my-factory`. The proposal is a run like any other, on its own queue `factorify-gepa`, so any worker with that provider carries it out. It becomes a candidate arm, and the page shows what went wrong and the instructions before and after. No run is given a candidate until you activate it, unless you name that arm when you push the run, to try it out.
 
@@ -173,7 +173,8 @@ Then press **Propose** on the workbench's Bandits page, or run `pnpm factorify c
 | `proposals.cancel` | Stops one that is queued or running |
 | `proposals.decide` | Activates or retires the candidate |
 
-- **One at a time.** A factory gets its next proposal once the last one has ended. With `every_runs`, score mode needs a run that ended or was remarked on since the last proposal, and reward mode counts runs that received a reward metric since the last proposal or skip (using when the metric was recorded, not backdated `observed_at`), waiting without recording a skip while fewer than `minRuns` runs are fully measured.
+- **One at a time.** A factory gets its next proposal once the last one has ended.
+- **By itself.** `every_runs` counts the runs that ended since the last proposal. With `learnFrom` it counts those that got a number for a metric of the `reward` since then, and it waits until `minRuns` runs of the arm have all their metrics. A factory with `max_open_candidates` (2) undecided candidates gets no more by itself.
 - **Never resumed.** A proposal that failed or was cancelled stays as it is. Ask for a new one, which counts towards `max_per_day`.
 - **Waiting.** When no online worker can ask the provider, the proposal is queued, and the page says why it waits. A provider that is turned off is refused.
 - **Out of the way.** Proposals show on the Bandits page and in `proposals.list`. They are not in the lists of factories and runs, the review queue or the dashboard's figures.
@@ -192,9 +193,9 @@ Restart the control plane after a change. The wait counts from the last copy tha
 
 It deletes only copies that its own database says it made. What another control plane put in the bucket stays, and so do copies made after the one that you went back to: delete those yourself when you no longer need them.
 
-`pnpm factorify backup-db` makes a copy now, and so does `factorify update` before it restarts the control plane. Both count towards the copies that stay, so keep more than 3 if you update often. Without R2 there are no others: they go to `backups/` beside the database, where the newest 24 stay, so they do not help when the disk fails.
+`pnpm factorify backup-db` makes a copy now, and so does `factorify update` before it restarts the control plane. Both count towards the copies that stay, so keep more than 3 if you update often. Without R2 these are the only ones: they go to `backups/` beside the database, where the newest 24 stay, so they do not help when the disk fails.
 
-A version from before these settings kept up to 54 copies in R2. The first copy after the update deletes all of them but the newest `keep_latest`, so set that before you update if you want more to stay.
+An older version kept up to 54 copies in R2. The first copy after the update deletes all but the newest `keep_latest`, so set that before if more are to stay.
 
 To go back to a copy, follow the steps in [Going back after an update](ARCHITECTURE.md#going-back-after-an-update), without the one that changes the code. The file `~/.config/factorify/secrets.key` is not in the copy, so keep that somewhere safe as well. Without it, provider keys saved in the workbench have to be entered again, and webhooks made again.
 

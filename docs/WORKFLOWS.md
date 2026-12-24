@@ -73,7 +73,6 @@ The workflow says what only its code can know, and the types hold the factory to
 - **An arm** is one way of doing the work, and the bandit sends more runs to the arms that do better. With [pacing switched on](SETTINGS.md#making-the-limits-of-your-agents-last), what is left of each agent's limits counts as well. An arm sets each of the workflow's `settings`, and may leave out one with a default: `Schema.String.pipe(Schema.withDecodingDefaultKey(Effect.succeed("direct")))`. `provider`, `model` and `reasoning` are for agents that name none, and `agents` changes single ones. A stored arm keeps its settings, since results were counted for them: to change them, name another arm.
 - **The id** of a factory is its workflow's name, and an arm's is `<factory>-<arm>`. Runs, schedules, webhooks and the review page belong to these, so give an `id` when you rename the workflow or use it in a second factory.
 - **What comes out** is Markdown, unless the workflow's `output` says otherwise: `TextOf("text/csv")`, `FileOf("video/mp4")`, or the schema of the data that a parent run gets.
-- **The older form** goes on working, and can be mixed with this one: `run.arm["tone"]`, lists of `arms` and `criteria`, `approvalMode`, and `agents` and `outputType` on the factory.
 
 ## Steps
 
@@ -88,7 +87,7 @@ const lines = yield* step("count", { needs: ["gpu:light"], success: Schema.Numbe
 - **A command that buys something** prints a JSON object with `costMillicents`, in thousandths of a cent. Name the provider it pays, as in `command(["./buy.sh"], { spends: "voice-shop" })`, and it is not started once the run has reached a spend limit, or when `allowed_billed_providers` leaves that provider out. Without `spends`, its cost counts but nothing stops it.
 - **`timeout`** is how long the handler may take, once it has room: 24 hours unless you say. After that it is stopped and [tried again](#when-a-step-fails). Give a step that calls a service a short one, such as `"2 minutes"`, or a service that never answers holds the run all day.
 
-  An agent, a command or a media job in the step may take what is left of the `timeout`, or its own `timeoutSec` if that is shorter. **If you give no `timeout`, a command and a media job may take 1 hour and an agent 15 minutes**, so give longer work one: `{ timeout: "10 hours" }`. What runs out of time is tried again with its step, but for three things: an agent that a key pays for, a command that names whom it pays, and a command that ran out of a `timeoutSec` of its own, or of the hour it has when its step names no `timeout`. The whole step is done again, also an answer that it had already paid for, so give a paid question a step of its own.
+  An agent, a command or a media job in the step may take what is left of the `timeout`, or its own `timeoutSec` if that is shorter. **If you give no `timeout`, a command and a media job may take 1 hour and an agent 15 minutes**, so give longer work one: `{ timeout: "10 hours" }`. What runs out of time is tried again with its step. Three things are not: an agent that a key pays for, a command that names whom it pays, and a command that ran out of its own `timeoutSec`, or of the hour it has without a `timeout`. Another try does the whole step again, also an answer that was already paid for, so give a paid question a step of its own.
 
 [`agent`](#agents), [`judge`](#judging) and [`generate`](#images-video-and-sound) are steps that come ready made. Steps never go inside a handler.
 
@@ -112,7 +111,7 @@ for (const [i, scene] of scenes.entries()) {
 }
 ```
 
-The run keeps the GPU from one clip to the next, [whoever else waits for it](SETTINGS.md#how-a-worker-fills-the-machine).
+The run keeps the GPU from one clip to the next for up to an hour, [whoever else waits for it](SETTINGS.md#how-a-worker-fills-the-machine).
 
 A run may have 5,000 steps, waits and notes, whose results take 50 MiB together, and fails at the next one. Compensations cannot start a step by then either. Give a loop an end, and do longer work in child runs.
 
@@ -124,7 +123,7 @@ The worker calls your function from the top after every wait, retry or crash. Fi
 
 A finished step never runs again, but one that was under way in a crash does. Give each paid or visible call a step of its own, and pass on `idempotencyKey` so that the service can tell a repeat. `generate` does this for you.
 
-The key stays the same when a reviewer sends the run back, or a payment that comes after the step it was sent back to would be made twice. Where the step should then do new work, add a hash of what you send, and of the `feedback`, which only the step that was sent back gets:
+The key stays the same when a reviewer sends the run back, so that a payment in a later step is not made twice. Where the step should then do new work, add a hash of what you send, and of the `feedback`, which only the step that was sent back gets:
 
 ```ts
 const key = `${idempotencyKey}/${createHash("sha256").update(JSON.stringify([order, feedback ?? null])).digest("hex")}`;
@@ -186,7 +185,7 @@ Claude Code, Codex, pi, OpenCode and services with OpenAI's chat API take tools.
 improve: { agents: ["writer"], keep: ["Answer in Markdown"], learnFrom: { by: "reward", minRuns: 20 } },
 ```
 
-With [GEPA switched on](SETTINGS.md#better-instructions-gepa), an agent reads runs that were judged too low, sent back or marked bad, and proposes better `instructions` for these agents as a new candidate arm. With `learnFrom`, for a factory whose [`reward`](#rewarding-what-happened-afterwards) has metrics, it compares the runs of an arm that earned least with those that earned most.
+With [GEPA switched on](SETTINGS.md#better-instructions-gepa), an agent reads runs that were judged too low, sent back or marked bad, and proposes better `instructions` for these agents as a new candidate arm. With `learnFrom`, for a factory whose [`reward`](#rewarding-what-happened-afterwards) has metrics, it compares the runs of an arm that earned least with those that earned most: the `worst` and the `best` quarter, once `minRuns` (20) runs have all their metrics.
 
 ## Judging
 
@@ -236,7 +235,7 @@ Whether a run waits at all is the factory's `approval`:
 
 With `"afterwards"` every run goes on to its end, and you approve or reject what came out, under **Finished** on the Review page. So whatever the workflow does after its review, such as publishing, happens before anybody has looked.
 
-You can choose another one for a factory on the workbench's Approvals page, without touching its code. It counts from the next review on, and stays when the factory changes.
+You can choose another one for a factory on the workbench's Approvals page, without touching its code. It counts from the next review on, and stays when the factory changes. When you choose never to wait, the page offers to let the runs go on that wait already.
 
 ### A review page of your own
 
@@ -274,7 +273,7 @@ export default reviewPage(FilmReview);
 ```
 
 - **`h.props`** has all there is to know: the `run` with its `title`, `status` and `input` (`h.props.run.input`), its `steps` with what each made and scored, its `files`, what to look at first (`main`), what the review shows (`show`), and what people said before (`annotations`).
-- **`Decision`** is the note, the tags and the buttons with their keys. `data` holds the fields of your page, whatever they are. They are kept with the verdict, `humanReview` answers with them, and a step that the run is sent back to is given them. When the page itself has the reviewer pick the step, such as the one clip to make again, offer only that one: `review: { ...h.props.review, steps: [step], sendsBackTo: step }`.
+- **`Decision`** is the note, the tags and the buttons with their keys. `data` holds the fields of your page, whatever they are. They are kept with the verdict, `humanReview` answers with them, and a step that the run is sent back to is given them. When the page itself has the reviewer pick the step, such as the one clip to make again, offer only that one, by its name: `review: h.props.review && { ...h.props.review, steps: ["clip-3"], sendsBackTo: "clip-3" }`. `h.props.review` is null when no review waits.
 - **The other pieces** are `Ticks` for faults, `mediaTime` and `playMedia` to mark a moment in a film and go back to it, `Section`, `Press`, `Value`, `Scores`, `Steps` and `Earlier`. For the rest there is `h` and Tailwind's classes.
 - **For one review,** name another page: `humanReview("cut", { page: "film-cut" })` uses `review/film-cut.ts`.
 
@@ -366,7 +365,7 @@ defineFactory({
 });
 ```
 
-**When it looks.** `every` has its unit: minutes, hours or days. An agent that is at work still is left alone, and one that ended or crashed is started again the next time. When nothing is new it is not started. It is one conversation from start to start, so it knows what it found before.
+**When it looks.** `every` has its unit: minutes, hours or days. An agent that is at work still is left alone, and one that ended or crashed is started again the next time. When nothing is new it is not started, unless runs have waited or been under way for four times as long. It is one conversation from start to start, so it knows what it found before.
 
 **What it may do:**
 
@@ -380,7 +379,7 @@ defineFactory({
 
 **How a fix gets in.** The agent works in the checkout that holds the vertical. Changed code is checked first, and then used for every run that the worker takes up from there on, without a restart. What is under way goes on undisturbed. Code that cannot be used leaves everything as it was. The agent commits what it changed, and is told to leave alone what somebody else had changed in the same folder. It uses the git identity of the machine, and pushes nothing unless your project's instructions say so.
 
-**What it cannot do.** Rubrics, pass marks, arms and settings of the factory stay as the control plane has them, so a change of those is refused, and it tells you instead. It starts the factory again only after a run that was made again came out well. What you stop, only you start.
+**What it cannot do.** Rubrics, pass marks, arms and settings of the factory stay as the control plane has them, so a change of those is refused, and it tells you instead. After a change it starts the factory again only when a run that it had made again came out well. What you stop, only you start.
 
 **What you can do**, on the factory's page in the workbench or with `pnpm factorify cp supervisors.<name>`:
 
@@ -390,7 +389,7 @@ defineFactory({
 
 What it did is on the Notifications page. The bell rings, and an email goes out, only for what waits for you.
 
-- It needs an agent that takes [tools](#tools-of-your-own), on a machine whose worker has the factory's code. The worker starts a second one beside itself for it, named `<name> supervisor`.
+- It needs an agent that takes [tools](#tools-of-your-own), on a machine whose worker has the factory's code. The worker starts a second one beside itself for it, whose id ends in `-supervisor`.
 - **Its commands run as the user that runs the worker**, as those of your workflows do. They are not given the worker's token or keys. For an agent that changes nothing, set `may` to `"stop"` or `"tell"`: it then has no shell.
 - A fix reaches the worker that made it. When others have the same code, the agent names them to you: update and restart those.
 
@@ -485,8 +484,11 @@ ElevenLabs is the only provider so far. A worker offers it when it has `ELEVENLA
 
 ## When a step fails
 
-- **For now:** fail with `new StepError({ signature, message, retryable: true })`, or let a command exit with 75. A command fails for now too when something else ended it, such as the system when memory runs out, unless it buys something. An agent does when its service is away or has no room, when its program crashed, and when it ran out of time. When a key pays for the agent, only a service that is away or has no room is tried again, and not one that ran out of time or stopped in the middle of its answer: the key would pay twice. An answer that cannot be stored, because the control plane is away for over a minute, is asked for again too. The step is tried again later, 5 times by default.
-- **No room:** when an agent or a media provider says that you have reached its limit, such as the usage limit of a subscription, the run waits and asks again every 10 minutes or so. That uses up no tries for 24 hours, but a try that cost something always counts. A step of your own does the same when its `signature` starts with `provider_rate_limit_`, followed by a name.
+- **For now:** fail with `new StepError({ signature, message, retryable: true })`, or let a command exit with 75. The step is tried again later: 5 tries in all, unless `max_attempts` under `[retry]` in `config.toml` says otherwise. These fail for now as well:
+  - A command that something else ended, such as the system when memory runs out, unless it buys something.
+  - An agent whose service is away or has no room, whose program crashed, or that ran out of time. When a key pays for the agent, only the service counts, and not once it has begun to answer: the key would pay twice.
+  - An agent's answer that cannot be stored, because the control plane is away for over a minute.
+- **No room:** when an agent or a media provider says that you have reached its limit, such as the usage limit of a subscription, the run waits and asks again, before long every 10 minutes. That uses up no tries for 24 hours, but a try that cost something always counts. A step of your own does the same when its `signature` starts with `provider_rate_limit_`, followed by a name.
 - **A spend limit of the day:** when the cap of the day or of its queue refuses a paid call, the run waits until midnight UTC. That uses up no try, unless the step had already paid for something.
 - **For good:** anything else, or the last retry, is a `StepFailed`. The run fails unless you catch it: `Effect.catchTag("StepFailed", ...)`.
 
@@ -508,7 +510,7 @@ When a run under way meets changed code without a new version, it goes on as wel
 
 A run also keeps the pass mark and the criteria of the rubric it was created with, on every attempt and after a resume. When you change the rubric, the change counts for new runs. To judge an item by the new one, queue it again under another title, since the same title and input would be skipped. Benchmarks, and GEPA when it looks for what to improve, always go by the rubric as it stands. Who approves the work is not kept: a change of that counts at once, so a factory that starts to ask a person asks for the runs under way too.
 
-To know before you deploy, give `replayRun` of `@factorify/sdk/testing` the changed workflow, a run's `input` and its `entries` (`pnpm factorify cp runs.entries --runId <run>`). It carries nothing out, and answers whether they still fit.
+To know before you deploy, give `replayRun` of `@factorify/sdk/testing` the changed workflow, a run's `input`, its `entries` (`pnpm factorify cp runs.entries --runId <run>`) and, when the workflow has `settings`, those as `arm`. It carries nothing out, and answers whether they still fit.
 
 `factorify diagnose` names a version that waiting runs still need and no worker has, and `factorify update` names it before it restarts anything.
 
@@ -551,7 +553,7 @@ const worker = Effect.runFork(createWorker({ url: "http://127.0.0.1:4310", workf
 process.once("SIGINT", () => Effect.runFork(Fiber.interrupt(worker)));
 ```
 
-A worker on another machine sets `FACTORIFY_CONTROL_PLANE_URL` and `FACTORIFY_WORKER_TOKEN`. Two on one machine need different names. [Settings](SETTINGS.md#worker-queues) explains `queues`.
+`run()` works until it is interrupted, or fails when the worker cannot start or is too old for its control plane. `factorify worker start` reads [the environment](SETTINGS.md#environment-variables), but a script does not: give it the `url` and the `token`, a `name` when another worker runs on the machine, `media: mediaFromEnv(process.env)` for sound, and as `supervised` the factories with a [supervisor](#a-supervisor), which `loadWorkflows` finds. [Settings](SETTINGS.md#worker-queues) explains `queues`.
 
 ### On a laptop
 
