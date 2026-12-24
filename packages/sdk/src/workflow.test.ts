@@ -114,7 +114,7 @@ describe("an author's workflow", () => {
             let note = "";
             for (let n = 1; n <= 3; n++) {
               const draft = yield* agent(`draft-${n}`, { prompt: `Write it. ${note}` });
-              const verdict = yield* judge(`judge-${n}`, { handler: Effect.succeed(n < 3 ? { score: 95, blockers: 1, problems: [`problem ${n}`] } : { score: 80 }) });
+              const verdict = yield* judge(`judge-${n}`, { handler: Effect.succeed(n < 3 ? { score: 95, blockers: 1, problems: [`problem ${n}`] } : { score: 85 }) });
               if (verdict.passed) return draft.value;
               note = verdict.note;
             }

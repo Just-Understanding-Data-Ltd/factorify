@@ -123,6 +123,9 @@ export const EntryOutcomeSchema = Schema.Union([
 ]);
 export type EntryOutcome = typeof EntryOutcomeSchema.Type;
 
+/** The score from which work passes when no rubric says so, in the control plane and in a test. */
+export const DEFAULT_PASS_MARK = 85;
+
 /** Whether a verdict passes the work: the score reaches the pass mark and nothing blocks it. */
 export const passes = ({ score, blockers }: { readonly score: number; readonly blockers: number }, passMark: number): boolean =>
   score >= passMark && blockers === 0;

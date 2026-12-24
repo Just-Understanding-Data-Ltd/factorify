@@ -5,6 +5,7 @@ import type { ApprovalMode } from "./factory-settings";
 import { JournalError, type RunJournal } from "./journal";
 import {
   type AskedAgent,
+  DEFAULT_PASS_MARK,
   type EntryError,
   type EntryKind,
   type EntryOutcome,
@@ -118,7 +119,7 @@ const bytesOf = (outcome: EntryOutcome): number => new TextEncoder().encode(JSON
 const isWork = ({ kind, name }: MemoryEntry): boolean => (kind === "step" || kind === "eval") && !isNote(name);
 
 export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
-  const { runId = "run-1", maxAttempts = 5, passMark = 80, approvalMode, autoApproveMinScore } = options;
+  const { runId = "run-1", maxAttempts = 5, passMark = DEFAULT_PASS_MARK, approvalMode, autoApproveMinScore } = options;
   const rule = { approvalMode, autoApproveMinScore, passMark };
   const entries = new Map<string, MemoryEntry>();
   const forgotten: Array<MemoryEntry> = [];

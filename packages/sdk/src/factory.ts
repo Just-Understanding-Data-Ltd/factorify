@@ -5,7 +5,7 @@ import type { Agent } from "./agent";
 import { type ApprovalMode, type ArmStatus, type Improve, inWords, type RewardFormula, type SupervisorSettings, type Unit } from "./factory-settings";
 import type { CommonFileType } from "./file-types";
 import { typeNamedBy } from "./output";
-import type { ReviewSettings } from "./protocol";
+import { DEFAULT_PASS_MARK, type ReviewSettings } from "./protocol";
 import type { Criteria, RubricCriterion } from "./rubric";
 import type { WrittenSettings } from "./settings";
 import type { AnyWorkflow, Workflow } from "./workflow";
@@ -191,8 +191,6 @@ export const armNamed = ({ id, arms }: Pick<Factory<never, never, never>, "id" |
 };
 
 const FIRST_VERSION = "1.0.0";
-/** The score from which work passes when no rubric says so, in the control plane too. */
-const DEFAULT_PASS_MARK = 85;
 const APPROVAL = { person: "needs_human_approve", auto: "auto_approve", afterwards: "review_after" } as const;
 
 interface GivenArm extends ArmItself {

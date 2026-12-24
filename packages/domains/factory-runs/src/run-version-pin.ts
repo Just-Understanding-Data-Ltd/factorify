@@ -10,7 +10,7 @@
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import { Option, Schema } from "effect";
 import { type ControlPlaneSqlite, decodeJson } from "@factorify/runtime";
-import { workflowKey, type WorkflowRef, WorkflowRefSchema } from "@factorify/sdk/protocol";
+import { DEFAULT_PASS_MARK, workflowKey, type WorkflowRef, WorkflowRefSchema } from "@factorify/sdk/protocol";
 import { builtInRefusal } from "./built-in";
 import { OPEN_RUN_STATUSES } from "./run-status";
 import { factoryRuns } from "./schema";
@@ -38,9 +38,6 @@ const decodeInput = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ payload: Schema.optional(Schema.Json), payloadJson: Schema.optional(Schema.String) })),
 );
 
-/** The rubric pass mark when a run's factory names no rubric: the rubrics table's default. */
-export const DEFAULT_RUBRIC_PASS_THRESHOLD = 85;
-
 /** A factory's version, workflow and rubric, who approves its work and what one good run makes, as they stand now, or undefined for an unknown factory. */
 const liveFactory = (db: ControlPlaneSqlite, factoryId: string) => {
   const [row] = Schema.decodeUnknownSync(FactoryDefinitionRows)(
@@ -53,7 +50,7 @@ const liveFactory = (db: ControlPlaneSqlite, factoryId: string) => {
   return {
     version,
     workflow: name !== null && workflow_version !== null ? { name, version: workflow_version } : undefined,
-    rubric: { id: rubric_id, version: rubric_version, passMark: pass_threshold ?? DEFAULT_RUBRIC_PASS_THRESHOLD, criteriaJson: criteria_json },
+    rubric: { id: rubric_id, version: rubric_version, passMark: pass_threshold ?? DEFAULT_PASS_MARK, criteriaJson: criteria_json },
     approvalMode: approval_mode,
     unit: unit_name,
   };
@@ -61,7 +58,7 @@ const liveFactory = (db: ControlPlaneSqlite, factoryId: string) => {
 
 /** A factory's pass mark as it stands, which its next runs get. A run has its own: RUN_PASS_THRESHOLD_SQL. */
 export const factoryPassMark = (db: ControlPlaneSqlite, factoryId: string): number =>
-  liveFactory(db, factoryId)?.rubric.passMark ?? DEFAULT_RUBRIC_PASS_THRESHOLD;
+  liveFactory(db, factoryId)?.rubric.passMark ?? DEFAULT_PASS_MARK;
 
 /**
  * Why nobody may start a run of this factory, or undefined when they may: no worker could ever carry it
@@ -94,7 +91,7 @@ export const heldTo = (db: ControlPlaneSqlite, runId: string) => {
   const factory = run && liveFactory(db, run.factory_id);
   const pinned = Option.getOrUndefined(decodeRubric(run?.manifest_json))?.rubric;
   return {
-    rubric: { id: pinned?.id ?? null, version: pinned?.version ?? null, passMark: pinned?.passMark ?? factory?.rubric.passMark ?? DEFAULT_RUBRIC_PASS_THRESHOLD },
+    rubric: { id: pinned?.id ?? null, version: pinned?.version ?? null, passMark: pinned?.passMark ?? factory?.rubric.passMark ?? DEFAULT_PASS_MARK },
     approvalMode: factory?.approvalMode ?? null,
     unit: factory?.unit ?? null,
   };

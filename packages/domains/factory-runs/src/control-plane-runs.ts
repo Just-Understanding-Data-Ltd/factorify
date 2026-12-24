@@ -6,11 +6,12 @@ import { createHash } from "node:crypto";
 import { and, eq, inArray, like, sql } from "drizzle-orm";
 import { Schema } from "effect";
 import type { ControlPlaneSqlite } from "@factorify/runtime";
+import { DEFAULT_PASS_MARK } from "@factorify/sdk/protocol";
 import { CLEAR_RUN_LEASE, transitionRun, type RunTransitionResult } from "./run-state-machine";
 import { topicTitle } from "./run-inputs";
 import { OPEN_RUN_STATUSES, type RunPriority } from "./run-status";
 import { DescendantRun, RunBreadcrumbNode } from "./run-tree-schema";
-import { DEFAULT_RUBRIC_PASS_THRESHOLD, pinRunManifest } from "./run-version-pin";
+import { pinRunManifest } from "./run-version-pin";
 import { factoryRuns } from "./schema";
 
 /**
@@ -153,7 +154,7 @@ export const countChildRuns = (db: ControlPlaneSqlite, runId: string): number =>
  * SQL for the pass mark of the factory_runs row in scope: the one it was created with, or that of its factory's
  * rubric for a run from before runs kept their own. A manifest that cannot be read must not make a list fail.
  */
-export const RUN_PASS_THRESHOLD_SQL = `COALESCE(CASE WHEN json_valid(factory_runs.manifest_json) THEN json_extract(factory_runs.manifest_json, '$.rubric.passMark') END, (SELECT rb.pass_threshold FROM factories f JOIN rubrics rb ON rb.id = f.default_rubric_id WHERE f.id = factory_runs.factory_id), ${DEFAULT_RUBRIC_PASS_THRESHOLD})`;
+export const RUN_PASS_THRESHOLD_SQL = `COALESCE(CASE WHEN json_valid(factory_runs.manifest_json) THEN json_extract(factory_runs.manifest_json, '$.rubric.passMark') END, (SELECT rb.pass_threshold FROM factories f JOIN rubrics rb ON rb.id = f.default_rubric_id WHERE f.id = factory_runs.factory_id), ${DEFAULT_PASS_MARK})`;
 
 /**
  * SQL for "did the judge pass the factory_runs row in scope": its score reaches the pass mark and nothing blocks
