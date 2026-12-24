@@ -9,7 +9,7 @@ import { type ControlPlaneError, type ControlPlaneSqlite, newId, refuse } from "
 import { runAiPassed, runStatus } from "./control-plane-runs";
 import { humanApprovalSignalName } from "./human-approval";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
-import { entryBefore, entryWait, findEntry, finishEntry, liveEntries, type RunEntryRow } from "./run-entries";
+import { entryBefore, entryWait, findEntry, finishEntry, liveEntries, type PlacedEntry, type RunEntryRow } from "./run-entries";
 import type { ApprovalDecision } from "./run-requests";
 import { forgetPlanned, planRunReset, type RunResetPlan } from "./run-reset";
 import { countRejection } from "./run-reward";
@@ -112,7 +112,7 @@ export const applyApprovalDecision = (
 };
 
 /** Where a rewind goes when the reviewer names no step: where the review says, else the step before it. `live` are the run's entries as they stand. */
-export const rewindTargetOf = (live: ReadonlyArray<RunEntryRow>, gateId: string): string | undefined => {
+export const rewindTargetOf = (live: ReadonlyArray<PlacedEntry>, gateId: string): string | undefined => {
   const review = live.find(({ activity_name, kind }) => activity_name === gateId && kind === "review");
   if (!review) return undefined;
   const wait = entryWait(review);

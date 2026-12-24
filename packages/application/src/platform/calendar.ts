@@ -3,6 +3,7 @@
  * days in this form sort as they follow each other, and say nothing of a time zone.
  */
 import { DateTime, Option, Schema } from "effect";
+import { DAY_MS } from "@factorify/runtime";
 
 /** A day, and what it is for. That is said of the text, because what is said of a check does not get into the API reference. */
 export const calendarDay = (description: string) =>
@@ -31,4 +32,4 @@ export const daysAround = (day: string, unit: "week" | "month"): CalendarDays =>
 });
 
 export const countDays = ({ from, to }: CalendarDays): number =>
-  (DateTime.makeUnsafe(to).epochMilliseconds - DateTime.makeUnsafe(from).epochMilliseconds) / 86_400_000 + 1;
+  (DateTime.makeUnsafe(to).epochMilliseconds - DateTime.makeUnsafe(from).epochMilliseconds) / DAY_MS + 1;

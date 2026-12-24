@@ -14451,7 +14451,19 @@
             "type": "string"
           },
           "protocol": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "claude-agent-rpc",
+              "codex-app-server",
+              "agy-stream-json",
+              "pi-rpc",
+              "cursor-acp",
+              "kiro-acp",
+              "opencode-acp",
+              "t3-mcp",
+              "openai-compat",
+              "acp"
+            ]
           },
           "authMode": {
             "type": "string",
@@ -18364,6 +18376,9 @@
                     "type": "string"
                   },
                   "status": {
+                    "type": "string"
+                  },
+                  "waitsBecause": {
                     "type": "string"
                   }
                 },

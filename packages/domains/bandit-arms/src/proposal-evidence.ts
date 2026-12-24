@@ -4,7 +4,7 @@
  */
 import { sql } from "drizzle-orm";
 import { Schema } from "effect";
-import { ATTEMPT_ACTIVITY_KIND, lastRecordedFor, type MeasuredRun, measuredRuns } from "@domains/factory-runs";
+import { ATTEMPT_ACTIVITY_KIND, factoryPassThresholdSql, lastRecordedFor, type MeasuredRun, measuredRuns } from "@domains/factory-runs";
 import { type EvidenceTrace, type GoodExample, promptChars } from "@factorify/optimizer/proposal";
 import { type ControlPlaneSqlite, median } from "@factorify/runtime";
 import type { MeasuredLearning, RewardFormula, RewardTerm } from "@factorify/sdk/factory-settings";
@@ -211,6 +211,7 @@ export const collectMeasuredEvidence = (
 const ObjectiveRows = Schema.Array(
   Schema.Struct({
     id: Schema.String,
+    factory_id: Schema.String,
     slug: Schema.String,
     status: Schema.String,
     config_json: Schema.String,
@@ -224,27 +225,26 @@ const ObjectiveRows = Schema.Array(
 );
 
 interface MeasuredArm extends ArmObjectives {
+  readonly factoryId: string;
   readonly slug: string;
   readonly config_json: string;
 }
 
-/** The arms of a factory with what they achieved: the figures `computeParetoFrontier` compares. */
-export const measureArms = (db: ControlPlaneSqlite, factoryId: string, passMark: number): ReadonlyArray<MeasuredArm> =>
+/** The arms of a factory, or of all, with what they achieved: the figures `computeParetoFrontier` compares within one. */
+export const measureArms = (db: ControlPlaneSqlite, factoryId?: string): ReadonlyArray<MeasuredArm> =>
   Schema.decodeUnknownSync(ObjectiveRows)(
-    db.all(sql`WITH recent AS (
-        SELECT id, arm_id, rubric_score, blocker_count, human_verdict,
-          ROW_NUMBER() OVER (PARTITION BY arm_id ORDER BY created_at DESC, id DESC) AS place
-        FROM factory_runs WHERE factory_id = ${factoryId} AND status IN ('passed', 'failed', 'rejected')
-      )
-      SELECT a.id, a.slug, a.status, a.config_json, a.trials, a.successes, a.reward_sum, a.total_cost_millicents,
-        (SELECT AVG((r.rubric_score >= ${passMark} AND COALESCE(r.blocker_count, 0) = 0) = (r.human_verdict = 'good')) FROM recent r
-          WHERE r.arm_id IN (a.id, a.slug) AND r.place <= ${RECENT_RUNS} AND r.rubric_score IS NOT NULL AND r.human_verdict IS NOT NULL) AS agreement,
-        (SELECT AVG(spent) FROM (SELECT SUM(t.duration_ms) AS spent FROM recent r JOIN run_activities t ON t.run_id = r.id
-          WHERE r.arm_id IN (a.id, a.slug) AND r.place <= ${RECENT_RUNS} AND t.activity_kind = ${ATTEMPT_ACTIVITY_KIND}
-          GROUP BY r.id)) AS work_ms
-      FROM bandit_arms a WHERE a.factory_id = ${factoryId} ORDER BY a.rowid`),
+    db.all(sql`SELECT a.id, a.factory_id, a.slug, a.status, a.config_json, a.trials, a.successes, a.reward_sum, a.total_cost_millicents,
+        AVG((r.rubric_score >= ${sql.raw(factoryPassThresholdSql("a.factory_id"))} AND COALESCE(r.blocker_count, 0) = 0) = (r.human_verdict = 'good'))
+          FILTER (WHERE r.rubric_score IS NOT NULL) AS agreement,
+        AVG((SELECT SUM(t.duration_ms) FROM run_activities t WHERE t.run_id = r.id AND t.activity_kind = ${ATTEMPT_ACTIVITY_KIND})) AS work_ms
+      FROM bandit_arms a LEFT JOIN factory_runs r ON r.id IN (
+        SELECT l.id FROM factory_runs l
+        WHERE l.factory_id = a.factory_id AND l.arm_id IN (a.id, a.slug) AND l.status IN ('passed', 'failed', 'rejected')
+        ORDER BY l.created_at DESC, l.id DESC LIMIT ${RECENT_RUNS})
+      ${factoryId ? sql`WHERE a.factory_id = ${factoryId}` : sql``} GROUP BY a.id ORDER BY a.rowid`),
   ).map((row) => ({
     armId: row.id,
+    factoryId: row.factory_id,
     slug: row.slug,
     status: row.status,
     config_json: row.config_json,

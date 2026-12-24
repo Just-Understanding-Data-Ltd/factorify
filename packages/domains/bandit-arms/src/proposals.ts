@@ -4,7 +4,7 @@
  * names its target, so there is no table of them. Every function joins the caller's transaction.
  */
 import { createHash } from "node:crypto";
-import { and, asc, countDistinct, desc, eq, gt, gte, inArray, isNull, max, notExists, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNull, max, notExists, type SQL, sql } from "drizzle-orm";
 import { Option, Schema } from "effect";
 import { CLOSING_EVENTS, eventTypeInRun, isRunStatus, OPEN_RUN_STATUSES, recordedFor, type RunStatus } from "@domains/factory-runs";
 import { factoryEvents, factoryRuns } from "@domains/factory-runs/schema";
@@ -210,12 +210,13 @@ const lastLookedAt = (db: ControlPlaneSqlite, factoryId: string): string => {
 };
 
 /**
- * How many runs of this factory have finished since a proposal was last made or looked for. With the formula of a
- * reward that proposals learn from, how many have had something measured that it counts, by when that was recorded.
+ * How many runs of this factory have finished since a proposal was last made or looked for, up to `most`: there may be
+ * a year of them. With the formula of a reward that proposals learn from, how many have had something measured that it
+ * counts, by when that was recorded.
  */
-export const countRunsSinceProposal = (db: ControlPlaneSqlite, factoryId: string, reward?: RewardFormula): number =>
+export const countRunsSinceProposal = (db: ControlPlaneSqlite, factoryId: string, most: number, reward?: RewardFormula): number =>
   db
-    .select({ n: countDistinct(factoryEvents.run_id) })
+    .selectDistinct({ id: factoryEvents.run_id })
     .from(factoryEvents)
     .where(
       and(
@@ -224,7 +225,8 @@ export const countRunsSinceProposal = (db: ControlPlaneSqlite, factoryId: string
         reward ? recordedFor(reward) : inArray(factoryEvents.event_type, ENDING_EVENTS),
       ),
     )
-    .get()?.n ?? 0;
+    .limit(most)
+    .all().length;
 
 /** An arm's settings with its role, who made it, and a hash of the settings that ignores the order of keys. */
 export const stampArmConfig = (

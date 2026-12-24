@@ -150,11 +150,15 @@ export const descendantRuns = (db: ControlPlaneSqlite, runId: string, maxHops: n
 export const countChildRuns = (db: ControlPlaneSqlite, runId: string): number =>
   db.$count(factoryRuns, eq(factoryRuns.parent_run_id, runId)).sync();
 
+/** SQL for the pass mark that a factory has now, given SQL for its id. `factoryPassMark` reads that of one. */
+export const factoryPassThresholdSql = (factoryId: string): string =>
+  `COALESCE((SELECT rb.pass_threshold FROM factories f JOIN rubrics rb ON rb.id = f.default_rubric_id WHERE f.id = ${factoryId}), ${DEFAULT_PASS_MARK})`;
+
 /**
  * SQL for the pass mark of the factory_runs row in scope: the one it was created with, or that of its factory's
  * rubric for a run from before runs kept their own. A manifest that cannot be read must not make a list fail.
  */
-export const RUN_PASS_THRESHOLD_SQL = `COALESCE(CASE WHEN json_valid(factory_runs.manifest_json) THEN json_extract(factory_runs.manifest_json, '$.rubric.passMark') END, (SELECT rb.pass_threshold FROM factories f JOIN rubrics rb ON rb.id = f.default_rubric_id WHERE f.id = factory_runs.factory_id), ${DEFAULT_PASS_MARK})`;
+export const RUN_PASS_THRESHOLD_SQL = `COALESCE(CASE WHEN json_valid(factory_runs.manifest_json) THEN json_extract(factory_runs.manifest_json, '$.rubric.passMark') END, ${factoryPassThresholdSql("factory_runs.factory_id")})`;
 
 /**
  * SQL for "did the judge pass the factory_runs row in scope": its score reaches the pass mark and nothing blocks

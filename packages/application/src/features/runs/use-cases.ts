@@ -9,7 +9,6 @@ import { newHexId } from "@factorify/runtime";
 import type { ReviewSubject } from "@factorify/sdk/protocol";
 import { storeRunBytes } from "../../workflows/artifacts";
 import { diagnoseRun as diagnose } from "../../workflows/diagnosis/run-diagnosis";
-import { waitingReviews } from "../../workflows/diagnosis/waiting-reviews";
 import type { ControlPlaneError } from "../../platform/schemas";
 import { type ControlPlaneDeps, refuse, useCase } from "../../platform/use-case";
 import { resumeRunFromStage } from "../../workflows/workflow-engine";
@@ -130,8 +129,8 @@ export const diagnoseRun = useCase({
 
 export const listWaitingReviews = useCase({
   ...contract.listWaitingReviews,
-  deps: ["db", "dispatch", "workflow"],
-  run: (deps, { factoryId }) => waitingReviews(deps, factoryId),
+  deps: ["runReviews"],
+  run: (deps, { factoryId }) => deps.runReviews.waiting(factoryId).pipe(Effect.map((reviews) => ({ reviews }))),
 });
 
 export const spawnChildRun = useCase({

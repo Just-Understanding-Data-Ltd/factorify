@@ -1,10 +1,11 @@
 /** The runs that wait to be claimed, in the order in which they are. */
 import { type SQL, sql } from "drizzle-orm";
 import { Schema } from "effect";
-import type { ControlPlaneSqlite } from "@factorify/runtime";
+import { type ControlPlaneSqlite, DAY_MS } from "@factorify/runtime";
 
 const QueuedRunRow = Schema.Struct({
   id: Schema.String,
+  root_run_id: Schema.NullOr(Schema.String),
   queue_id: Schema.String,
   current_stage: Schema.String,
   attempts: Schema.Number,
@@ -19,7 +20,7 @@ const decodeRow = Schema.decodeUnknownSync(QueuedRunRow);
  * No retry waits for longer than a day (`max_interval_sec` in config.toml), so one that is due later than
  * this was dated by a clock that was ahead. It counts as due.
  */
-const farFrom = (at: string): string => new Date(Date.parse(at) + 86_400_000).toISOString();
+const farFrom = (at: string): string => new Date(Date.parse(at) + DAY_MS).toISOString();
 
 /** Whether a run with this `not_before` still waits for its retry at `at`, by the rule that a claim follows. */
 export const waitsForRetry = (notBefore: string, at: string): boolean => notBefore > at && notBefore <= farFrom(at);
@@ -50,7 +51,7 @@ export function* queuedRuns(
   stopped: ReadonlyArray<StoppedFactory> = [],
   workflows?: ReadonlyArray<string>,
 ): Generator<typeof QueuedRunRow.Type> {
-  const rows = db.all(sql`SELECT r.id, r.queue_id, r.current_stage, r.attempts,
+  const rows = db.all(sql`SELECT r.id, r.root_run_id, r.queue_id, r.current_stage, r.attempts,
       json_extract(r.manifest_json, '$.workflow.name') AS workflow_name,
       json_extract(r.manifest_json, '$.workflow.version') AS workflow_version,
       r.required_capabilities

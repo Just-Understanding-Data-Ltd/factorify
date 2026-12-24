@@ -64,13 +64,11 @@ export const pushCsvToQueue = useCase({
   ...contract.pushCsvToQueue,
   deps: ["db", "queueAndon"],
   run: (deps, { queueId, csv, factoryId, armId }) =>
-    deps.queueAndon
-      .pushBatch(queueId, {
-        factoryId,
-        ...(armId ? { armId } : {}),
-        items: parseCsvToItems(csv, inputFromTexts(deps.db.orm, factoryId)),
-      })
-      .pipe(Effect.map((out) => ({ ok: true as const, ...out }))),
+    Effect.gen(function* () {
+      const items = yield* parseCsvToItems(csv, inputFromTexts(deps.db.orm, factoryId));
+      const out = yield* deps.queueAndon.pushBatch(queueId, { factoryId, ...(armId ? { armId } : {}), items });
+      return { ok: true as const, ...out };
+    }),
 });
 
 export const proposeTopics = useCase({

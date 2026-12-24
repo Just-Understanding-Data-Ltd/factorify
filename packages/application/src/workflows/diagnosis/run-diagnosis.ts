@@ -15,6 +15,8 @@ import {
   liveEntries,
   pendingCancelRequest,
   pinnedWorkflow,
+  placesToGoBack,
+  rewindTargetOf,
   runStatus,
   stepsUnderWay,
   unreadSignal,
@@ -25,11 +27,10 @@ import { attempt } from "@factorify/runtime";
 import { MAX_JOURNAL_BYTES, MAX_LIVE_ENTRIES, WORKER_LOST, workflowKey } from "@factorify/sdk/protocol";
 import type { Finding, RunDiagnosis } from "../../platform/schemas-diagnosis";
 import type { ControlPlaneDeps } from "../../platform/use-case";
-import { ago, duration, errorText, listed, scoredText, sentence, START_WORKER } from "../../platform/words";
+import { ago, duration, errorText, listed, scoredText, sentence, START_WORKER, statusInWords } from "../../platform/words";
 import { closingOf } from "../closing";
 import { lastHeardFrom, nameOf, workflowsOf } from "./parts";
 import { queuedRun } from "./queued-run";
-import { waysBack } from "./waiting-reviews";
 
 type Deps = Pick<ControlPlaneDeps, "db" | "configStore" | "dispatch" | "workerRegistry" | "instrumentation">;
 type Run = FactoryRunRow & { readonly pass_threshold: number };
@@ -106,13 +107,19 @@ const runningRun = (deps: Deps, run: Run, registered: ReadonlyArray<Worker>, now
   });
 
 /** How to decide a review. It names the review only when several wait. */
-const howToDecide = (run: Run, review: string, { places, target }: ReturnType<typeof waysBack>, isOneOfMany: boolean): string => {
+const howToDecide = (run: Run, review: string, places: ReadonlyArray<string>, target: string | undefined, isOneOfMany: boolean): string => {
   const command = (verb: string) => `pnpm factorify ${verb} ${run.id}${isOneOfMany ? ` --review ${review}` : ""}`;
   if (places.length === 0) return `Decide it: ${command("approve")}, or ${command("reject")}`;
   const others = places.filter((place) => place !== target);
   const elsewhere = others.length === 0 ? "" : `, or with --to to ${listed(others)}`;
   const back = target === undefined ? `Name the step with --to: ${listed(places)}` : `That goes back to "${target}"${elsewhere}`;
   return `Decide it: ${command("approve")}, ${command("reject")}, or ${command("send-back")} --note "what to change". ${back}.`;
+};
+
+/** What a run is doing: "is running", "waits for a person". */
+const standing = (status: string): string => {
+  const words = statusInWords(status);
+  return words === status ? `is ${status}` : words;
 };
 
 const waitingRun = Effect.fnUntraced(function* (deps: Deps, run: Run, registered: ReadonlyArray<Worker>, now: number) {
@@ -127,8 +134,7 @@ const waitingRun = Effect.fnUntraced(function* (deps: Deps, run: Run, registered
       const waited = `It has waited ${duration(now - Date.parse(since))} for`;
       switch (entry.kind) {
         case "review": {
-          const ways = waysBack(name, entries);
-          const todo = howToDecide(run, name, ways, reviews.length > 1);
+          const todo = howToDecide(run, name, placesToGoBack(entries), rewindTargetOf(entries, name), reviews.length > 1);
           return { code: "waits_for_review", text: `${waited} a person to decide "${name}".${scored(run)}`, todo, since } satisfies Finding;
         }
         case "signal": {
@@ -138,7 +144,7 @@ const waitingRun = Effect.fnUntraced(function* (deps: Deps, run: Run, registered
         case "child": {
           const child = child_run_id === null ? undefined : yield* deps.dispatch.getRun(child_run_id);
           if (!child) return { code: "waits_for_child", text: `${waited} a child run, "${name}", that is gone.`, todo: `End it: pnpm factorify cancel ${run.id}`, since } satisfies Finding;
-          const text = `${waited} its child run ${child.id} ("${child.title}"), which is ${child.status}.`;
+          const text = `${waited} its child run ${child.id} ("${child.title}"), which ${standing(child.status)}.`;
           return { code: "waits_for_child", text, todo: `See what keeps that one: pnpm factorify diagnose ${child.id}`, since } satisfies Finding;
         }
         default: {
@@ -157,7 +163,7 @@ const waitingRun = Effect.fnUntraced(function* (deps: Deps, run: Run, registered
     : [{ code: "no_workflow", text: `No online worker has ${workflow}, which it needs to go on after that.`, todo: `Start a worker that has ${workflow}.` }];
   return findings.length > 0
     ? [...findings, ...unserved]
-    : [{ code: "waits", text: `It is ${run.status}, and its journal does not say for what.`, todo: `Carry on: ${resumeCommand(run.id)}` } satisfies Finding];
+    : [{ code: "waits", text: `It ${standing(run.status)}, and its journal does not say for what.`, todo: `Carry on: ${resumeCommand(run.id)}` } satisfies Finding];
 });
 
 /** How an attempt ends that came to nothing. */
@@ -223,7 +229,8 @@ const failedRun = (deps: Deps, run: Run, at: string, now: number) =>
       signature === EXTERNAL_REF_CONFLICT
         ? `What "${step}" made is still there, and doing it again makes all of it once more. So take that away first, and see to it that no two runs make the same. Then ${again}`
         : `Put that right, then ${again}`;
-    const place = step === "" ? "" : ` ${reached?.status === "completed" && cause === undefined && target === undefined ? "after" : "at"} "${step}"`;
+    // A compensation, or a step beside it, may have started since the one that failed.
+    const place = cause ? ` at "${cause.activity_name}"` : step === "" ? "" : ` ${reached?.status === "completed" && target === undefined ? "after" : "at"} "${step}"`;
     return {
       code: "failed",
       text: `It failed${place} ${when}${tries > 1 ? `, after ${tries} attempts` : ""}: ${sentence(error)}`,

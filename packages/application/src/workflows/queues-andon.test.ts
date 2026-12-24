@@ -12,22 +12,24 @@ import { addQueue, fixedConfigStore } from "../platform/testing";
 import { listQueues } from "../features/queues/use-cases";
 import { claimRun } from "../features/workers/use-cases";
 
+const itemsOf = (csv: string) => Effect.runSync(parseCsvToItems(csv));
+
 describe("parseCsvToItems", () => {
   it("keeps every data row so an oversized CSV reaches the batch limit instead of being cut short", () => {
     const rows = Array.from({ length: 501 }, (_, i) => `topic ${i}`);
-    const items = parseCsvToItems(["title", ...rows].join("\n"));
+    const items = itemsOf(["title", ...rows].join("\n"));
     expect(items).toHaveLength(501);
   });
 
   it("keeps a comma inside a quoted field as part of that field", () => {
-    const items = parseCsvToItems('title,notes\n"Volcanoes, explained","say ""hello"", then go"\n');
+    const items = itemsOf('title,notes\n"Volcanoes, explained","say ""hello"", then go"\n');
     expect(items.map((item) => ({ title: item.title, payload: parseJson(item.payloadJson) }))).toEqual([
       { title: "Volcanoes, explained", payload: { title: "Volcanoes, explained", notes: 'say "hello", then go' } },
     ]);
   });
 
   it("reads a quoted field that spans a line break as one row", () => {
-    const items = parseCsvToItems('title,notes\r\nRivers,"line one\nline two"\r\nLakes,short\r\n');
+    const items = itemsOf('title,notes\r\nRivers,"line one\nline two"\r\nLakes,short\r\n');
     expect(items.map((item) => ({ title: item.title, payload: parseJson(item.payloadJson) }))).toEqual([
       { title: "Rivers", payload: { title: "Rivers", notes: "line one\nline two" } },
       { title: "Lakes", payload: { title: "Lakes", notes: "short" } },
@@ -35,7 +37,7 @@ describe("parseCsvToItems", () => {
   });
 
   it("drops prototype-named headers, falls back to topic or name for the title, then to the row number", () => {
-    const items = parseCsvToItems("__proto__,constructor,topic,name\nx,y,Rivers,\nx,y,,Lakes\nx,y,,\n");
+    const items = itemsOf("__proto__,constructor,topic,name\nx,y,Rivers,\nx,y,,Lakes\nx,y,,\n");
     expect(items.map((item) => ({ title: item.title, payload: parseJson(item.payloadJson) }))).toEqual([
       { title: "Rivers", payload: { topic: "Rivers", name: "" } },
       { title: "Lakes", payload: { topic: "", name: "Lakes" } },
@@ -49,7 +51,7 @@ describe("parseCsvToItems", () => {
     ["tabs, as cells are pasted", "title\tnotes\nTea; milk\t1,5\nCoffee\t\n", "Tea; milk"],
     ["commas, though a heading holds a semicolon", '"title",notes,"a;b"\n"Tea, milk","1,5",\nCoffee,,\n', "Tea, milk"],
   ])("takes cells that are separated by %s", (_, csv, title) => {
-    expect(parseCsvToItems(csv).map((item) => [item.title, parseJson(item.payloadJson)])).toMatchObject([
+    expect(itemsOf(csv).map((item) => [item.title, parseJson(item.payloadJson)])).toMatchObject([
       [title, { title, notes: "1,5" }],
       ["Coffee", { title: "Coffee", notes: "" }],
     ]);
@@ -57,12 +59,12 @@ describe("parseCsvToItems", () => {
 
   // @spec INV-DISPATCH-100
   it("takes a whole line for one cell where the first line names one column", () => {
-    expect(parseCsvToItems('title\nVolcanoes, explained; again\n"Rivers, ""too"""\n').map((item) => item.title)).toEqual(["Volcanoes, explained; again", 'Rivers, "too"']);
+    expect(itemsOf('title\nVolcanoes, explained; again\n"Rivers, ""too"""\n').map((item) => item.title)).toEqual(["Volcanoes, explained; again", 'Rivers, "too"']);
   });
 
   // It once took every line up to the next quote for one cell.
   it("takes a quote in the middle of a cell for a quote", () => {
-    const items = parseCsvToItems('title,notes\nA 5" pipe,brass\nA 6" pipe, "steel, new"\n');
+    const items = itemsOf('title,notes\nA 5" pipe,brass\nA 6" pipe, "steel, new"\n');
     expect(items.map((item) => [item.title, parseJson(item.payloadJson)])).toEqual([
       ['A 5" pipe', { title: 'A 5" pipe', notes: "brass" }],
       ['A 6" pipe', { title: 'A 6" pipe', notes: "steel, new" }],
@@ -71,12 +73,26 @@ describe("parseCsvToItems", () => {
 
   // @spec INV-DISPATCH-100
   it("finds the column of the title whatever its case", () => {
-    expect(parseCsvToItems("NAME, Topic , Title\nx,Rivers,Tea\ny,Lakes,\nz,,\n").map((item) => item.title)).toEqual(["Tea", "Lakes", "z"]);
+    expect(itemsOf("NAME, Topic , Title\nx,Rivers,Tea\ny,Lakes,\nz,,\n").map((item) => item.title)).toEqual(["Tea", "Lakes", "z"]);
   });
 
   it("skips blank lines and returns nothing without a data row", () => {
-    expect(parseCsvToItems("title\n\n  \n")).toEqual([]);
-    expect(parseCsvToItems("title\n\nA\n\nB\n").map((i) => i.title)).toEqual(["A", "B"]);
+    expect(itemsOf("title\n\n  \n")).toEqual([]);
+    expect(itemsOf("title\n\nA\n\nB\n").map((i) => i.title)).toEqual(["A", "B"]);
+  });
+
+  // @spec INV-DISPATCH-100
+  it.each([
+    ["title,notes\r\n\r\nTea,\"milk\nand sugar\"\r\nCoffee,black, no sugar\r\n", 5, "no sugar"],
+    ["title;notes;\nTea;milk;hot\n", 2, "hot"],
+  ])("refuses a line with a cell that no heading is over, and says which: %j", (csv, line, cell) => {
+    const refusal = Effect.runSync(Effect.flip(parseCsvToItems(csv)));
+    expect(refusal.code).toBe("bad_request");
+    expect(refusal.message).toContain(`Line ${line} has a cell under no heading ("${cell}")`);
+  });
+
+  it("takes a line that ends in empty cells, as some spreadsheets write it", () => {
+    expect(itemsOf("title,notes\nTea,milk,,\n")).toMatchObject([{ title: "Tea" }]);
   });
 });
 

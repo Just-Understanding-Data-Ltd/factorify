@@ -2,6 +2,7 @@
 import { type FactorifyConfig, mergeFactorifyConfig } from "@factorify/config";
 import { ACCEPTED_STEP, PROPOSAL_FACTORY_ID, ProposalInput } from "@factorify/optimizer";
 import type { VerticalFactorySpec } from "@factorify/sdk/factory-settings";
+import { passes } from "@factorify/sdk/protocol";
 import { run } from "@factorify/testing/testing";
 import { Effect, Schema } from "effect";
 import { expect } from "vitest";
@@ -61,7 +62,7 @@ const openNews = (gepa: Partial<FactorifyConfig["gepa"]>, over: Partial<Vertical
             yield* attempt.finishStep("shoot", failed(error));
             return yield* Effect.asVoid(attempt.finish(failed(error)));
           }
-          const passed = score >= 80 && blockers === 0;
+          const passed = passes({ score, blockers }, 80);
           const criteria = [
             { id: "clear", score, passed, evidence },
             { id: "short", score: 100, passed: true, evidence: "It is short" },

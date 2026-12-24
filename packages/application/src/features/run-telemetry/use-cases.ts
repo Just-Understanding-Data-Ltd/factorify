@@ -10,10 +10,12 @@ import {
   hoursBetween,
   insertRunMetric,
   isRunBucket,
+  isRunStatus,
   MAX_CLOCK_SKEW_MS,
   nameOfRef,
   rescoreRun,
   RUN_BUCKETS,
+  RUN_STATUSES,
   toOtlpExport,
 } from "@domains/factory-runs";
 import { ControlPlaneError, type ControlPlaneSqlite, inTransaction } from "@factorify/runtime";
@@ -31,7 +33,9 @@ export const listRuns = useCase({
     Effect.gen(function* () {
       // An empty query value asks for nothing.
       const bucket = input.bucket || undefined;
+      const status = input.status || undefined;
       if (bucket !== undefined && !isRunBucket(bucket)) return yield* refuse("bad_request", `Unknown queue bucket "${bucket}" (allowed: ${RUN_BUCKETS.join(", ")})`);
+      if (status !== undefined && !isRunStatus(status)) return yield* refuse("bad_request", `Unknown run status "${status}" (allowed: ${RUN_STATUSES.join(", ")})`);
       const after = yield* readKeysetCursor(cursor, "Invalid keyset cursor on /v1/runs");
       const { runs: found, ...counts } = yield* deps.runList.page({ ...input, bucket, after, limit });
       const { items: runs, ...page } = keysetPage(found, limit);

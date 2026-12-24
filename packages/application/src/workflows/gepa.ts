@@ -217,7 +217,7 @@ const planProposal = (
   const agents = declaredAgents(factory.agents_json).filter(({ name }) => improve.agents.includes(name) && (wanted === undefined || name === wanted));
 
   const passMark = factoryPassMark(orm, factory.id);
-  const arms = measureArms(orm, factory.id, passMark);
+  const arms = measureArms(orm, factory.id);
   const parent =
     parentArmId === undefined
       ? (arms.find(({ armId }) => armId === computeParetoFrontier(arms)[0]?.armId) ?? arms.find(({ status }) => status === "active"))
@@ -407,7 +407,7 @@ const proposeByItself = (deps: ProposalDeps, now: Date): Effect.Effect<void, Con
     for (const factory of yield* deps.factoryDefinitions.list()) {
       const { id } = factory;
       const opted = improvementOf(factory);
-      if (Result.isFailure(opted) || countRunsSinceProposal(deps.db.orm, id, opted.success.learning?.formula) < everyRuns) continue;
+      if (Result.isFailure(opted) || countRunsSinceProposal(deps.db.orm, id, everyRuns, opted.success.learning?.formula) < everyRuns) continue;
       const made = yield* propose(deps, { factoryId: id, actor: "system:gepa", now, automatic: true });
       if ("code" in made && made.code !== "conflict") {
         yield* deps.instrumentation.emit({ eventType: "gepa_proposal_skipped", actor: "system:gepa", factoryId: id, occurredAt: now.toISOString(), payload: { reason: made.message } });

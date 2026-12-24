@@ -9,7 +9,7 @@ import { OPEN_RUN_STATUSES } from "@domains/factory-runs";
 import { factoryRuns } from "@domains/factory-runs/schema";
 import { type ControlPlaneSqlite, parseJsonObject, round3 } from "@factorify/runtime";
 import { ArmRoleSchema, type TwoLevelArmState } from "./arm-schema";
-import { type ArmSelection, type SelectedArm, selectOuterLoopArm } from "./evaluation-design";
+import { type SelectedArm, selectOuterLoopArm } from "./evaluation-design";
 import type { Pacing } from "./pacing";
 import type { ArmPacing } from "./pacing-schema";
 import { banditArms } from "./schema";
@@ -96,13 +96,14 @@ interface ChosenArm extends SelectedArm {
 /**
  * The arm that a run of this factory gets when nobody names one, or null when it has no active arm: the
  * outer-loop bandit (share floor, then Thompson sampling) among the active arms, under pacing when that is on.
- * This is the only place where the control plane chooses an arm.
+ * This is the only place where the control plane chooses an arm. Without a seed each choice is a draw of its own:
+ * many runs of one batch are queued in the same millisecond, so the time would give them all one arm.
  */
 export const chooseArm = (
   db: ControlPlaneSqlite,
   factoryId: string,
   pacing: Pacing,
-  { seed = Date.now(), ...options }: Pick<ArmSelection, "seed" | "minShareFloor"> = {},
+  { seed = Math.floor(Math.random() * 2 ** 32), ...options }: { readonly seed?: number | undefined; readonly minShareFloor?: number | undefined } = {},
   others = runsBesideTrials(db, factoryId),
 ): ChosenArm | null => {
   const rows = db

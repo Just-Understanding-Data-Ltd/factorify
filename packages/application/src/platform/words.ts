@@ -62,6 +62,10 @@ const REASONS: Readonly<Record<string, string>> = {
   parent_sent_back: "the run above it went back to an earlier step",
 };
 
+const STATUS_WORDS: Readonly<Record<string, string>> = { "waiting-human-review": "waits for a person", timed_out: "timed out" };
+/** A run's status: "running", "waits for a person". */
+export const statusInWords = (status: string): string => STATUS_WORDS[status] ?? status;
+
 /** Who stopped a run, and why when they said so, from what the event says that it closed with. */
 export const endedBy = (
   actor: string,

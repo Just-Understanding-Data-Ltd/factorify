@@ -1,6 +1,7 @@
 /** What a run's diagnosis says in every state a run can be in, over the control plane that put it there. */
 import { Effect, Schema } from "effect";
-import { describe, expect, it } from "vitest";
+import { test } from "@factorify/testing/testing";
+import { describe, expect } from "vitest";
 import { defaultFactorifyConfig, mergeFactorifyConfig } from "@factorify/config";
 import { pruneClosedRunHistory, timeOutExpiredRuns } from "@domains/factory-runs";
 import { sweepControlPlane } from "../maintenance";
@@ -21,7 +22,6 @@ const findings = (runId: string) => diagnose(runId).pipe(Effect.map((diagnosis) 
 /** What it says of a run, without the times beside it. */
 const said = (runId: string) =>
   findings(runId).pipe(Effect.map((all) => all.map(({ since: _since, until: _until, ...finding }) => finding)));
-const test = <A, E>(name: string, body: () => Effect.Effect<A, E>) => it(name, () => Effect.runPromise(Effect.suspend(body)));
 
 const setQueue = (columns: string) => t.db.raw.exec(`UPDATE queues SET ${columns} WHERE id = 'default'`);
 const heartbeat = (workerId: string, load: object, inFlight = 0) =>
@@ -275,6 +275,19 @@ describe("a queued run", () => {
     );
   }));
 
+  test("says that an agent is no provider that was set up, and which there are", () => Effect.gen(function* () {
+    yield* t.deps.providerCredentials.ensureDefaults();
+    const attempt = yield* t.begin("r1");
+    yield* attempt.elsewhere("draft", ["agent:claud"]);
+    expect(yield* said("r1")).toEqual([
+      {
+        code: "no_provider",
+        text: 'Its next step, "draft", asks "claud", and no provider has that id. There are: agy, claude, codex, cursor, kiro, openai-compat, opencode, pi and t3.',
+        todo: "Correct the instanceId in the workflow or its arm, or add a provider with that id on the workbench's Providers page.",
+      },
+    ]);
+  }));
+
   test("says when the workers that could take it are full, draining or have no room for what it needs", () => Effect.gen(function* () {
     yield* t.register("w1", { capabilities: ["gpu"] });
     const attempt = yield* t.begin("r1");
@@ -501,6 +514,10 @@ describe("a run that waits", () => {
         since: at(0),
       },
     ]);
+    for (const [status, says] of [["running", "is running"], ["waiting-human-review", "waits for a person"], ["timed_out", "timed out"]] as const) {
+      t.db.raw.prepare("UPDATE factory_runs SET status = ? WHERE id = ?").run(status, child);
+      expect((yield* findings("r1"))[0]?.text).toMatch(new RegExp(`, which ${says}\\.$`));
+    }
   }));
 });
 
@@ -521,6 +538,15 @@ describe("a run that ended", () => {
         since: at(0),
       },
     ]);
+  }));
+
+  test("names the step that failed, not the one that then undid something", () => Effect.gen(function* () {
+    const attempt = yield* t.begin("r1");
+    yield* attempt.startStep("ship");
+    yield* attempt.finishStep("ship", failed("no_van", "There is no van"));
+    yield* attempt.step("give-back");
+    yield* attempt.finish(failed("no_van", "There is no van"));
+    expect((yield* said("r1"))[0]?.text).toBe('It failed at "ship" a moment ago: There is no van (no_van).');
   }));
 
   test("failed after every attempt it had", () => Effect.gen(function* () {

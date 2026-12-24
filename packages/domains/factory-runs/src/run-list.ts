@@ -198,6 +198,8 @@ export const makeRunList = (db: ControlPlaneSqlite) => {
           .where(
             and(
               inArray(factoryEvents.event_type, [...PASSED, ...NOT_PASSED, "run_stage_completed"]),
+              // Not one that a program outside reported.
+              eq(factoryEvents.source, "control-plane"),
               gte(factoryEvents.occurred_at, from),
               lt(factoryEvents.occurred_at, until),
               notInArray(factoryEvents.factory_id, [...BUILT_IN_FACTORIES]),

@@ -24,7 +24,7 @@ import {
   WorkerCompleteInputSchema,
   WorkerRenewLeaseInputSchema,
 } from "../../platform/schemas";
-import { contract, SPENDS, WRITE } from "../../platform/contract";
+import { contract, Done, SPENDS, WRITE } from "../../platform/contract";
 
 const WorkerIdInput = Schema.Struct({ workerId: Schema.String });
 const WorkerProcessInput = Schema.Struct({ ...WorkerIdInput.fields, instanceId: WorkerInstanceId });
@@ -69,7 +69,7 @@ export const heartbeatWorker = contract({
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/:workerId/heartbeat" },
   input: Schema.Struct({ ...WorkerHeartbeatInputSchema.fields, ...WorkerIdInput.fields }),
-  output: Schema.Struct({ ok: Schema.Literal(true) }),
+  output: Done,
   effects: WRITE,
 });
 
@@ -206,7 +206,7 @@ export const recordFile = contract({
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/:workerId/record-file", otherStatuses: NOT_HELD },
   input: Schema.Struct({ runId: Schema.String, attempt: Schema.Finite, ...ArtifactSchema.fields, ...WorkerIdInput.fields }),
-  output: Schema.Struct({ ok: Schema.Literal(true) }),
+  output: Done,
   effects: WRITE,
 });
 

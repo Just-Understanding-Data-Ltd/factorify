@@ -23,7 +23,7 @@ export interface ArmSelection {
   readonly arms: ReadonlyArray<TwoLevelArmState>;
   readonly minShareFloor?: number | undefined;
   /** The same seed makes the same choice between the same arms. */
-  readonly seed?: number | undefined;
+  readonly seed: number;
   /** What the draws of arms are multiplied by, by their ids: 1 for one that is not here. An arm with 0 is left out while another can be chosen. */
   readonly multipliers?: ReadonlyMap<string, number>;
 }
@@ -36,7 +36,7 @@ export interface SelectedArm {
 }
 
 /** Thompson sampling in which an arm below its minimum share of posts (10%) goes first, so none starves early. */
-export const selectOuterLoopArm = ({ arms, minShareFloor = 0.1, seed = Date.now(), multipliers = new Map() }: ArmSelection): SelectedArm | null => {
+export const selectOuterLoopArm = ({ arms, minShareFloor = 0.1, seed, multipliers = new Map() }: ArmSelection): SelectedArm | null => {
   const active = arms.filter((a) => a.status === "active");
   // Queues never stop, so when every arm would be left out the choice is made as if nothing was multiplied.
   const canChoose = active.some(({ id }) => multipliers.get(id) !== 0);

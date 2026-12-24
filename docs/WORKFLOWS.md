@@ -391,7 +391,7 @@ What it did is on the Notifications page. The bell rings, and an email goes out,
 
 - It needs an agent that takes [tools](#tools-of-your-own), on a machine whose worker has the factory's code. The worker starts a second one beside itself for it, whose id ends in `-supervisor`.
 - **Its commands run as the user that runs the worker**, as those of your workflows do. They are not given the worker's token or keys. For an agent that changes nothing, set `may` to `"stop"` or `"tell"`: it then has no shell.
-- A fix reaches the worker that made it. When others have the same code, the agent names them to you: update and restart those.
+- A fix reaches the worker that made it. When others have the same code, the agent names them to you: update and restart those. Until you do, they are not given the run that is to prove the fix.
 
 ## External refs
 
@@ -501,7 +501,8 @@ ElevenLabs is the only provider so far. A worker offers it when it has `ELEVENLA
 - **For now:** fail with `new StepError({ signature, message, retryable: true })`, or let a command exit with 75. The step is tried again later: 5 tries in all, unless `max_attempts` under `[retry]` in `config.toml` says otherwise. These fail for now as well:
   - A command that something else ended, such as the system when memory runs out, unless it buys something.
   - An agent whose service is away or has no room, whose program crashed, or that ran out of time. When a key pays for the agent, only the service counts, and not once it has begun to answer: the key would pay twice.
-  - An agent's answer that cannot be stored, because the control plane is away for over a minute.
+  - An agent whose answer does not fit its schema. It is asked, and paid, again each time.
+  - An agent's answer, or a file, that cannot be stored because the control plane or R2 is away for over a minute.
 - **No room:** when an agent or a media provider says that you have reached its limit, such as the usage limit of a subscription, the run waits and asks again, before long every 10 minutes. That uses up no tries for 24 hours, but a try that cost something always counts. A step of your own does the same when its `signature` starts with `provider_rate_limit_`, followed by a name.
 - **A spend limit of the day:** when the cap of the day or of its queue refuses a paid call, the run waits until midnight UTC. That uses up no try, unless the step had already paid for something.
 - **For good:** anything else, or the last retry, is a `StepFailed`. The run fails unless you catch it: `Effect.catchTag("StepFailed", ...)`.
@@ -583,6 +584,7 @@ Workflows and workers can live in any folder. The packages are not on npm yet, s
 
 ```json
 {
+  "type": "module",
   "dependencies": {
     "@factorify/sdk": "link:../factorify/packages/sdk",
     "@factorify/worker": "link:../factorify/packages/worker",
@@ -615,4 +617,4 @@ With launchd, use the same command with `KeepAlive` and `RunAtLoad`. `PATH` must
 
 - [The example](../verticals/example/index.ts): research, draft, judge, review, publish.
 - [The exact rules](tx/design/typed-workflow-invariants.md) for replay, waiting, rewinding and versions.
-- Workflows are built on `effect/workflow`, whose `Activity`, `DurableDeferred`, `DurableClock` and `withCompensation` work inside yours. A compensation is for a workflow that fails: none of its steps run when somebody cancels the run or it runs out of time. So undo things in a step, and rent them with an expiry of their own.
+- Workflows are built on `effect/workflow`, whose `Activity`, `DurableDeferred`, `DurableClock` and `withCompensation` work inside yours. A compensation is for a workflow that fails: none of its steps run when somebody cancels the run or it runs out of time. So undo things in a step, and rent them with an expiry of their own. A step that was undone still counts as finished, so run a failed run again from that step.

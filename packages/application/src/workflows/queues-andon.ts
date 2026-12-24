@@ -46,6 +46,7 @@ import type { AlertNotifier, EventBus } from "../platform/adapters";
 import { announceChildSpawn, childSpawnContext } from "./child-spawn";
 import type { Instrumentation } from "../platform/instrumentation";
 import type { SqliteDb } from "../platform/db/sqlite";
+import { oneLine } from "../platform/words";
 import { adaptQueueLimit, overloadSignal } from "./queue-limit";
 import { completionFailureKind, SHUTDOWN_SIGNATURE } from "./worker-runtime";
 import { MAX_BATCH_ITEMS, type QueuePushBody, type WorkerCompleteInput } from "../platform/schemas";
@@ -54,12 +55,13 @@ import { MAX_BATCH_ITEMS, type QueuePushBody, type WorkerCompleteInput } from ".
 const SEPARATORS = [",", ";", "\t"];
 
 /**
- * Splits CSV text into rows of fields, without the empty ones: quoted fields may hold separators, doubled quotes and
- * line breaks. The first separator in the first line is the one of the whole text. Where that has none, there is one
- * column, and each line is one field (INV-DISPATCH-100).
+ * Splits CSV text into rows of cells, without the empty ones, each with where it starts. Quoted cells may hold
+ * separators, doubled quotes and line breaks. The first separator in the first line is the one of the whole text. Where
+ * that has none, there is one column, and each line is one cell (INV-DISPATCH-100).
  */
-const parseCsvRows = (csvText: string): ReadonlyArray<ReadonlyArray<string>> => {
-  const rows: Array<ReadonlyArray<string>> = [];
+const parseCsvRows = (csvText: string) => {
+  const rows: Array<{ readonly start: number; readonly cells: ReadonlyArray<string> }> = [];
+  let start = 0;
   let row: Array<string> = [];
   let field = "";
   let quoted = false;
@@ -70,7 +72,7 @@ const parseCsvRows = (csvText: string): ReadonlyArray<ReadonlyArray<string>> => 
   };
   const endRow = () => {
     endField();
-    if (row.some((cell) => cell !== "")) rows.push(row);
+    if (row.some((cell) => cell !== "")) rows.push({ start, cells: row });
     row = [];
   };
   for (let i = 0; i < csvText.length; i += 1) {
@@ -82,8 +84,10 @@ const parseCsvRows = (csvText: string): ReadonlyArray<ReadonlyArray<string>> => 
         i += 1;
       } else quoted = false;
     } else if (ch === '"' && field.trim() === "") quoted = true;
-    else if (ch === "\n" || ch === "\r") endRow();
-    else {
+    else if (ch === "\n" || ch === "\r") {
+      endRow();
+      start = i + 1;
+    } else {
       if (rows.length === 0 && SEPARATORS.includes(ch)) separator ??= ch;
       if (ch === separator) endField();
       else field += ch;
@@ -100,22 +104,26 @@ const parseCsvRows = (csvText: string): ReadonlyArray<ReadonlyArray<string>> => 
 export const parseCsvToItems = (
   csvText: string,
   inputOf: (cells: ReadonlyMap<string, string>) => Schema.JsonObject = Object.fromEntries,
-): ReadonlyArray<{ readonly title: string; readonly payloadJson: string }> => {
-  const [headers, ...dataRows] = parseCsvRows(csvText);
-  if (headers === undefined) return [];
-  const out: Array<{ readonly title: string; readonly payloadJson: string }> = [];
-  for (const [index, cols] of dataRows.entries()) {
+): Effect.Effect<ReadonlyArray<{ readonly title: string; readonly payloadJson: string }>, ControlPlaneError> => {
+  const [first, ...dataRows] = parseCsvRows(csvText);
+  const headings = first?.cells ?? [];
+  return Effect.forEach(dataRows, ({ start, cells }, index) => {
+    // Beyond the last heading, as when a cell with a comma in it has no quotes.
+    const lost = cells.find((cell, column) => cell !== "" && headings.slice(column).every((heading) => heading === ""));
+    if (lost !== undefined) {
+      const line = csvText.slice(0, start).split(/\r\n|\r|\n/).length;
+      return Effect.fail(refuse("bad_request", `Line ${line} has a cell under no heading ("${oneLine(lost)}"). A cell that holds a separator goes in quotes. Nothing in this CSV was queued`));
+    }
     // A Map, not an object: a header named "__proto__" or "constructor" is just a column.
     const record = new Map<string, string>();
-    headers.forEach((h, idx) => {
-      if (h && h !== "__proto__" && h !== "constructor" && h !== "prototype") {
-        record.set(h, cols[idx] ?? "");
+    headings.forEach((heading, column) => {
+      if (heading && heading !== "__proto__" && heading !== "constructor" && heading !== "prototype") {
+        record.set(heading, cells[column] ?? "");
       }
     });
     const under = (name: string) => [...record].find(([heading, cell]) => heading.toLowerCase() === name && cell !== "")?.[1];
-    out.push({ title: under("title") ?? under("topic") ?? under("name") ?? `Item ${index + 1}`, payloadJson: JSON.stringify(inputOf(record)) });
-  }
-  return out;
+    return Effect.succeed({ title: under("title") ?? under("topic") ?? under("name") ?? `Item ${index + 1}`, payloadJson: JSON.stringify(inputOf(record)) });
+  });
 };
 
 interface QueueAndonDeps {

@@ -282,7 +282,7 @@ invariants:
     subsystem: signals
     test_ref: packages/application/src/workflows/run-workflow/waits.test.ts
   - id: INV-DUR-054
-    rule: "Before an update restarts a control plane that answers, it shall have had it make a whole copy of its database and shall have said where that is, and shall restart nothing when the copy fails. Going back to an earlier version shall keep the database as it is. When the earlier version knows only older tables and a running control plane would be restarted with it, the update shall say, before it stops anything, that the copy has to be put back first, and shall change nothing unless --now is given."
+    rule: "Before an update restarts a control plane that answers, it shall have had it make a whole copy of its database and shall have said where that is, and shall restart nothing when the copy fails. When the newer version changes the tables, it shall have such a copy before it changes the checkout as well, and shall name as the way back the newest copy from before the tables changed. Going back to an earlier version shall keep the database as it is. When the earlier version knows only older tables and a running control plane would be restarted with it, the update shall say, before it stops anything, that the copy has to be put back first, and shall change nothing unless --now is given."
     enforcement: integration_test
     subsystem: storage
     test_ref: apps/cli/src/commands/update.test.ts

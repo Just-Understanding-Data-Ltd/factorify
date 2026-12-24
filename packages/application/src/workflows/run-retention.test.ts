@@ -5,6 +5,7 @@ import { runClosings } from "@domains/factory-runs/schema";
 import { createRunClosingsFactory, insertRuns } from "@domains/factory-runs/testing";
 import { stepUsage } from "@domains/spend/schema";
 import { createStepUsageFactory } from "@domains/spend/testing";
+import { plansOf } from "@factorify/testing/testing";
 import type { SqliteDb } from "../platform/db/sqlite";
 import { openTestDb } from "../platform/testing";
 
@@ -109,6 +110,27 @@ describe("closed-run history retention", () => {
       pruneClosedRunHistory(db.orm, { now: new Date(NOW.getTime() + 1), retainDays: 90, batchSize: 10 }),
     );
     expect(runsWithRows(db, "workflow_journal")).toEqual([]);
+  });
+
+  // @spec INV-DISPATCH-106
+  it("goes through the closed runs once, each batch from where the last one ended, and lets others have a turn between two", async () => {
+    const db = await Effect.runPromise(openTestDb());
+    // Those that have nothing left to prune are not asked about again either.
+    insertRuns(db.orm, ...["a", "b", "c", "d"].map((id) => ({ id, status: "passed", created_at: OLD, updated_at: OLD })));
+    for (const id of ["e", "f", "g"]) seedRun(db, id, "failed", OLD);
+    const prune = pruneClosedRunHistory(db.orm, { now: NOW, retainDays: 90, batchSize: 2 });
+
+    let turns = 0;
+    let others = setImmediate(function next() {
+      turns += 1;
+      others = setImmediate(next);
+    });
+    expect((await Effect.runPromise(prune)).prunedRuns).toBe(3);
+    clearImmediate(others);
+    expect(turns).toBeGreaterThanOrEqual(3);
+
+    const choices = plansOf(db.raw, () => Effect.runSync(prune)).filter((plan) => plan.includes("factory_runs") && !plan.includes("(id=?)"));
+    expect(choices).toEqual(Array.from({ length: 4 }, () => "SEARCH factory_runs USING INDEX sqlite_autoindex_factory_runs_1 (id>?)"));
   });
 
   // @spec INV-DISPATCH-025

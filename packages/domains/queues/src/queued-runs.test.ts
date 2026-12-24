@@ -54,7 +54,7 @@ describe("the runs in line", () => {
     }
     expect(ids()).toEqual(["ok"]);
     expect([...queuedRuns(db, AT)]).toEqual([
-      { id: "ok", queue_id: "a", current_stage: "render", attempts: 2, workflow_name: "article", workflow_version: 2, required_capabilities: '["gpu"]' },
+      { id: "ok", root_run_id: null, queue_id: "a", current_stage: "render", attempts: 2, workflow_name: "article", workflow_version: 2, required_capabilities: '["gpu"]' },
     ]);
   });
 

@@ -111,6 +111,9 @@ export const pathParameters = (path: string): ReadonlyArray<string> => Array.fro
 /** The area of an id: `schedules` for `schedules.create`. */
 export const useCaseArea = (id: string): string => id.split(".")[0] ?? id;
 
+/** The answer of a call that has nothing to tell but that it was done. */
+export const Done = Schema.Struct({ ok: Schema.Literal(true) });
+
 /** What a call about one run has to name. */
 export const RunIdInput = Schema.Struct({ runId: Schema.String });
 

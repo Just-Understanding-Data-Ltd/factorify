@@ -79,6 +79,8 @@ const decodeCountRows = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ n:
 /** The number that a `SELECT COUNT(*) AS n` answers with. */
 export const countOf = (db: ControlPlaneSqlite, query: SQL): number => decodeCountRows(db.all(query))[0]?.n ?? 0;
 
+export const DAY_MS = 86_400_000;
+
 /** When the UTC day of `now` began, as every daily limit counts it. */
 export const utcDayStart = (now: Date): string => `${now.toISOString().slice(0, 10)}T00:00:00.000Z`;
 

@@ -517,7 +517,7 @@ invariants:
     subsystem: workers
     test_ref: packages/domains/hosts/src/worker-registry.test.ts
   - id: INV-DISPATCH-100
-    rule: "When a CSV is pushed, the first comma, semicolon or tab outside quotes in its first line shall separate the cells of every line; without one, each line is one cell. A heading that differs from a field of the workflow's input only by its case shall name that field, unless another heading is written as the field is, and the headings title, topic and name shall give a run its title whatever their case."
+    rule: "When a CSV is pushed, the first comma, semicolon or tab outside quotes in its first line shall separate the cells of every line; without one, each line is one cell. If a line has a cell with text in it that no heading is over, then the push shall be refused with the number of that line. A heading that differs from a field of the workflow's input only by its case shall name that field, unless another heading is written as the field is, and the headings title, topic and name shall give a run its title whatever their case."
     enforcement: integration_test
     subsystem: queues
     test_ref: packages/application/src/workflows/queues-andon.test.ts
@@ -541,6 +541,21 @@ invariants:
     enforcement: integration_test
     subsystem: stopping
     test_ref: packages/worker/src/create-worker.test.ts
+  - id: INV-DISPATCH-106
+    rule: "When retention runs, it shall go through the closed runs once, a batch at a time, each batch from where the last one ended, and the control plane shall answer others between two batches."
+    enforcement: integration_test
+    subsystem: retention
+    test_ref: packages/application/src/workflows/run-retention.test.ts
+  - id: INV-DISPATCH-107
+    rule: "The control plane shall list the reviews that wait, and what the arms of all factories achieved, with as many reads of the database as for one of them, and shall read nothing of what the steps of their runs gave."
+    enforcement: integration_test
+    subsystem: runs
+    test_ref: packages/application/src/features/runs/waiting-reviews.test.ts
+  - id: INV-DISPATCH-108
+    rule: "When a run that was resumed ends the child it had left off with, the control plane shall tell those who listen of that end, also when another child takes its place."
+    enforcement: integration_test
+    subsystem: runs
+    test_ref: packages/application/src/workflows/run-workflow/waits.test.ts
   - id: INV-DISPATCH-101
     rule: "If what the control plane or a worker prints cannot be written, because its disk is full or nobody reads it any more, then it shall go on with its work."
     enforcement: integration_test

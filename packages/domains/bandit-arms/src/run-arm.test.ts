@@ -1,9 +1,9 @@
 import { eq } from "drizzle-orm";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { factoryRuns } from "@domains/factory-runs/schema";
 import { insertRuns } from "@domains/factory-runs/testing";
 import { openTestDb } from "@factorify/testing/testing";
-import { addArmEvidence, chooseArm, listFactoryArms, recordArmTrial, setArmStatus, shareOfEvidence, takeBackArmTrial } from "./run-arm";
+import { addArmEvidence, chooseArm, listFactoryArms, recordArmTrial, runArms, setArmStatus, shareOfEvidence, takeBackArmTrial } from "./run-arm";
 import { banditArms } from "./schema";
 import { createBanditArmsFactory } from "./testing";
 
@@ -87,6 +87,17 @@ it("adds what an arm earned elsewhere to one arm", () => {
 
 describe("the arm of a run that names none", () => {
   const PACING_OFF = { isOn: false, multiplierOf: () => 1 };
+  afterEach(() => void vi.useRealTimers());
+
+  // The time was the seed, so all that was queued within a millisecond went to one arm.
+  it("differs within a batch that is queued at one moment, when its arms do equally well", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { db, add } = setup();
+    for (const id of ["bold", "calm"]) add(id, { trials: 30, successes: 30, reward_sum: 15 });
+    const next = runArms(db, "news", "auto", PACING_OFF);
+    const given = Array.from({ length: 100 }, () => next().armId);
+    for (const id of ["bold", "calm"]) expect(given.filter((armId) => armId === id).length).toBeGreaterThan(15);
+  });
 
   // It was short of its share each time, so it got every run, and nothing of the others was ever learnt.
   it.each(["timed_out", "rejected", "failed"])("is not always the one whose runs end without being a trial: %s", (status) => {

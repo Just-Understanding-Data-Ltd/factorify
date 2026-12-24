@@ -101,6 +101,10 @@ const nextText = (input: string | null | undefined, current: string | null): str
 const selectProvider = (tx: ControlPlaneSqlite, providerId: string): ProviderCredentialRow | undefined =>
   tx.select().from(providerCredentials).where(eq(providerCredentials.provider_id, providerId)).get();
 
+/** The id of every provider that is set up, the built-in ones first. */
+export const listProviderIds = (db: ControlPlaneSqlite): ReadonlyArray<string> =>
+  db.select({ id: providerCredentials.provider_id }).from(providerCredentials).orderBy(desc(providerCredentials.is_builtin), asc(providerCredentials.provider_id)).all().map(({ id }) => id);
+
 const selectFlow = (tx: ControlPlaneSqlite, flowId: string): ProviderOAuthFlowRow | undefined =>
   tx.select().from(providerOAuthFlows).where(eq(providerOAuthFlows.flow_id, flowId)).get();
 

@@ -14,9 +14,7 @@ import {
   BanditSelectInputSchema,
 } from "../../platform/schemas";
 import { BanditArmCreateInputSchema } from "../../platform/schemas-execution";
-import { contract, QueryText, WRITE, WRITE_IDEMPOTENT } from "../../platform/contract";
-
-const Done = Schema.Struct({ ok: Schema.Literal(true) });
+import { contract, Done, QueryText, WRITE, WRITE_IDEMPOTENT } from "../../platform/contract";
 
 const ListedArm = Schema.Struct({
   ...BanditArmSchema.fields,

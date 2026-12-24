@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { factoryRuns, runActivities } from "@domains/factory-runs/schema";
+import { createRunActivitiesFactory, insertRuns } from "@domains/factory-runs/testing";
 import { rowBuilder } from "@factorify/testing";
 import { failureOf, openTestDb, run } from "@factorify/testing/testing";
 import { addArm, makeArms } from "./arms";
@@ -12,6 +13,7 @@ const buildArm = rowBuilder(banditArms);
 
 const setup = (...given: ReadonlyArray<Partial<typeof banditArms.$inferInsert>>) => {
   const { raw, db } = openTestDb(banditArms, factoryRuns, runActivities);
+  raw.exec("CREATE TABLE factories (id TEXT PRIMARY KEY, default_rubric_id TEXT); CREATE TABLE rubrics (id TEXT PRIMARY KEY, pass_threshold REAL)");
   for (const row of given) db.insert(banditArms).values(buildArm({ factory_id: "news", ...row })).run();
   const arm = (id: string) => db.select().from(banditArms).where(eq(banditArms.id, id)).get();
   return { raw, db, arms: makeArms(db), arm };
@@ -115,7 +117,7 @@ describe("decay", () => {
   // The cost of all its runs over the passes that were left made an arm dearer each time, and a new one cheap beside it.
   it("leaves what a pass has cost as it was", async () => {
     const { db, arms, arm } = setup({ id: "a", trials: 200, successes: 100, reward_sum: 100, total_cost_millicents: 1_000_000 }, { id: "tiny", trials: 1, successes: 1, total_cost_millicents: 700 });
-    const costPerPass = () => measureArms(db, "news", 85).map(({ costMillicentsPerPass }) => costMillicentsPerPass);
+    const costPerPass = () => measureArms(db, "news").map(({ costMillicentsPerPass }) => costMillicentsPerPass);
     expect(costPerPass()).toEqual([10_000, 700]);
     await run(arms.decay({ decayFactor: 0.5 }));
     expect(costPerPass()).toEqual([10_000, Infinity]);
@@ -157,4 +159,26 @@ it("counts trials on top of what decay left", async () => {
   await run(arms.decay({ decayFactor: 0.5 }));
   recordArmTrial(db, { factoryId: "news", armId: "a", armReward: 0.5, passed: true, at: "t" });
   expect(arm("a")).toMatchObject({ trials: 3, successes: 3, reward_sum: 2.5 });
+});
+
+it("measures the arms of each factory by its own pass mark, from their latest runs", () => {
+  const { raw, db } = setup({ id: "a", slug: "bold" }, { id: "b", slug: "calm" }, { id: "c", slug: "bold", factory_id: "tales" });
+  raw.exec("INSERT INTO rubrics VALUES ('low', 60); INSERT INTO factories VALUES ('tales', 'low'), ('news', 'none')");
+  const day = (at: number) => new Date(at * 86_400_000).toISOString();
+  const ended = { status: "passed", rubric_score: 70, human_verdict: "good", created_at: day(200) };
+  // Older than the latest hundred, half of which name the arm by its slug.
+  insertRuns(db, { ...ended, id: "old", factory_id: "news", arm_id: "a", created_at: day(1) });
+  for (let at = 0; at < 100; at++) insertRuns(db, { ...ended, id: `run-${at}`, factory_id: "news", arm_id: at % 2 === 0 ? "a" : "bold", created_at: day(10 + at), human_verdict: at < 25 ? "good" : "bad" });
+  insertRuns(db, { ...ended, id: "tale", factory_id: "tales", arm_id: "bold" }, { ...ended, id: "unscored", factory_id: "tales", arm_id: "c", rubric_score: null, blocker_count: 1 }, { ...ended, id: "open", factory_id: "tales", arm_id: "c", status: "running", human_verdict: "bad" });
+  const spent = (run_id: string, duration_ms: number, activity_kind = "attempt") => db.insert(runActivities).values(createRunActivitiesFactory({ run_id, duration_ms, activity_kind })).run();
+  spent("old", 9_000);
+  spent("run-1", 100);
+  spent("run-1", 200);
+  spent("run-2", 500);
+  spent("run-2", 7_000, "step");
+  spent("tale", 40);
+
+  const figures = (factoryId?: string) => measureArms(db, factoryId).map(({ armId, factoryId: of, humanAgreement0to1, avgWorkMs }) => [of, armId, humanAgreement0to1, avgWorkMs]);
+  expect(figures()).toEqual([["news", "a", 0.75, 400], ["news", "b", 0, Infinity], ["tales", "c", 1, 40]]);
+  expect(figures("tales")).toEqual([["tales", "c", 1, 40]]);
 });

@@ -6,8 +6,7 @@ import { Option, Schema } from "effect";
 import { HUMAN_APPROVAL_SIGNAL, RemarksSchema } from "@factorify/sdk/protocol";
 import type { ApprovalDecision } from "./run-requests";
 
-export const humanApprovalSignalName = (gateId?: string): string =>
-  gateId && gateId.trim().length > 0 ? `${HUMAN_APPROVAL_SIGNAL}:${gateId.trim()}` : HUMAN_APPROVAL_SIGNAL;
+export const humanApprovalSignalName = (gateId: string): string => `${HUMAN_APPROVAL_SIGNAL}:${gateId}`;
 
 export const isHumanApprovalSignal = (signalName: string): boolean =>
   signalName === HUMAN_APPROVAL_SIGNAL || signalName.startsWith(`${HUMAN_APPROVAL_SIGNAL}:`);

@@ -227,7 +227,7 @@ invariants:
     subsystem: files
     test_ref: packages/worker/src/step-host.test.ts
   - id: INV-WF-034
-    rule: "A step shall publish only a regular file that is really inside the run's folder: a path or a link that leads outside it, a folder or a missing file shall fail the step. A step whose file could not be stored shall not finish. That failure shall be retryable, unless the control plane refused the file or the file could not be read, which another try would not change."
+    rule: "A step shall publish only a regular file that is really inside the run's folder: a path or a link that leads outside it, a folder or a missing file shall fail the step. A step whose file could not be stored shall not finish. That failure shall be retryable, unless the control plane or R2 refused the file or the file could not be read, which another try would not change."
     enforcement: integration_test
     subsystem: files
     test_ref: packages/worker/src/step-host.test.ts
@@ -287,7 +287,7 @@ invariants:
     subsystem: checks
     test_ref: packages/application/src/workflows/run-workflow/reward-formula.test.ts
   - id: INV-WF-050
-    rule: "The control plane shall delete a local file only after R2 has returned the same bytes as the file and every record of it, in one transaction, names the copy in R2; a file that no record of its run names shall be recorded then. A file that differs from its recorded hash, that changes meanwhile, or whose name in R2 is taken by other bytes shall stay as it is, and a move that stopped at any point shall be finished by a later pass."
+    rule: "The control plane shall delete a finished local file only after R2 has returned the same bytes as the file and every record of it, in one transaction, names the copy in R2; a file that no record of its run names shall be recorded then. A file that differs from its recorded hash, that changes meanwhile, or whose name in R2 is taken by other bytes shall stay as it is, and a move that stopped at any point shall be finished by a later pass."
     enforcement: integration_test
     subsystem: files
     test_ref: packages/application/src/workflows/local-files.test.ts
@@ -302,7 +302,7 @@ invariants:
     subsystem: files
     test_ref: packages/worker/src/moved-files.e2e.test.ts
   - id: INV-WF-053
-    rule: "While move_local_files_to_r2 is off, or R2 is not set up, the control plane shall leave every local file and its records as they are."
+    rule: "While move_local_files_to_r2 is off, or R2 is not set up, the control plane shall leave every finished local file and its records as they are. What an upload or a copy that was cut short has left shall always be deleted, once nothing has changed it for a day."
     enforcement: integration_test
     subsystem: files
     test_ref: packages/application/src/workflows/local-files.test.ts
@@ -577,7 +577,7 @@ invariants:
     subsystem: supervision
     test_ref: packages/application/src/features/supervisors/use-cases.test.ts
   - id: INV-WF-119
-    rule: "A change that a supervisor makes shall be tested with the command that its settings name, checked and counted, in this order, before it is used. When one of these fails, the code in use shall stay, and its agent shall be told why."
+    rule: "A change that a supervisor makes shall be tested with the command that its settings name, checked, imported and counted, in this order, before any of it is used. When one of these fails, all of the code in use shall stay, the workflows as well as the agent's own tools, and its agent shall be told why."
     enforcement: integration_test
     subsystem: supervision
     test_ref: packages/worker/src/supervision/machine.test.ts
@@ -651,6 +651,16 @@ invariants:
     enforcement: integration_test
     subsystem: leaving
     test_ref: packages/application/src/workflows/run-workflow/waits.test.ts
+  - id: INV-WF-134
+    rule: "While a supervisor keeps its factory stopped after a change of its code, the run that it had made again, and those that this one starts, shall be given to no worker process that had the code from before when the change was loaded: only to the worker that it was loaded into, or to one that was started since."
+    enforcement: integration_test
+    subsystem: supervision
+    test_ref: packages/application/src/features/supervisors/use-cases.test.ts
+  - id: INV-WF-135
+    rule: "While a supervisor keeps its factory stopped and no worker takes up the run that it had made again, the news of each of its looks shall say why. When that goes on for long for a reason that somebody has to do something about, people shall be told what that is, once for each time that the run waits."
+    enforcement: integration_test
+    subsystem: supervision
+    test_ref: packages/application/src/workflows/supervision/launching.test.ts
   - id: INV-WF-136
     rule: "A copy of a conversation that an operator writes in shall hold what was said up to the turn it is made at and nothing said later, also when that turn is from before the conversation was itself made as a copy. When it is another agent that is to answer, it shall use an account of its own, and never that of the agent before it."
     enforcement: integration_test
@@ -661,11 +671,26 @@ invariants:
     enforcement: integration_test
     subsystem: supervision
     test_ref: packages/application/src/workflows/supervision/launching.test.ts
+  - id: INV-WF-138
+    rule: "That a supervisor has written or edited files which it has not loaded since shall be known also to a worker that was started again meanwhile and so has them in use, so that the factory is not started with a change that nobody was told of and no run has shown to hold."
+    enforcement: integration_test
+    subsystem: supervision
+    test_ref: packages/worker/src/supervision/machine.test.ts
   - id: INV-WF-141
     rule: "What a job cost less than was noted for it shall be taken off the run's cost once: by the try whose note of it is saved, and not by one that could not save it because the control plane was away or its lease had moved on."
     enforcement: integration_test
     subsystem: spend
     test_ref: packages/application/src/workflows/run-workflow/run-workflow.test.ts
+  - id: INV-WF-142
+    rule: "When R2 or the control plane is away while a worker publishes a file, the worker shall send that file again for about a minute before the step fails, since another try of the step does all of its work again, and what that paid for."
+    enforcement: integration_test
+    subsystem: files
+    test_ref: packages/worker/src/step-host.test.ts
+  - id: INV-WF-143
+    rule: "When a media provider says that all is well but sends nothing, a message or a web page in place of the file, the worker shall not publish that. It shall count what the job cost and fail for good, or fetch the file again where it can be had without paying again. An address of a file that has run out shall be asked for anew before the job is given up."
+    enforcement: integration_test
+    subsystem: files
+    test_ref: packages/media/core/src/node.test.ts
   - id: INV-WF-072
     rule: "While its steps have tries left and nobody sends it back or cancels it, a run shall end with the status and the value it has undisturbed (which branch wins a race aside), whatever worker dies or loses its lease at whatever moment, whichever call to the control plane is lost or repeated, and however early, late or often its waits are answered; and it shall end after a bounded number of claims."
     enforcement: integration_test

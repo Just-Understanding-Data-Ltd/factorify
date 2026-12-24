@@ -7,7 +7,7 @@ import {
   WebhookTriggerViewSchema,
   WebhookUpdateInputSchema,
 } from "@domains/factories/api";
-import { contract, DELETE, SPENDS, WRITE, WRITE_IDEMPOTENT } from "../../platform/contract";
+import { contract, DELETE, Done, SPENDS, WRITE, WRITE_IDEMPOTENT } from "../../platform/contract";
 
 const TriggerIdInput = Schema.Struct({ triggerId: Schema.String });
 
@@ -100,7 +100,7 @@ export const deleteWebhook = contract({
   auth: "tailscale-operator",
   http: { method: "DELETE", path: "/v1/webhooks/:triggerId" },
   input: TriggerIdInput,
-  output: Schema.Struct({ ok: Schema.Literal(true) }),
+  output: Done,
   effects: DELETE,
 });
 

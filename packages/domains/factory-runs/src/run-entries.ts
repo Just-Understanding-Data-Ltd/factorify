@@ -31,8 +31,11 @@ type JournalRow = typeof workflowJournal.$inferSelect;
 /** A journal row that is a workflow entry: its kind and start are always set. */
 export type RunEntryRow = JournalRow & { readonly kind: EntryKind; readonly started_seq: number };
 
+/** What of an entry tells where its run may go back to. */
+export type PlacedEntry = Pick<RunEntryRow, "activity_name" | "kind" | "started_seq" | "finished_seq" | "wait_json">;
+
 /** The row as an entry, or undefined for the journal's other rows. */
-export const asEntryRow = (row: JournalRow | undefined): RunEntryRow | undefined => {
+export const asEntryRow = <Row extends Pick<JournalRow, "kind" | "started_seq">>(row: Row | undefined) => {
   if (!row) return undefined;
   const { kind, started_seq } = row;
   return kind !== null && started_seq !== null ? { ...row, kind, started_seq } : undefined;
@@ -52,10 +55,11 @@ export const entryOutcome = (row: RunEntryRow): EntryOutcome | undefined =>
   row.finished_seq === null ? undefined : Option.getOrUndefined(decodeOutcome(row.result_json));
 
 /** What a wait was asked with. */
-export const entryWait = (row: RunEntryRow): Wait | undefined => Option.getOrUndefined(decodeWait(row.wait_json));
+export const entryWait = (row: PlacedEntry): Wait | undefined => Option.getOrUndefined(decodeWait(row.wait_json));
 
-const liveOf = (runId: string) =>
-  and(eq(workflowJournal.run_id, runId), isNotNull(workflowJournal.kind), ne(workflowJournal.status, "invalidated"));
+/** That an entry stands, and was not forgotten. */
+export const LIVE_ENTRY = and(isNotNull(workflowJournal.kind), ne(workflowJournal.status, "invalidated"));
+const liveOf = (runId: string) => and(eq(workflowJournal.run_id, runId), LIVE_ENTRY);
 
 const entriesWhere = (db: ControlPlaneSqlite, runId: string, live: boolean): ReadonlyArray<RunEntryRow> =>
   db
@@ -81,16 +85,18 @@ export const journalSize = (db: ControlPlaneSqlite, runId: string): JournalSize 
 export const stepsUnderWay = (db: ControlPlaneSqlite, { runId, attempt }: { readonly runId: string; readonly attempt: number }): ReadonlyArray<RunEntryRow> =>
   liveEntries(db, runId).filter((entry) => entry.status === "running" && entry.attempt === attempt && !isNote(entry.activity_name));
 
-/** The finished entries among `entries`, in the order they finished. */
+/** The entries that have finished, in that order. */
+const inFinishOrder = <Entry extends PlacedEntry>(entries: ReadonlyArray<Entry>) =>
+  entries.flatMap((entry) => (entry.finished_seq === null ? [] : [{ ...entry, finished_seq: entry.finished_seq }])).sort((a, b) => a.finished_seq - b.finished_seq);
+
+/** The same, each with what it gave. */
 export const finishedEntries = (
   entries: ReadonlyArray<RunEntryRow>,
 ): ReadonlyArray<{ readonly row: RunEntryRow; readonly finishedSeq: number; readonly outcome: EntryOutcome }> =>
-  entries
-    .flatMap((row) => {
-      const outcome = entryOutcome(row);
-      return outcome === undefined || row.finished_seq === null ? [] : [{ row, finishedSeq: row.finished_seq, outcome }];
-    })
-    .sort((a, b) => a.finishedSeq - b.finishedSeq);
+  inFinishOrder(entries).flatMap((row) => {
+    const outcome = entryOutcome(row);
+    return outcome === undefined ? [] : [{ row, finishedSeq: row.finished_seq, outcome }];
+  });
 
 /** One entry of a run by its name, unless it was forgotten. */
 export const findEntry = (db: ControlPlaneSqlite, runId: string, name: string): RunEntryRow | undefined =>
@@ -270,18 +276,18 @@ export const entriesFrom = (entries: ReadonlyArray<RunEntryRow>, row: RunEntryRo
  * Where a rewind goes when neither the reviewer nor the workflow says: the last step that finished
  * before the review started. A judge only comments on work, so it is chosen only when there is no step.
  */
-export const entryBefore = (entries: ReadonlyArray<RunEntryRow>, review: RunEntryRow): string | undefined => {
-  const before = finishedEntries(entries).filter(({ row, finishedSeq }) => finishedSeq < review.started_seq && !isNote(row.activity_name));
-  const last = before.filter(({ row }) => row.kind === "step").at(-1) ?? before.filter(({ row }) => row.kind === "eval").at(-1);
-  return last?.row.activity_name;
+export const entryBefore = (entries: ReadonlyArray<PlacedEntry>, review: PlacedEntry): string | undefined => {
+  const before = inFinishOrder(entries).filter((entry) => entry.finished_seq < review.started_seq && !isNote(entry.activity_name));
+  const last = before.filter(({ kind }) => kind === "step").at(-1) ?? before.filter(({ kind }) => kind === "eval").at(-1);
+  return last?.activity_name;
 };
 
 /**
  * The names a run may be sent back to: the steps and child runs it has finished, in that order. Going back to a
  * judge would only judge the same work again, and a note belongs to its step.
  */
-export const placesToGoBack = (entries: ReadonlyArray<RunEntryRow>): ReadonlyArray<string> =>
-  finishedEntries(entries).flatMap(({ row: { activity_name: name, kind } }) => ((kind === "step" || kind === "child") && !isNote(name) ? [name] : []));
+export const placesToGoBack = (entries: ReadonlyArray<PlacedEntry>): ReadonlyArray<string> =>
+  inFinishOrder(entries).flatMap(({ activity_name: name, kind }) => ((kind === "step" || kind === "child") && !isNote(name) ? [name] : []));
 
 /** The last value an entry of this name gave before the run was sent back past it. */
 export const forgottenValue = (db: ControlPlaneSqlite, runId: string, name: string): Schema.Json | undefined => {

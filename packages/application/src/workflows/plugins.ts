@@ -21,7 +21,7 @@ import {
   VerticalRubricSpecSchema,
 } from "@factorify/sdk/factory-settings";
 import { ReviewSettingsSchema, WorkflowSchemasSchema } from "@factorify/sdk/protocol";
-import { choose } from "@factorify/sdk/settings";
+import { choicesSetBy, choose } from "@factorify/sdk/settings";
 import { PROVIDER_CATALOG, settingsForProtocol } from "@factorify/provider-registry/catalog";
 import { checkArmAgents } from "./arm-agents";
 import { attempt, inTransaction, isJsonObject, parseJsonObject } from "@factorify/runtime";
@@ -124,8 +124,10 @@ const readableArms = (source: string, factories: FactorifyVerticalPlugin["factor
   }
   const readable = arms.filter(({ id, factoryId, configJson }) => {
     const [schemas, config] = [schemasOf.get(factoryId) ?? {}, parseJsonObject(configJson)];
-    const why = armMisfit(schemas, config);
-    if (why !== undefined) warnings.push(`${source}: arm ${id} was skipped: its settings do not fit its workflow: ${why}`);
+    const factory = factories.find((one) => one.id === factoryId);
+    const misfit = armMisfit(schemas, config);
+    const why = misfit === undefined ? factory && Option.getOrUndefined(Result.getFailure(choicesSetBy(config, factory.agents ?? []))) : `its settings do not fit its workflow: ${misfit}`;
+    if (why !== undefined) warnings.push(`${source}: arm ${id} was skipped: ${why}`);
     const stray = strayNames(schemas, config);
     if (why === undefined && stray.length > 0) {
       hints.push(`${source}: arm ${id} sets ${quoted(stray)}, which its workflow does not have. It has: ${settingNames(schemas).join(", ") || "none"}`);
@@ -156,7 +158,7 @@ export const checkVerticalPlugin = (source: string, candidate: object | undefine
   if (Option.isNone(header)) {
     return {
       plugin: null,
-      warnings: [`${source}: export a plugin with id, name, version, factories, rubrics and arms`],
+      warnings: [`${source}: it needs \`export default definePlugin({ id, factories })\``],
       hints: [],
     };
   }
@@ -267,9 +269,11 @@ export const registerVerticalPlugin = (db: SqliteDb, plugin: FactorifyVerticalPl
 };
 
 interface LoadedVerticalPlugin extends Pick<CheckedVertical, "warnings" | "hints"> {
-  readonly pluginId: string;
+  /** Null when nothing of it could be used. */
+  readonly pluginId: string | null;
   readonly factoriesCount: number;
 }
+const NOT_LOADED = { pluginId: null, factoriesCount: 0 };
 
 /** The plugin without the arms that its factories' agents cannot run with, each named in a warning. */
 const withoutUnusableArms = (
@@ -333,18 +337,22 @@ export const loadVerticalPluginsFromDir = (
     for (const { source, exported, problem } of yield* importPluginFiles(verticalsDir)) {
       if (problem !== undefined) {
         yield* Effect.logError(problem);
+        loaded.push({ ...NOT_LOADED, warnings: [problem], hints: [] });
         continue;
       }
       const { hints, ...checked } = checkVerticalPlugin(source, exported, taken, providers);
       const usable = checked.plugin ? yield* withoutUnusableArms(source, checked.plugin, providers) : undefined;
       const warnings = [...checked.warnings, ...(usable?.warnings ?? [])];
       for (const warning of [...warnings, ...hints]) yield* Effect.logWarning(warning);
-      if (!usable) continue;
+      if (!usable) {
+        loaded.push({ ...NOT_LOADED, warnings, hints });
+        continue;
+      }
       const stored = yield* registerVerticalPlugin(db, usable.plugin);
       const unfit = [...(yield* armsOfOthers(db, source, usable.plugin)), ...(yield* outdatedArms(db, source, usable.plugin))];
       for (const warning of unfit) yield* Effect.logWarning(warning);
       loaded.push({ ...stored, warnings: [...warnings, ...unfit], hints });
     }
-    if (loaded.length === 0) yield* Effect.logWarning(`No factory was found in ${verticalsDir}. FACTORIFY_VERTICALS_DIR says where they are, each in <name>/index.ts`);
+    if (loaded.every(({ pluginId }) => pluginId === null)) yield* Effect.logWarning(`No factory was found in ${verticalsDir}. FACTORIFY_VERTICALS_DIR says where they are, each in <name>/index.ts`);
     return loaded;
   });

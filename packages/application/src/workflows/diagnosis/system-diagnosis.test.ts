@@ -1,8 +1,8 @@
 /** What the diagnosis of the whole system says, over a control plane that is brought into each state. */
 import { Effect, Schema } from "effect";
-import { expect, it } from "vitest";
+import { expect } from "vitest";
 import { defaultFactorifyConfig, mergeFactorifyConfig } from "@factorify/config";
-import { fakeR2Config } from "@factorify/testing/testing";
+import { fakeR2Config, test } from "@factorify/testing/testing";
 import { sweepControlPlane } from "../maintenance";
 import { later, ok, reopen, t, useWorkflowTest } from "../run-workflow/testing";
 import { SystemDiagnosisSchema } from "../../platform/schemas-diagnosis";
@@ -25,7 +25,6 @@ const checks = (codes: ReadonlyArray<string>, deps?: ControlPlaneDeps) =>
       diagnosis.checks.filter(({ code }) => codes.includes(code)).map(({ code: _code, since: _since, until: _until, ...check }) => check),
     ),
   );
-const test = <A, E>(name: string, body: () => Effect.Effect<A, E>) => it(name, () => Effect.runPromise(Effect.suspend(body)));
 
 const register = (workerId: string, over: object = {}) =>
   execute(t.deps, "workers.register", {
@@ -75,7 +74,7 @@ test("says of a system that lacks nothing how each part is, and that nothing nee
 }));
 
 test("says that the page is not built, and that files were changed after the commit", () => Effect.gen(function* () {
-  const deps: ControlPlaneDeps = { ...t.deps, build: { version: `${VERSION}.changed`, pageBuilt: () => false } };
+  const deps: ControlPlaneDeps = { ...t.deps, build: { ...t.deps.build, version: `${VERSION}.changed`, pageBuilt: () => false } };
   expect(yield* checks(["version", "page"], deps)).toEqual([
     { text: "The control plane runs 1.4.0+0a1b2c3.changed: files were changed after that commit." },
     {
@@ -103,6 +102,21 @@ test("lists what config.toml says to no effect, and that it was changed since it
     },
     { text: "config.toml was changed after the control plane read it.", todo: "Restart the control plane, so that the changes count." },
   ]);
+}));
+
+test("says what of the verticals could not be used, each on a line", () => Effect.gen(function* () {
+  const deps: ControlPlaneDeps = {
+    ...t.deps,
+    build: { ...t.deps.build, verticalProblems: ["Failed to load vertical plugin films: Transform failed:\n  1:44: Unexpected }", "verticals/news: arm dry was skipped: it names no agent"] },
+  };
+  expect(yield* checks(["verticals"], deps)).toEqual([
+    {
+      text: "When the control plane started, 2 parts of the verticals could not be used.",
+      details: ["Failed to load vertical plugin films: Transform failed: 1:44: Unexpected }", "verticals/news: arm dry was skipped: it names no agent"],
+      todo: "Put it right, see that pnpm factorify verticals finds nothing wrong, and restart the control plane.",
+    },
+  ]);
+  expect(yield* checks(["verticals"])).toEqual([]);
 }));
 
 test("says which workers are behind, draining, away or missing", () => Effect.gen(function* () {
@@ -220,6 +234,10 @@ test("lists the alerts nobody has acknowledged", () => Effect.gen(function* () {
   ]);
   yield* execute(t.deps, "alerts.acknowledge", { alertId: second.id });
   expect((yield* checks(["alerts"]))[0]?.text).toBe("1 alert is open.");
+  // The list of them stops at a hundred.
+  for (let more = 0; more < 120; more++) yield* raise(`More ${more}`);
+  const [many] = yield* checks(["alerts"]);
+  expect([many?.text, many?.details?.at(-1)]).toEqual(["121 alerts are open.", "and 116 more"]);
 }));
 
 test("says when the last backup was, or that there is none", () => Effect.gen(function* () {

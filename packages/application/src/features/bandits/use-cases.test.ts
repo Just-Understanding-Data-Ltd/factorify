@@ -2,7 +2,7 @@ import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { reasoningOption } from "@factorify/provider-core/model";
 import { acceptedBy } from "@factorify/sdk/protocol";
-import { failureOf, parseJson, run } from "@factorify/testing/testing";
+import { failureOf, parseJson, plansOf, run } from "@factorify/testing/testing";
 import { registerVerticalPlugin } from "../../workflows/plugins";
 import { addStagesFactory, factory } from "../../workflows/run-workflow/testing";
 import { createBanditArm, listBandits, selectBanditArm, setBanditArmStatus } from "./use-cases";
@@ -131,6 +131,17 @@ describe("bandit use cases", () => {
 
     const one = await run(listBandits.run(deps, { factoryId: "f1" }));
     expect(one.arms.map((a) => a.slug).sort()).toEqual(["a", "b"]);
+  });
+
+  // @spec INV-DISPATCH-107
+  it("reads the runs of every factory's arms at once, and only those that its figures come from", async () => {
+    const { db, deps } = await setup();
+    const plans = () => plansOf(db.raw, () => void Effect.runSync(listBandits.run(deps, {})));
+    for (const id of ["f1", "f2", "f3"]) await run(createBanditArm.run(deps, arm(id, "a")));
+    const ofThree = plans();
+    for (const id of ["f4", "f5", "f6"]) await run(createBanditArm.run(deps, arm(id, "a")));
+    expect(plans()).toEqual(ofThree);
+    expect(ofThree.filter((plan) => /^SCAN (?!(?:a|bandit_arms|factories) )/.test(plan))).toEqual([]);
   });
 
   it("selects only active arms and reports not_found when there are none", async () => {

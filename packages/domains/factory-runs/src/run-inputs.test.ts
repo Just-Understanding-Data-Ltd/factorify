@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
+import { plansOf } from "@factorify/testing/testing";
 import { computeTopicHash } from "./control-plane-runs";
 import { findRunInput, inputFinder, topicFinder } from "./run-inputs";
 import { RUN_STATUSES, UNSUCCESSFUL_RUN_STATUSES } from "./run-status";
@@ -8,15 +9,7 @@ const setup = (...rows: ReadonlyArray<RunRow>) => {
   const { db, raw } = openDurableWorkflowDb();
   const add = (...more: ReadonlyArray<RunRow>) => insertRuns(db, ...more);
   add(...rows);
-  /** How SQLite looks for the rows of each statement that `body` prepares. */
-  const plansOf = (body: () => void): ReadonlyArray<string> => {
-    const prepare = vi.spyOn(raw, "prepare");
-    body();
-    const statements = prepare.mock.calls.map(([statement]) => statement);
-    prepare.mockRestore();
-    return statements.map((statement) => String(raw.prepare(`EXPLAIN QUERY PLAN ${statement.replaceAll("?", "'x'").replace("limit 'x'", "limit 1")}`).get()?.["detail"]));
-  };
-  return { db, add, plansOf };
+  return { db, raw, add };
 };
 
 const topicRun = (title: string, payload: string, row: RunRow = {}): RunRow => {
@@ -59,8 +52,8 @@ describe("the run that holds an input", () => {
   });
 
   it("is looked up by its hash, with one statement for a whole batch", () => {
-    const { db, plansOf } = setup();
-    const plans = plansOf(() => {
+    const { db, raw } = setup();
+    const plans = plansOf(raw, () => {
       const find = inputFinder(db, { factoryId: "f1", armId: null });
       for (const inputSha256 of ["h1", "h2", "h3"]) find({ ...input, inputSha256 });
     });
@@ -91,8 +84,8 @@ describe("the run that a topic repeats", () => {
   });
 
   it("reads the titles once for a whole batch, and each hash from the index", () => {
-    const { db, plansOf } = setup();
-    const plans = plansOf(() => {
+    const { db, raw } = setup();
+    const plans = plansOf(raw, () => {
       const find = topicFinder(db, "f1");
       for (const title of ["A", "B", "C"]) find(topic(title));
     });

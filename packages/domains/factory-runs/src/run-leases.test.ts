@@ -1,7 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 import { eq } from "drizzle-orm";
-import { describe, expect, it, vi } from "vitest";
-import { run } from "@factorify/testing/testing";
+import { Effect } from "effect";
+import { describe, expect, it } from "vitest";
+import { plansOf, run } from "@factorify/testing/testing";
 import { openAttempt } from "./run-attempts";
 import { requestRunCancel } from "./run-cancellation";
 import { heldRuns, leaseFence, releaseRuns, renewRunLease } from "./run-leases";
@@ -152,17 +153,12 @@ describe("the runs that workers hold", () => {
       { id: "nobody", leased_by_worker: null },
       ...many,
     );
-    const prepare = vi.spyOn(raw, "prepare");
     const held = await run(heldRuns(db));
-    const [[read] = []] = prepare.mock.calls;
-    prepare.mockRestore();
-
     expect([...held.keys()].sort()).toEqual(["w1", "w2"]);
     expect(held.get("w2")).toEqual([{ runId: "oldest", title: "Old", step: "script" }]);
     expect(held.get("w1")).toHaveLength(201);
     expect(held.get("w1")?.[0]).toEqual({ runId: "run_200", title: "Title 200", step: "render" });
-    const plan = raw.prepare(`EXPLAIN QUERY PLAN ${read}`).all("running").map(({ detail }) => detail);
-    expect(plan).toEqual(["SEARCH factory_runs USING INDEX idx_runs_status_keyset (status=?)"]);
+    expect(plansOf(raw, () => Effect.runSync(heldRuns(db)))).toEqual(["SEARCH factory_runs USING INDEX idx_runs_status_keyset (status=?)"]);
   });
 
   it("holds nothing when no run is under way", async () => {

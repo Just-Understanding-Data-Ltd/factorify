@@ -19,6 +19,9 @@ const HOUR_MS = 60 * MINUTE_MS;
 /** A new control plane with a factory whose two arms use another agent each, and have done equally well. */
 const open = Effect.fnUntraced(function* (enabled: boolean) {
   vi.setSystemTime(T0);
+  // The same draws each time, so what pacing changes is all that differs.
+  let draws = 0;
+  vi.spyOn(Math, "random").mockImplementation(() => ((draws += 1) * 0.618) % 1);
   yield* reopen(mergeFactorifyConfig({ providerPacing: { ...defaultFactorifyConfig.providerPacing, enabled } }));
   yield* registerVerticalPlugin(t.db, {
     id: "news",

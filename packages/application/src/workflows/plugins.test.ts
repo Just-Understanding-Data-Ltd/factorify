@@ -463,7 +463,8 @@ describe("vertical plugin loading", () => {
 
     const loaded = await Effect.runPromise(loadVerticalPluginsFromDir(db, root));
 
-    expect(loaded.map((l) => l.pluginId)).toEqual(["broken-vertical"]);
+    expect(loaded.map((l) => l.pluginId)).toEqual([null, "broken-vertical"]);
+    expect(loaded[0]?.warnings).toEqual([expect.stringContaining("Failed to load vertical plugin a-typo: ")]);
   });
 });
 

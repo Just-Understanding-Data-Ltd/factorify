@@ -1,10 +1,12 @@
 /** What keeps a queued run from being claimed, by the rules that the claim itself follows. */
 import { Effect } from "effect";
 import type { FactorifyConfig } from "@factorify/config";
+import { listProviderIds } from "@domains/agents";
 import { attemptsUsed, endedAttempts, type FactoryRunRow } from "@domains/factory-runs";
 import { queueFor, type Worker } from "@domains/hosts";
 import { attempt } from "@factorify/runtime";
 import { NO_ROOM } from "@factorify/sdk/protocol";
+import { agentCapability } from "@factorify/sdk/settings";
 import { claimLimits } from "../claim-rules";
 import type { ClaimExplanation } from "../dispatch";
 import { queueRules } from "../queue-limit";
@@ -63,6 +65,22 @@ const queue = Effect.fnUntraced(function* (
   }
 });
 
+/** That its next step asks an agent that nobody set up, so no worker can ever have it. */
+const noProvider = ({ db }: Pick<ControlPlaneDeps, "db">, run: FactoryRunRow, needs: ReadonlyArray<string>) =>
+  attempt("read which providers there are", (): Finding | undefined => {
+    const prefix = agentCapability("");
+    const asked = needs.flatMap((need) => (need.startsWith(prefix) ? [need.slice(prefix.length)] : []));
+    const ids = asked.length === 0 ? [] : listProviderIds(db.orm);
+    const unknown = asked.find((id) => !ids.includes(id));
+    return unknown === undefined
+      ? undefined
+      : {
+          code: "no_provider",
+          text: `Its next step, "${run.current_stage}", asks "${unknown}", and no provider has that id. There are: ${listed(ids)}.`,
+          todo: "Correct the instanceId in the workflow or its arm, or add a provider with that id on the workbench's Providers page.",
+        };
+  });
+
 /** What keeps the workers from it, or nothing when one of them could take it. */
 const workers = (run: FactoryRunRow, why: ClaimExplanation, workflow: string, registered: ReadonlyArray<Worker>, now: number): ReadonlyArray<Finding> => {
   const each = why.workers.flatMap(({ workerId, stop, lack }) => {
@@ -75,6 +93,16 @@ const workers = (run: FactoryRunRow, why: ClaimExplanation, workflow: string, re
   }
   const able = each.filter(({ lack }) => lack === undefined);
   if (able.length === 0) {
+    const behind = each.flatMap(({ name, lack }) => (lack?.reason === "old_code" ? [name] : []));
+    if (behind.length > 0) {
+      return [
+        {
+          code: "old_code",
+          text: `It is to show that the last change of its code holds, so it goes only to a worker with that change. The code from before is still on: ${listed(behind, NAMED)}.`,
+          todo: "Bring the code up to date there, and start the worker again.",
+        },
+      ];
+    }
     const lacking = each.flatMap(({ name, lack }) => (lack?.reason === "capabilities" ? [{ name, missing: lack.missing }] : []));
     if (lacking.length > 0) {
       const lacks = lacking.map(({ name, missing }) => `${name} lacks ${listed(missing)}`);
@@ -132,11 +160,12 @@ export const queuedRun = Effect.fnUntraced(function* (
     const todo = `Queue its input again, and cancel this one: pnpm factorify cancel ${run.id}`;
     return [{ code: "made_of_stages", text: "It was made of stages, from before workflows. Nothing can carry it out any more.", todo }] satisfies ReadonlyArray<Finding>;
   }
+  const unknown = yield* noProvider(deps, run, why.needs);
   const findings: ReadonlyArray<Finding> = [
     ...(why.stopped ? [factoryStopped("Its factory", why.stopped, now)] : []),
     ...(why.dailyCap ? [reachedDailyCap(why.dailyCap, now)] : []),
     ...(why.queue ? [yield* queue(deps, run.queue_id, why.queue, config, now)] : []),
-    ...workers(run, why, why.workflow, registered, now),
+    ...(unknown ? [unknown] : workers(run, why, why.workflow, registered, now)),
     ...(why.retryAt === undefined ? [] : [yield* retry(deps, run, why.retryAt, config, now)]),
     ...(why.ahead > 0 ? [{ code: "queued_behind", text: `${counted(why.ahead, "run is", "runs are")} ahead of it.` }] : []),
   ];

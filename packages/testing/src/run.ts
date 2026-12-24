@@ -4,9 +4,12 @@ import { createServer, type RequestListener } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect, Schema } from "effect";
-import { onTestFinished, vi } from "vitest";
+import { it, onTestFinished, vi } from "vitest";
 
 export const run = <A, E>(effect: Effect.Effect<A, E>): Promise<A> => Effect.runPromise(effect);
+
+/** A test that is an effect. */
+export const test = <A, E>(name: string, body: () => Effect.Effect<A, E>): void => it(name, () => run(Effect.suspend(body)));
 
 /** What an effect fails with; one that succeeds fails the test. */
 export const failureOf = <A, E>(effect: Effect.Effect<A, E>): Promise<E> => run(Effect.flip(effect));
@@ -46,6 +49,15 @@ export const serve = async (listener: RequestListener): Promise<string> => {
   );
   const address = server.address();
   return `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}`;
+};
+
+/** A port that nothing listens on. */
+export const freePort = async (): Promise<number> => {
+  const server = createServer();
+  await new Promise<void>((listening) => server.listen(0, "127.0.0.1", listening));
+  const address = server.address();
+  await new Promise((closed) => server.close(closed));
+  return must(typeof address === "object" ? address?.port : undefined, "a port");
 };
 
 /** From here on `answer` is asked first about every fetch. One that it has no answer for goes where it went before. */

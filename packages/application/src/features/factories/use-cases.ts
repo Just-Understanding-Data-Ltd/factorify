@@ -200,7 +200,7 @@ export const stopFactory = useCase({
 
 export const startFactory = useCase({
   ...contract.startFactory,
-  deps: ["db", "factoryDefinitions", "auditLog", "instrumentation", "bus"],
+  deps: ["db", "factoryDefinitions", "auditLog", "instrumentation", "bus", "alerts"],
   run: (deps, { factoryId }) =>
     Effect.gen(function* () {
       yield* findFactory(deps, factoryId);

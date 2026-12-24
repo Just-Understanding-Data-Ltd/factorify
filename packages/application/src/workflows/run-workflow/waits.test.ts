@@ -784,6 +784,25 @@ describe("child runs", () => {
     expect(yield* childAgain(1)).not.toBe(first);
     expect(t.runRow(first).status).toBe("failed");
   })));
+
+  // @spec INV-DISPATCH-108
+  it("is told of when it ends, though another one takes its place", () => Effect.runPromise(Effect.gen(function* () {
+    const run = yield* t.begin("r1");
+    yield* run.ask(child("part"));
+    yield* run.waitFor("part");
+    const first = yield* lastChildOf("r1", "part");
+    yield* (yield* t.take(first)).startStep("upload");
+    yield* cancelRun.run(t.deps, { runId: "r1", actor: "alice", reason: "stop" });
+    yield* t.resume("r1");
+    // No worker has its workflow any more, so nothing goes on with it, and its worker has yet to stop it.
+    t.db.raw.prepare("UPDATE factory_runs SET manifest_json = json_set(manifest_json, '$.workflow.version', 99) WHERE id = ?").run(first);
+    const told: Array<string> = [];
+    t.deps.bus.subscribe(({ type, payload }) => type === "run.status" && told.push(`${payload["runId"]} ${payload["status"]}`));
+    yield* (yield* t.take("r1")).ask(child("part"));
+    expect(yield* lastChildOf("r1", "part")).not.toBe(first);
+    expect(t.runRow(first).status).toBe("cancelled");
+    expect(told).toContain(`${first} cancelled`);
+  })));
 });
 
 describe("several waits", () => {

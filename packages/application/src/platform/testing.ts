@@ -64,7 +64,7 @@ export const openUseCaseTestDeps = Effect.fnUntraced(function* (
   {
     dbPath = ":memory:",
     artifactsRoot = join(tmpdir(), "factorify-use-case-artifacts"),
-    build = { version: "1.4.0+0a1b2c3", pageBuilt: () => true },
+    build = { version: "1.4.0+0a1b2c3", pageBuilt: () => true, verticalProblems: [] },
     r2Config,
   }: { readonly dbPath?: string; readonly artifactsRoot?: string; readonly build?: ControlPlaneBuild; readonly r2Config?: R2S3Config } = {},
 ) {
