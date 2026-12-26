@@ -3,7 +3,7 @@ import { Effect, Predicate, Result, Schema, SchemaIssue, SchemaTransformation } 
 import { isRateLimitSignature } from "@factorify/media-core";
 import { type AgentReply, type StandingConversation, StepError, type StepTools } from "./journal";
 import { makeStep, type StepOptions } from "./make-step";
-import { type AgentChoice, type AgentThread, AgentThreadSchema, answerIn, type Feedback, SavedAnswerSchema } from "./protocol";
+import { type AgentChoice, type AgentThread, AgentThreadSchema, answerIn, AT_RESERVE, type Feedback, SavedAnswerSchema } from "./protocol";
 import { StepContext } from "./runtime";
 import { agentCapability, choiceOf, choose, type Chosen, type NamedAgent, settled, type Whom, type WrittenSettings } from "./settings";
 import { lendTools, type Tool } from "./tool";
@@ -116,26 +116,29 @@ const isElsewhere = ({ needs = [] }: StepError): boolean => needs.length > 0;
 /**
  * Ask whoever was meant to answer, and each fallback after it for as long as the one before could not begin. When
  * a provider is down to its reserve and a fallback has room above its own, that fallback is asked first. When nobody
- * could answer, the step fails as the one it was meant for did, so that it waits for its room.
+ * could answer, the step fails as the one it was meant for did, so that it waits for its room. One that is to stop at
+ * its reserve is not asked at all.
  */
 const askInTurn = <A, R>(
   { choice, fallbacks = [], standsInFor: before }: Chosen,
-  isAtReserve: StepTools["isAtReserve"],
+  { isAtReserve, stopsAtReserve }: Pick<StepTools, "isAtReserve" | "stopsAtReserve">,
   ask: (who: AgentChoice, more: Pick<AgentThread, "fallbacks" | "standsInFor">, isTakingOver: boolean) => Effect.Effect<A, StepError, R>,
 ): Effect.Effect<A, StepError, R> =>
   Effect.gen(function* () {
     const { agent, ...meant } = choice;
     const all = [meant, ...fallbacks];
     const reserved = isAtReserve && fallbacks.length > 0 ? yield* Effect.forEach(all, isAtReserve) : all.map(() => false);
-    const ready = all.flatMap((who, place) => (reserved[place] ? [] : [{ who, place }]));
-    const low = all.flatMap((who, place) => (reserved[place] ? [{ who, place }] : []));
-    const order = ready.length > 0 ? [...ready, ...low] : all.map((who, place) => ({ who, place }));
+    const stopped = stopsAtReserve ? yield* Effect.forEach(all, stopsAtReserve) : all.map(() => false);
+    const open = all.map((who, place) => ({ who, place })).filter(({ place }) => !stopped[place]);
+    const ready = open.filter(({ place }) => !reserved[place]);
+    const order = ready.length > 0 ? [...ready, ...open.filter(({ place }) => reserved[place])] : open;
+    const kept = `${AT_RESERVE}${meant.instanceId}`;
     let first: StepError | undefined;
     let meantFailure: StepError | undefined;
     for (const [step, { who, place }] of order.entries()) {
       const isFallback = place > 0;
       const left = order.slice(step + 1).flatMap((next) => (next.place > 0 ? [next.who] : []));
-      const because = meantFailure?.signature ?? (reserved[0] ? `provider_reserve_${meant.instanceId}` : first?.signature);
+      const because = meantFailure?.signature ?? (reserved[0] ? kept : first?.signature);
       const standsInFor = before ?? (isFallback && because !== undefined ? { ...meant, because } : undefined);
       const asked = yield* Effect.result(
         ask(choiceOf({ ...who, agent }), { ...(left.length > 0 ? { fallbacks: left } : {}), ...(standsInFor ? { standsInFor } : {}) }, first !== undefined),
@@ -145,6 +148,10 @@ const askInTurn = <A, R>(
       if (!couldNotBegin(failure) && !(isFallback && isElsewhere(failure))) return yield* failure;
       first ??= failure;
       if (!isFallback) meantFailure ??= failure;
+    }
+    if (stopped[0]) {
+      const message = `Only the reserve of "${meant.instanceId}" is left, and its stop_at_reserve in config.toml keeps that`;
+      return yield* new StepError({ signature: kept, message, retryable: true });
     }
     return yield* meantFailure ?? first ?? Effect.die("Nobody was asked");
   });
@@ -160,7 +167,7 @@ export const askAgent = <S extends AnswerSchema = never>(options: AgentOptions<S
       const chosen = yield* Effect.fromResult(Result.mapError(choose(arm, options), (message) => new StepError({ signature: "arm_malformed", message })));
       const { instructions } = chosen;
       const previous = feedback?.previous == null ? undefined : answerIn(feedback.previous);
-      const reply = yield* askInTurn(standing ? { ...chosen, fallbacks: [] } : chosen, tools.isAtReserve, (who, more, isTakingOver) =>
+      const reply = yield* askInTurn(standing ? { ...chosen, fallbacks: [] } : chosen, tools, (who, more, isTakingOver) =>
         Effect.gen(function* () {
           const ownTools = typeof options.tools === "function" ? options.tools(who) : (options.tools ?? []);
           const lent = yield* lendTools([...(options.agent?.tools ?? []), ...ownTools]);

@@ -105,6 +105,25 @@ describe("a queued run", () => {
   }));
 
   // @spec INV-DISPATCH-086
+  it.effect("waits because only a reserve is left that is kept, and says since when and when it looks again", () => Effect.gen(function* () {
+    yield* t.push("r1");
+    for (const wait of [1800, 0]) {
+      const attempt = yield* t.take("r1");
+      yield* attempt.startStep("draw");
+      yield* attempt.retry("draw", { signature: "provider_reserve_claude", message: "Only the reserve is left" });
+      later(wait * SECOND);
+      yield* t.register("w1");
+    }
+    expect(yield* findings("r1")).toEqual([
+      {
+        code: "provider_at_reserve",
+        text: "It waits until more than the reserve of claude is left, because stop_at_reserve in config.toml keeps that. The run looks again in 30 minutes. That uses up none of its tries.",
+        since: at(0),
+        until: at(3600 * SECOND),
+      },
+    ]);
+  }));
+
   it.effect("waits for a provider to have room, and says since when and when it asks again", () => Effect.gen(function* () {
     yield* t.push("r1");
     for (const wait of [30, 60, 120, 240]) {

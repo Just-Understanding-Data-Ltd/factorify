@@ -293,7 +293,7 @@ const tellWhenHeldUp = (deps: Deps, { factoryId, name }: Looked, launched: Retur
     const { findings } = yield* diagnoseRun(deps, launched);
     if (findings.some(({ code }) => code === "next_in_line")) return;
     // One whose agent has no room asks again every few minutes, and is put back in line each time.
-    yield* tell(findings.find(({ code }) => code === "provider_full")?.since ?? since, {
+    yield* tell(findings.find(({ code }) => code === "provider_full" || code === "provider_at_reserve")?.since ?? since, {
       runId,
       kind: LEFT_STOPPED,
       title: `"${name}" stays stopped, because its supervisor cannot go on`,

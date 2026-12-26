@@ -97,6 +97,7 @@ const decodeOutcome = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.St
 /** An attempt that is over, as its record says. */
 interface EndedAttempt {
   readonly attempt: number;
+  readonly endedAt: string | undefined;
   readonly workerId: string | null;
   /** An `AttemptOutcome`, or how the run closed over it. */
   readonly outcome: string;
@@ -113,6 +114,7 @@ export const endedAttempts = (db: ControlPlaneSqlite, runId: string): ReadonlyAr
     .all()
     .map((row) => ({
       attempt: row.attempt,
+      endedAt: row.completed_at ?? undefined,
       workerId: row.worker_id,
       outcome: Option.match(decodeOutcome(row.output_json), { onNone: () => row.status, onSome: ({ outcome }) => outcome }),
       failure: Option.getOrUndefined(decodeFailure(row.failure_json)),

@@ -14,10 +14,14 @@ export const ProviderDraftSchema = Schema.Struct({
   homePath: Schema.optionalKey(Schema.String),
   /** In percent, as it is typed. Empty for the one that holds for every provider. */
   reserve: Schema.optionalKey(Schema.String),
+  /** Whether it is not asked at all once only that is left. */
+  stopsAtReserve: Schema.optionalKey(Schema.Boolean),
 });
 export type ProviderDraft = typeof ProviderDraftSchema.Type;
 
 const savedReserve = ({ reserve }: ProviderCredentialView): string | null => (reserve?.isOwn ? String(reserve.floorPct) : null);
+
+const stopsNow = ({ reserve }: ProviderCredentialView): boolean => reserve?.stops === true;
 
 /** The most that can be kept back: some of a limit has to be left to use. */
 const MOST_KEPT = 95;
@@ -32,6 +36,7 @@ export const formOf = (draft: ProviderDraft, provider: ProviderCredentialView): 
     defaultModel: draft.defaultModel ?? provider.defaultModel ?? "",
     homePath: draft.homePath ?? provider.homePath ?? "",
     reserve: draft.reserve ?? savedReserve(provider) ?? "",
+    stopsAtReserve: draft.stopsAtReserve ?? stopsNow(provider),
   };
 };
 
@@ -48,6 +53,7 @@ export const changesOf = (draft: ProviderDraft, provider: ProviderCredentialView
     ...(isNew(form.defaultModel, provider.defaultModel) ? { defaultModel: form.defaultModel.trim() } : {}),
     ...(isNew(form.homePath, provider.homePath) ? { homePath: form.homePath.trim() } : {}),
     ...(isNew(form.reserve, savedReserve(provider)) ? { reserveFloorPct: form.reserve.trim() === "" ? null : Number(form.reserve) } : {}),
+    ...(form.stopsAtReserve === stopsNow(provider) ? {} : { stopAtReserve: form.stopsAtReserve }),
   };
 };
 

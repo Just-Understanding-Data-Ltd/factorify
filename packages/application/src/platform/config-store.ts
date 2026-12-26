@@ -9,12 +9,19 @@ import {
   renderDocumentedConfigToml,
   setProviderPacingInConfigToml,
   setProviderReserveInConfigToml,
+  setStopAtReserveInConfigToml,
   upsertQueueInConfigToml,
   type FactorifyConfig,
   type FactorifyQueueConfig,
   type ReadConfig,
 } from "@factorify/config";
 import { type ControlPlaneError, refuse } from "@factorify/runtime";
+
+/** What of a provider's reserve is to change. A reserve of null is the one for all. */
+export interface ProviderReserveChange {
+  readonly reserveFloorPct?: number | null;
+  readonly stopAtReserve?: boolean;
+}
 
 export interface ConfigStore {
   readonly configPath: string;
@@ -29,8 +36,8 @@ export interface ConfigStore {
   readonly addProviderToToml: (providerId: string) => Effect.Effect<void, ControlPlaneError>;
   /** Take out the block of a provider that was removed. */
   readonly removeProviderFromToml: (providerId: string) => Effect.Effect<void, ControlPlaneError>;
-  /** Set the reserve of one provider in config.toml, or with null leave it to the one for all, for the next step on. */
-  readonly setProviderReserve: (providerId: string, reserveFloorPct: number | null) => Effect.Effect<void, ControlPlaneError>;
+  /** Set the reserve of one provider in config.toml, or with null leave it to the one for all, and whether it is still asked then, for the next step on. */
+  readonly setProviderReserve: (providerId: string, reserve: ProviderReserveChange) => Effect.Effect<void, ControlPlaneError>;
   /** Turn provider pacing on or off in config.toml, and change its reserve when given, for the next run on. Nothing changes when the file cannot be written. */
   readonly setProviderPacing: (enabled: boolean, reserveFloorPct?: number) => Effect.Effect<void, ControlPlaneError>;
 }
@@ -71,8 +78,11 @@ export const createConfigStore = (configPath: string): Effect.Effect<ConfigStore
           change(`"${providerId}" gets no block in config.toml`, (toml) => addProviderToConfigToml(toml, providerId)),
         removeProviderFromToml: (providerId: string) =>
           change(`The block of "${providerId}" stays in config.toml`, (toml) => removeProviderFromConfigToml(toml, providerId)),
-        setProviderReserve: (providerId: string, reserveFloorPct: number | null) =>
-          change(`The reserve of "${providerId}" stays as it was, because config.toml cannot be written`, (toml) => setProviderReserveInConfigToml(toml, providerId, reserveFloorPct)),
+        setProviderReserve: (providerId: string, { reserveFloorPct, stopAtReserve }: ProviderReserveChange) =>
+          change(`The reserve of "${providerId}" stays as it was, because config.toml cannot be written`, (toml) => {
+            const withFloor = reserveFloorPct === undefined ? toml : setProviderReserveInConfigToml(toml, providerId, reserveFloorPct).toml;
+            return stopAtReserve === undefined ? { toml: withFloor, ...readFactorifyConfigToml(withFloor) } : setStopAtReserveInConfigToml(withFloor, providerId, stopAtReserve);
+          }),
         setProviderPacing: (enabled: boolean, reserveFloorPct?: number) =>
           change(`Pacing stays ${reading.config.providerPacing.enabled ? "on" : "off"}, because config.toml cannot be written`, (toml) =>
             setProviderPacingInConfigToml(toml, enabled, reserveFloorPct),

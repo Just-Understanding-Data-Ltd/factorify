@@ -1,7 +1,7 @@
 /** The agents of a factory as an arm sets them: what may be chosen for each, and the arm's config after a choice. */
 import { ARM_MARKS, ArmRoleSchema } from "@factorify/application/control-plane/schemas";
 import { findModel, type OptionDescriptor, type ProviderModel, REASONING_LEVELS, type ReasoningLevel } from "@factorify/provider-core/model";
-import { type AgentChoice, type Answerer, type AskedAgent, isTurnedAway } from "@factorify/sdk/protocol";
+import { type AgentChoice, type Answerer, type AskedAgent, isAtReserveSignature, isTurnedAway } from "@factorify/sdk/protocol";
 import { AgentSettings, choose, type NamedAgent } from "@factorify/sdk/settings";
 import { Option, Result, Schema } from "effect";
 import type { BanditArmRow, ProviderCredentialView } from "./types";
@@ -19,8 +19,8 @@ const fallbackDetails = (fallbacks: ReadonlyArray<Answerer> = []): ReadonlyArray
 
 /** What kept an agent from answering, in words. */
 export const whyNot = (signature: string): string => {
+  if (isAtReserveSignature(signature)) return "was down to its reserve";
   if (isTurnedAway(signature)) return "had no room left";
-  if (signature.startsWith("provider_reserve_")) return "was down to its reserve";
   return signature === "agent_signed_out" ? "was signed out" : `failed with ${signature}`;
 };
 

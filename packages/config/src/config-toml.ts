@@ -61,10 +61,10 @@ const renderPacingTable = ({ enabled, reserveFloorPct, maxBoostMultiplier, minTh
 /** Stands where a provider's own reserve would. */
 const NO_OWN_RESERVE = "# reserve_floor_pct = 20  # as [provider_pacing] says, unless it is set here";
 
-const renderProviderBlock = ({ id, reserveFloorPct }: FactorifyProviderConfig): string =>
-  ["[[providers]]", `id = ${quoteToml(id)}`, reserveFloorPct === null ? NO_OWN_RESERVE : `reserve_floor_pct = ${reserveFloorPct}`].join("\n");
+const renderProviderBlock = ({ id, reserveFloorPct, stopAtReserve }: FactorifyProviderConfig): string =>
+  ["[[providers]]", `id = ${quoteToml(id)}`, ...(stopAtReserve ? ["stop_at_reserve = true"] : []), reserveFloorPct === null ? NO_OWN_RESERVE : `reserve_floor_pct = ${reserveFloorPct}`].join("\n");
 
-const EXAMPLE_PROVIDER = renderProviderBlock({ id: "claude", reserveFloorPct: 20 }).replace(/^/gm, "# ");
+const EXAMPLE_PROVIDER = renderProviderBlock({ id: "claude", reserveFloorPct: 20, stopAtReserve: false }).replace(/^/gm, "# ");
 
 const EXAMPLE_MACHINE = renderMachineBlock({ name: "builder", ssh: "me@builder", folder: "~/factorify", verticals: ["my-work"] }).replace(/^/gm, "# ");
 
@@ -139,6 +139,7 @@ export const renderDocumentedConfigToml = (
     "",
     "# Providers: what holds for one alone. One that you add on the Providers page or through the API gets its block here",
     "# by itself, and a change of its reserve there is written to it. id is the one that the Providers page shows.",
+    "# With stop_at_reserve = true it is not asked at all once only its reserve is left: a step that has nobody else waits.",
     cfg.providers.length > 0 ? cfg.providers.map(renderProviderBlock).join("\n\n") : EXAMPLE_PROVIDER,
     "",
     "[adaptive_queues]",
@@ -286,7 +287,7 @@ export const readFactorifyConfigToml = (tomlText: string): ReadConfig => {
     const id = block.needed("id");
     if (id === undefined) continue;
     if (providers.delete(id)) block.warn("id", `= "${id}" is there already, further up. Only this block counts.`);
-    providers.set(id, { id, reserveFloorPct: block.own("reserve_floor_pct", `[${PACING_TABLE}]`, RESERVE_RANGE) });
+    providers.set(id, { id, reserveFloorPct: block.own("reserve_floor_pct", `[${PACING_TABLE}]`, RESERVE_RANGE), stopAtReserve: block.flag("stop_at_reserve", false) });
     providerLines.set(id, block.lineOf("id") ?? 1);
   }
 
@@ -470,14 +471,14 @@ const reading = (toml: string): { readonly toml: string } & ReadConfig => ({ tom
 
 /** Adds the [[providers]] block of a provider that was registered, unless it has one. */
 export const addProviderToConfigToml = (existingToml: string, id: string): { readonly toml: string } & ReadConfig =>
-  reading(providerBlockIn(existingToml, id) ? existingToml : withTables(existingToml, renderProviderBlock({ id, reserveFloorPct: null }), eolOf(existingToml)));
+  reading(providerBlockIn(existingToml, id) ? existingToml : withTables(existingToml, renderProviderBlock({ id, reserveFloorPct: null, stopAtReserve: false }), eolOf(existingToml)));
 
 /** Sets the reserve of one provider, or with null leaves it to [provider_pacing] again. Only that line changes, or its block is added. */
 export const setProviderReserveInConfigToml = (existingToml: string, id: string, reserveFloorPct: number | null): { readonly toml: string } & ReadConfig => {
   const eol = eolOf(existingToml);
   const reserve = reserveFloorPct === null ? null : RESERVE_RANGE(reserveFloorPct);
   const block = providerBlockIn(existingToml, id);
-  if (!block) return reading(reserve === null ? existingToml : withTables(existingToml, renderProviderBlock({ id, reserveFloorPct: reserve }), eol));
+  if (!block) return reading(reserve === null ? existingToml : withTables(existingToml, renderProviderBlock({ id, reserveFloorPct: reserve, stopAtReserve: false }), eol));
   const lines = existingToml.split(/\r?\n/);
   // Of a setting that is written more than once, the last one counts.
   const written = block.settings.filter(({ key }) => key === "reserve_floor_pct");
@@ -488,6 +489,19 @@ export const setProviderReserveInConfigToml = (existingToml: string, id: string,
   }
   if (counts) lines.splice(counts.line - 1, 1, withValue(lines[counts.line - 1] ?? "", String(reserve)));
   else lines.splice(block.lastLine, lines[block.lastLine] === NO_OWN_RESERVE ? 1 : 0, `reserve_floor_pct = ${reserve}`);
+  return reading(lines.join(eol));
+};
+
+/** Says whether a provider is still asked once only its reserve is left. Only that line changes, or its block is added. */
+export const setStopAtReserveInConfigToml = (existingToml: string, id: string, stopAtReserve: boolean): { readonly toml: string } & ReadConfig => {
+  const eol = eolOf(existingToml);
+  const block = providerBlockIn(existingToml, id);
+  const written = block?.settings.filter(({ key }) => key === "stop_at_reserve").at(-1);
+  if (!written && !stopAtReserve) return reading(existingToml);
+  if (!block) return reading(withTables(existingToml, renderProviderBlock({ id, reserveFloorPct: null, stopAtReserve }), eol));
+  const lines = existingToml.split(/\r?\n/);
+  if (written) lines.splice(written.line - 1, 1, withValue(lines[written.line - 1] ?? "", String(stopAtReserve)));
+  else lines.splice(block.lastLine, 0, "stop_at_reserve = true");
   return reading(lines.join(eol));
 };
 

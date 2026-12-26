@@ -64,6 +64,7 @@ it.each<[string, PlaneEvent["payload"], string | undefined]>([
   ["wake", {}, "goes on"],
   ["release", { reason: "step_needs_another_worker" }, 'is handed on: "write" needs another worker'],
   ["release", { reason: "wait_answered" }, undefined],
+  ["release", { reason: "provider_at_reserve" }, `waits at "write": only the reserve of its agent is left`],
   ["release", { reason: "spend_cap_reached" }, `is put off: today's spend cap leaves too little for "write"`],
   ["release", {}, "is queued again: w1 let go of it"],
   ["reclaim", {}, "is queued again: w1 went away"],

@@ -59,6 +59,8 @@ export interface TestHostOptions {
   readonly takeRoom?: StepHost["takeRoom"];
   /** Whether a model's provider is down to its reserve. None is by default. */
   readonly atReserve?: (who: Answerer) => boolean;
+  /** Whether it is to stop there, as with `stop_at_reserve`. None is by default. */
+  readonly stopsAtReserve?: (who: Answerer) => boolean;
 }
 
 const answered = <A>(answer: Answer<A>): Effect.Effect<A, StepError> => (Effect.isEffect(answer) ? answer : Effect.succeed(answer));
@@ -107,6 +109,7 @@ export const testHost = (options: TestHostOptions = {}): StepHost => {
       addCost: report.addCost,
       folder: "/test-run",
       ...(options.atReserve ? { isAtReserve: (who) => Effect.sync(() => options.atReserve?.(who) === true) } : {}),
+      ...(options.stopsAtReserve ? { stopsAtReserve: (who) => Effect.sync(() => options.stopsAtReserve?.(who) === true) } : {}),
       askAgent: (ask) => {
         // A worker that has the agent answers all the same, but keeps no place for it: more would be at work than its queue allows.
         // A fallback answers in the place that the step has for the one it stands in for.

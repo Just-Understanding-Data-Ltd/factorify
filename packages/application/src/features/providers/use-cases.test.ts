@@ -155,7 +155,7 @@ describe("what config.toml says of a provider", () => {
     expect(provider.reserve).toEqual({ floorPct: 20, isOwn: true, isKept: false });
     expect(yield* reserve("codex")).toMatchObject({ floorPct: 5, isOwn: false });
     expect(written()).toMatch(/\n\[\[providers\]\]\nid = "claude"\nreserve_floor_pct = 20\n/);
-    expect((yield* createConfigStore(path)).getConfig().providers).toEqual([{ id: "claude", reserveFloorPct: 20 }]);
+    expect((yield* createConfigStore(path)).getConfig().providers).toEqual([{ id: "claude", reserveFloorPct: 20, stopAtReserve: false }]);
     expect(auditFor("claude")).toEqual(["provider.updated", "provider.reserve_set"]);
 
     yield* updateProvider.run(deps, { providerId: "claude", defaultModel: "opus" });
@@ -165,6 +165,17 @@ describe("what config.toml says of a provider", () => {
     expect(yield* failureCode(updateProvider.run(deps, { providerId: "missing", reserveFloorPct: 20 }))).toBe("not_found");
     expect(written()).not.toContain("missing");
     expect(yield* failureCode(execute(deps, "providers.update", { providerId: "claude", reserveFloorPct: 100 }))).toBe("bad_request");
+  }));
+
+  // @spec INV-DISPATCH-115
+  it.effect("can be one that nobody may use, by itself or with its size, and at once", () => Effect.gen(function* () {
+    const { deps, auditFor, reserve, written } = yield* withFile();
+    const both = yield* updateProvider.run(deps, { providerId: "claude", reserveFloorPct: 60, stopAtReserve: true });
+    expect(both.provider.reserve).toEqual({ floorPct: 60, isOwn: true, isKept: false, stops: true });
+    expect(written()).toMatch(/\nid = "claude"\n(?:.*\n)?stop_at_reserve = true\n/);
+    yield* updateProvider.run(deps, { providerId: "claude", stopAtReserve: false });
+    expect(yield* reserve("claude")).toEqual({ floorPct: 60, isOwn: true, isKept: false });
+    expect(auditFor("claude").filter((action) => action === "provider.reserve_set")).toHaveLength(2);
   }));
 
   // @spec INV-DISPATCH-115

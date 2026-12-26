@@ -132,6 +132,7 @@ min_throttle_multiplier = 0.25  # the least
 [[providers]]                   # one block for each provider that differs
 id = "claude"                   # as the Providers page shows it
 reserve_floor_pct = 20          # its own reserve, from 0 to 95
+stop_at_reserve = false         # true: nobody uses that reserve
 ```
 
 - **The numbers come by themselves.** Workers ask the agents on their machine what is left, every ten minutes, which costs nothing. An agent that uses a key has no limits. When no worker has told of an agent for an hour, its arms are chosen as without pacing.
@@ -140,6 +141,7 @@ reserve_floor_pct = 20          # its own reserve, from 0 to 95
 - **Each provider can have its own reserve.** A provider that you add on the Providers page or with `providers.create` gets its `[[providers]]` block by itself, with the reserve commented out: it goes by the one in `[provider_pacing]` until you set it. Set it in the file, which counts after a restart, or at once on the Providers page or with `pnpm factorify cp providers.update --providerId claude --reserveFloorPct 20`, which write it to the file. A block for a provider that does not exist is named in the log and on the dashboard.
 - **An arm is left out** once `reserve_floor_pct` or less is left of such a limit, as long as another arm can be chosen. A queue never stops for it.
 - **Agents with fallbacks hand over early.** Once `reserve_floor_pct` or less is left of a limit that an agent's model uses, a step asks the first [fallback](WORKFLOWS.md#when-a-model-has-no-room-left) with room above its own reserve instead, without starting the first one. When every fallback is down to its reserve too, the first one is still asked.
+- **A reserve can be kept for good.** With `stop_at_reserve = true` in its block, a provider is not asked at all once only its reserve is left, also by an arm that a run names. A step asks a fallback that may be asked, or else its run waits: it looks again every half hour, uses up none of its tries, and its page says what it waits for. Use it where something else needs the rest of the subscription, such as a second Factorify. What is left is asked every ten minutes, so work that is under way may still use a little of it. When no worker has told of it for an hour, nothing is held back.
 - **An arm that a push, a schedule, a webhook or a run names** is never changed.
 
 The Bandits page shows what is left of each limit, when it starts again and what pacing does about it.

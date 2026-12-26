@@ -140,6 +140,33 @@ it.effect.each([
   expect(yield* second.finishStep("film", failed("broke"), { retryable: true })).toMatchObject({ next: afterOne });
 }).pipe(Effect.ensuring(Effect.sync(() => vi.useRealTimers()))));
 
+// @spec INV-WF-171
+it.effect("holds a run whose agent is down to a reserve that is kept for as long as that takes, and looks again every half hour", () => Effect.gen(function* () {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(T0);
+  const t = yield* openWorkflowTest(withTries(2, NO_CAP));
+  yield* t.push("r1");
+  const kept = { signature: "provider_reserve_claude", message: "Only the reserve is left" };
+  // Two days, which is longer than a run may wait for a provider that has no room.
+  for (let look = 0; look < 96; look++) {
+    const attempt = yield* t.take("r1");
+    yield* attempt.startStep("draw");
+    expect(yield* attempt.finishStep("draw", failed(kept.signature, kept.message), { retryable: true })).toEqual({ next: "retry" });
+    expect(yield* attempt.retry("draw", kept)).toBe("queued");
+    later(29 * 60_000);
+    expect(yield* t.claim()).toBeNull();
+    later(60_000);
+  }
+  // It has both of its tries still.
+  for (const next of ["retry", "continue"]) {
+    const attempt = yield* t.take("r1");
+    yield* attempt.startStep("draw");
+    expect(yield* attempt.finishStep("draw", failed("broke"), { retryable: true })).toMatchObject({ next });
+    if (next === "retry") yield* attempt.retry("draw", { signature: "broke", message: "Broke" });
+    later(3_600_000);
+  }
+}).pipe(Effect.ensuring(Effect.sync(() => vi.useRealTimers()))));
+
 // @spec INV-DISPATCH-071
 it.effect("counts the try of a step that had paid for something by then, or it would buy that again every day", () => Effect.gen(function* () {
   vi.useFakeTimers({ toFake: ["Date"] });

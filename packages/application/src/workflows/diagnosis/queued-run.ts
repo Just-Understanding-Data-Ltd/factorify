@@ -5,7 +5,7 @@ import { listProviderIds } from "@domains/agents";
 import { attemptsUsed, endedAttempts, type FactoryRunRow } from "@domains/factory-runs";
 import { queueFor, type Worker } from "@domains/hosts";
 import { attempt } from "@factorify/runtime";
-import { NO_ROOM } from "@factorify/sdk/protocol";
+import { AT_RESERVE, isAtReserveSignature, NO_ROOM } from "@factorify/sdk/protocol";
 import { agentCapability } from "@factorify/sdk/settings";
 import { claimLimits } from "../claim-rules";
 import type { ClaimExplanation } from "../dispatch";
@@ -17,9 +17,17 @@ import { BRING_WORKFLOW, factoryStopped, isDraining, lastHeardFrom, layerFailed,
 
 const retry = (deps: Pick<ControlPlaneDeps, "db">, run: FactoryRunRow, retryAt: string, config: FactorifyConfig, now: number) =>
   attempt("read the attempts of a run", (): Finding => {
-    const last = endedAttempts(deps.db.orm, run.id).at(-1);
+    const attempts = endedAttempts(deps.db.orm, run.id);
+    const last = attempts.at(-1);
     const { errorSignature: signature, paid = false } = last?.failure ?? {};
     const { used, noRoomSince } = attemptsUsed(deps.db.orm, run.id, { at: new Date(now).toISOString() });
+    if (signature !== undefined && isAtReserveSignature(signature)) {
+      const provider = signature.slice(AT_RESERVE.length);
+      const text = `It waits until more than the reserve of ${provider} is left, because stop_at_reserve in config.toml keeps that. The run looks again in ${duration(Date.parse(retryAt) - now)}. That uses up none of its tries.`;
+      const before = attempts.map(({ failure }) => failure?.errorSignature === signature).lastIndexOf(false);
+      const since = attempts[before + 1]?.endedAt;
+      return { code: "provider_at_reserve", text, ...(since === undefined ? {} : { since }), until: retryAt };
+    }
     if (noRoomSince !== undefined && signature?.startsWith(NO_ROOM) && !paid) {
       const since = new Date(noRoomSince).toISOString();
       const said = errorText(last?.failure?.errorMessage, signature);

@@ -15546,6 +15546,12 @@
               },
               "isKept": {
                 "type": "boolean"
+              },
+              "stops": {
+                "type": "boolean",
+                "enum": [
+                  true
+                ]
               }
             },
             "required": [
@@ -15809,6 +15815,9 @@
                 "type": "null"
               }
             ]
+          },
+          "stopAtReserve": {
+            "type": "boolean"
           }
         },
         "required": []
@@ -17610,11 +17619,15 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "stopAtReserve": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
                     "id",
-                    "reserveFloorPct"
+                    "reserveFloorPct",
+                    "stopAtReserve"
                   ],
                   "additionalProperties": true
                 }
@@ -29257,7 +29270,7 @@
           "Providers"
         ],
         "summary": "Change a provider's name, auth mode, key, paths, base URL, default model or reserve, or turn it off.",
-        "description": "`reserveFloorPct` is the percentage of each of its limits that is kept back while provider pacing is on. It is written to its `[[providers]]` block in config.toml and counts at once. `null` leaves it to `[provider_pacing]` again. For operators: needs the operator token when the control plane has one.",
+        "description": "`reserveFloorPct` is the percentage of each of its limits that is kept back while provider pacing is on. It is written to its `[[providers]]` block in config.toml and counts at once. `null` leaves it to `[provider_pacing]` again. With `stopAtReserve` the provider is not asked at all once only its reserve is left: a step that has nobody else waits, and uses up none of its tries. For operators: needs the operator token when the control plane has one.",
         "security": [
           {
             "operatorBearer": []

@@ -81,13 +81,15 @@ import {
   type FinishStepReply,
   firstTryOf,
   HUMAN_APPROVAL_SIGNAL,
-  isRefusedForToday,
+  isAtReserveSignature,
+  isHeldBack,
   type LeaveRunInput,
   type LeaveRunReply,
   MAX_ENTRY_VALUE_CHARS,
   MAX_TIMER_MS,
   type OpenRun,
   type OpenRunInput,
+  RESERVE_PAUSE_MS,
   type StartStepInput,
   type StartStepReply,
   stepOfEntry,
@@ -290,7 +292,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
             const paid = hadCost(orm, { runId, attempt, stageId: name });
             const { used } = attemptsUsed(orm, runId, { at, signature, paid });
             // The step would buy again what it had paid for before the cap refused it, so that uses up a try.
-            const mayRetry = (isRefusedForToday(signature) && !paid) || used < deps.getConfig().retry.maxAttempts;
+            const mayRetry = (isHeldBack(signature) && !paid) || used < deps.getConfig().retry.maxAttempts;
             if (mayRetry) return { reply: { next: "retry" }, ...(noteRetry(orm, row, at) ? { reported: run } : {}) };
           }
           const made = input.outcome.ok ? recordExternalRefs(orm, refs, { runId, factoryId: run.factory_id, stepName: name, at }) : [];
@@ -517,8 +519,8 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
         if (pendingCancelRequest(orm, runId) !== undefined) {
           return { complete: { runId, attempt, stageId, ok: false, durationMs: 0, errorSignature: "cancelled" } };
         }
-        const isForToday = because.reason === "retry" && isRefusedForToday(because.error.signature);
-        if (because.reason === "retry" && !isForToday) {
+        const isHeld = because.reason === "retry" && isHeldBack(because.error.signature);
+        if (because.reason === "retry" && !isHeld) {
           const { signature: errorSignature, message: errorMessage } = because.error;
           return { complete: { runId, attempt, stageId, ok: false, retryable: true, durationMs: 0, errorSignature, errorMessage } };
         }
@@ -552,7 +554,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
           reason: string,
           needs: string | null,
           more: { readonly not_before?: string; readonly last_error?: string } = {},
-          /** What uses up a try. */
+          /** Why it was let go. It uses up a try when it was paid for. */
           failure?: AttemptFailure,
         ): LeaveDecision => {
           const queued = transitionRun(orm, {
@@ -566,21 +568,26 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
             at,
             event: { stageId, workerId },
           });
-          return { status: "queued", events: [...transitionEvents(queued), ...(failure ? close("retried", failure) : close("handed_on"))], reviews: [] };
+          return { status: "queued", events: [...transitionEvents(queued), ...close(failure?.paid ? "retried" : "handed_on", failure)], reviews: [] };
         };
         if (because.reason === "retry") {
+          const { signature: errorSignature, message: errorMessage } = because.error;
+          const paid = hadCost(orm, { runId, attempt, stageId });
+          if (isAtReserveSignature(errorSignature)) {
+            const again = new Date(Date.parse(at) + RESERVE_PAUSE_MS).toISOString();
+            return requeue("provider_at_reserve", null, { last_error: errorMessage, not_before: again }, { errorSignature, errorMessage, paid });
+          }
           // The claim holds the run while the cap is spent, and lets it go on when a person raises it. When a
           // little is left, too little for this call, only the day after the one it was refused on helps.
           const { spendLimit: left } = runSpendCaps(orm, run, deps.getConfig(), at);
           const isSpent = left !== undefined && left.millicents <= run.cost_millicents;
           const refusedOn = utcDayStart(new Date(findEntry(orm, runId, stageId)?.started_at ?? at));
           const nextDay = new Date(Date.parse(refusedOn) + DAY_MS).toISOString();
-          const { signature: errorSignature, message: errorMessage } = because.error;
           return requeue(
             "spend_cap_reached",
             null,
             { last_error: errorMessage, ...(isSpent ? {} : { not_before: nextDay }) },
-            hadCost(orm, { runId, attempt, stageId }) ? { errorSignature, errorMessage, paid: true } : undefined,
+            paid ? { errorSignature, errorMessage, paid } : undefined,
           );
         }
 

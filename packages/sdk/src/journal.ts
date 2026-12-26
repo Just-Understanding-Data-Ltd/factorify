@@ -126,6 +126,8 @@ export interface StepTools {
   readonly askAgent: (ask: AgentAsk) => Effect.Effect<AgentReply, StepError>;
   /** Whether a provider's model is down to its configured reserve, so a fallback with room answers instead. */
   readonly isAtReserve?: (who: Answerer) => Effect.Effect<boolean>;
+  /** Whether it is down to a reserve that nobody may use, so it is not asked at all. */
+  readonly stopsAtReserve?: (who: Answerer) => Effect.Effect<boolean>;
   readonly runCommand: (run: CommandRun) => Effect.Effect<string, StepError>;
   /** Have a model make a file. Repeated after a crash, it collects the job that was paid for. */
   readonly generateMedia: (request: MediaRequest, options?: { readonly timeoutSec?: number | undefined }) => Effect.Effect<MadeMedia, StepError>;

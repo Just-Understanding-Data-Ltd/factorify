@@ -57,18 +57,19 @@ export const makeStepHost = (job: {
       Effect.orElseSucceed(() => cachedLimits?.providers ?? []),
     );
   });
-  /** Whether only the reserve is left of a limit that this answerer's model uses up. */
-  const isAtReserve = (who: Answerer): Effect.Effect<boolean> =>
+  /** The reserve of who would answer, when no more than that is left of a limit that its model uses up. */
+  const reserveLeft = (who: Answerer) =>
     Effect.map(providerLimits, (providers) => {
       const provider = providers.find(({ providerId }) => providerId === who.instanceId);
       const reserve = provider?.reserve;
-      if (!reserve?.isKept || !provider?.remaining?.isCurrent) return false;
+      if (!reserve?.isKept || !provider?.remaining?.isCurrent) return undefined;
       const model = who.model ?? provider.defaultModel ?? undefined;
       const offered = provider.offered?.models ?? [];
-      return provider.remaining.limits
-        .filter((limit) => countsTowards(limit, model, offered))
-        .some(({ remainingPct }) => remainingPct <= reserve.floorPct);
+      const isLow = provider.remaining.limits.some((limit) => countsTowards(limit, model, offered) && limit.remainingPct <= reserve.floorPct);
+      return isLow ? reserve : undefined;
     });
+  const isAtReserve = (who: Answerer): Effect.Effect<boolean> => Effect.map(reserveLeft(who), (reserve) => reserve !== undefined);
+  const stopsAtReserve = (who: Answerer): Effect.Effect<boolean> => Effect.map(reserveLeft(who), (reserve) => reserve?.stops === true);
 
   const toolsFor = ({ name, needs, feedback, report, notes }: Parameters<StepHost["tools"]>[0], folder: string): HostTools => {
     const site: WorkSite = { run, stageId: name, holdsGpu: queues.takesGpu(needs), folder, client, runtime, signal, retryBaseMs };
@@ -108,6 +109,7 @@ export const makeStepHost = (job: {
       folder,
       addCost: ({ millicents, providerId }) => record({ costMillicents: millicents, providerId }),
       isAtReserve,
+      stopsAtReserve,
       askAgent: ({ agent, instanceId, model, reasoning, options, prompt, cutOff, thread, standing, timeoutSec, tools }) =>
         Effect.suspend(() => {
           const capability = agentCapability(instanceId);

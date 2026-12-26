@@ -136,15 +136,16 @@ export const clearProviderApiKey = useCase({
 export const updateProvider = useCase({
   ...contract.updateProvider,
   deps: ["providerCredentials", "configStore", "auditLog", "bus"],
-  run: (deps, { providerId, reserveFloorPct, ...changes }) =>
+  run: (deps, { providerId, reserveFloorPct, stopAtReserve, ...changes }) =>
     Effect.gen(function* () {
       const provider = yield* deps.providerCredentials.updateProvider(providerId, changes);
       if (!provider) return yield* providerNotFound();
       const { authMode, hasApiKey } = provider;
       yield* changed(deps, "updated", providerId, { authMode, hasApiKey, apiKeyUpdated: Boolean(changes.apiKey?.trim()) });
-      if (reserveFloorPct !== undefined) {
-        yield* deps.configStore.setProviderReserve(providerId, reserveFloorPct);
-        yield* changed(deps, "reserve_set", providerId, { reserveFloorPct });
+      if (reserveFloorPct !== undefined || stopAtReserve !== undefined) {
+        const reserve = { ...(reserveFloorPct === undefined ? {} : { reserveFloorPct }), ...(stopAtReserve === undefined ? {} : { stopAtReserve }) };
+        yield* deps.configStore.setProviderReserve(providerId, reserve);
+        yield* changed(deps, "reserve_set", providerId, reserve);
       }
       return { provider: shown(deps, provider) };
     }),

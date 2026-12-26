@@ -512,7 +512,7 @@ invariants:
     subsystem: pacing
     test_ref: packages/application/src/features/bandits/pacing.test.ts
   - id: INV-DISPATCH-115
-    rule: "A provider's reserve shall be the one of its [[providers]] block in config.toml, or else the one of [provider_pacing]. When an operator sets it, the control plane shall write it to that block and go by it from the next step on, without a restart, and change no other provider's. A provider shall get its block when it is registered, and lose it when it is removed."
+    rule: "A provider's reserve shall be the one of its [[providers]] block in config.toml, or else the one of [provider_pacing]. When an operator sets it, the control plane shall write it to that block and go by it from the next step on, without a restart, and change no other provider's. A provider shall get its block when it is registered, and lose it when it is removed. The block also says whether the provider stops at its reserve, which an operator sets in the same way."
     enforcement: integration_test
     subsystem: pacing
     test_ref: packages/application/src/features/providers/use-cases.test.ts
