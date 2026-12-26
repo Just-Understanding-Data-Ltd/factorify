@@ -1,6 +1,7 @@
 import { Layer } from "effect";
 import { BanditsQueriesLayer } from "@wb/features/bandits/queries";
 import { BenchmarksQueriesLayer } from "@wb/features/benchmarks/queries";
+import { CleanupsQueriesLayer } from "@wb/features/cleanups/queries";
 import { DashboardQueriesLayer } from "@wb/features/dashboard/queries";
 import { FactoriesQueriesLayer } from "@wb/features/factories/queries";
 import { NotificationsQueriesLayer } from "@wb/features/notifications/queries";
@@ -17,6 +18,7 @@ export const WorkbenchServicesLayer = Layer.mergeAll(
   SharedQueriesLayer,
   BanditsQueriesLayer,
   BenchmarksQueriesLayer,
+  CleanupsQueriesLayer,
   DashboardQueriesLayer,
   FactoriesQueriesLayer,
   NotificationsQueriesLayer,
