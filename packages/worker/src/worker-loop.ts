@@ -6,18 +6,15 @@ import {
   type AttemptAbortReason,
   leaseRenewalAbort,
   nextRenewDelayMs,
-  runFoldersOf,
   SHUTDOWN_SIGNATURE,
   shutdownBudget,
   type WorkerQueue,
   workerQueueText,
 } from "@factorify/application/control-plane/worker";
-import { DEFAULT_AGENT_WORKSPACE_ROOT } from "./agent-bridge";
 import { createWorkerOAuthManager } from "./oauth-driver";
 import type { ExecutionOutcome, WorkerRuntimeConfig } from "./runtime-config";
 import { makeMachineAwake } from "./machine-awake";
 import { openMachineShare } from "./machine-share";
-import { SCRATCH_MAX_AGE_MS, sweepStaleScratch } from "./scratch-sweep";
 import { makeQueueKeeper } from "./queue-keeper";
 import type { runWorkflow, WorkflowRegistry } from "@factorify/sdk/engine";
 import { makeHostLoadReader } from "./telemetry";
@@ -154,6 +151,7 @@ export const startWorker = (opts: WorkerLoopOptions) =>
               gpuBusy: load.gpuBusy,
               gpuMemoryFull: load.gpuMemoryFull,
               gpuMemoryTotalGb: load.gpuMemoryTotalGb,
+              diskTotalGb: load.diskTotalGb,
               ...(Object.keys(unready).length > 0 ? { unready } : {}),
             },
           });
@@ -402,21 +400,6 @@ export const startWorker = (opts: WorkerLoopOptions) =>
       void runPromise(pollOnce());
     }, opts.pollIntervalMs);
 
-    // A run's folder is removed once nothing has touched it for a week, so the disk cannot fill up. So is that of a
-    // control plane whose worker has gone from this machine, with all its runs.
-    const swept = [runFoldersOf(DEFAULT_AGENT_WORKSPACE_ROOT, opts.controlPlaneUrl), DEFAULT_AGENT_WORKSPACE_ROOT];
-    const sweepScratch = () =>
-      runPromise(
-        Effect.sync(() => sweepStaleScratch(swept, SCRATCH_MAX_AGE_MS, Date.now())).pipe(
-          Effect.tap((removed) =>
-            removed.length > 0 ? Effect.log(`Removed ${removed.length} old run folders`) : Effect.void,
-          ),
-          Effect.catchDefect((defect) => Effect.logWarning("Scratch sweep failed", String(defect))),
-        ),
-      );
-    void sweepScratch();
-    const sweepTimer = setInterval(() => void sweepScratch(), 6 * 3600 * 1000);
-
     /** Wait until no more than this many jobs are in flight, or the time is up. */
     const untilAtMost = (count: () => number, deadlineMs: number) =>
       Effect.gen(function* () {
@@ -437,7 +420,6 @@ export const startWorker = (opts: WorkerLoopOptions) =>
         Effect.gen(function* () {
           draining = true;
           clearInterval(pollTimer);
-          clearInterval(sweepTimer);
           stopAside.abort();
           oauthManager.stopAll();
           clearInterval(heartbeatTimer);

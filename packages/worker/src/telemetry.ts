@@ -22,12 +22,13 @@ const freeOnMac = (said: string | undefined): number | undefined => {
   return (pages("free") + pages("inactive") + pages("speculative")) * pageSize;
 };
 
-const freeOnDisk = (): number => {
+/** What the disk holds, or nothing when it cannot be read: a disk that was not measured must not look full. */
+const diskSpace = (): { readonly diskFreeGb?: number; readonly diskTotalGb?: number } => {
   try {
-    const { bavail, bsize } = statfsSync("/");
-    return bavail * bsize;
+    const { bavail, blocks, bsize } = statfsSync("/");
+    return { diskFreeGb: toGb(bavail * bsize), diskTotalGb: toGb(blocks * bsize) };
   } catch {
-    return 0;
+    return {};
   }
 };
 
@@ -43,7 +44,7 @@ const makeMemoryAndDiskReader = () => {
       ramFreeGb: toGb(lastOnMac ?? freemem()),
       ramTotalGb: toGb(totalmem()),
       swapUsedMb: parseSwapUsedMb(swap ?? textIn("/proc/meminfo") ?? ""),
-      diskFreeGb: toGb(freeOnDisk()),
+      ...diskSpace(),
     };
   });
 };
@@ -59,7 +60,7 @@ const cpuTimes = () => {
 };
 
 /** Reads the host's load; the processor's share is what it did since the last reading. `drm` is where Linux describes its GPUs. */
-export const makeHostLoadReader = (drm?: string): Effect.Effect<HostLoad & { readonly diskFreeGb: number }> => {
+export const makeHostLoadReader = (drm?: string): Effect.Effect<HostLoad & { readonly diskFreeGb?: number; readonly diskTotalGb?: number }> => {
   let before = cpuTimes();
   return Effect.map(Effect.all([makeMemoryAndDiskReader(), makeGpuLoadReader(drm)], { concurrency: "unbounded" }), ([memoryAndDisk, gpu]) => {
     const now = cpuTimes();

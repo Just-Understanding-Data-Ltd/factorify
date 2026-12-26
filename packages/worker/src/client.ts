@@ -32,7 +32,7 @@ import {
   type WorkerOAuthReport,
 } from "@factorify/application/control-plane/worker";
 
-const { enrichments, events, providers, runTranscripts, sessions, supervisors, workers } = controlPlaneContracts;
+const { cleanups, enrichments, events, providers, runTranscripts, sessions, supervisors, workers } = controlPlaneContracts;
 
 export class WorkerClientError extends Data.TaggedError("WorkerClientError")<{
   /** The use case that was called, or what was done with a file. */
@@ -228,6 +228,9 @@ export const makeControlPlaneClient = (cfg: {
     recordChange: (change: InputOf<typeof supervisors.recordChange>) => ask(supervisors.recordChange, { workerId, ...change }),
     makeRunAgain: (again: InputOf<typeof supervisors.makeRunAgain>) => send(supervisors.makeRunAgain, { workerId, ...again }),
     tellPerson: (notice: InputOf<typeof supervisors.tellPerson>) => send(supervisors.tellPerson, { workerId, ...notice }),
+
+    /** Of these runs, those whose folders a clean-up that this worker holds may remove: over with all their tree, or unknown. */
+    settledRuns: (held: RunHeld, runIds: ReadonlyArray<string>) => Effect.map(ask(cleanups.checkRuns, { workerId, ...held, runIds: [...runIds] }, JOURNAL_TIMEOUT_MS), ({ settled }) => settled),
 
     /** Send a finished file through the control plane, for a worker with nowhere of its own to publish it. */
     uploadFile: (file: {

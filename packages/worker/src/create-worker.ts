@@ -1,16 +1,22 @@
 /** A worker as a value: what a script and `factorify worker start` both start. */
-import { hostname } from "node:os";
-import { type R2S3Config, readWorkerQueues, type WorkerQueueSettings, workerQueueText } from "@factorify/application/control-plane/worker";
+import { homedir, hostname, tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { type R2S3Config, readWorkerQueues, runFoldersOf, type WorkerQueueSettings, workerQueueText } from "@factorify/application/control-plane/worker";
+import { cleanDisk, type CleanupHost, cleanWorktrees, machineCapability } from "@factorify/cleanup";
 import { codeVersion } from "@factorify/config";
 import type { MediaProvider } from "@factorify/media-core";
 import { improveInstructions } from "@factorify/optimizer";
-import type { AnyWorkflow } from "@factorify/sdk";
+import { type AnyWorkflow, StepError } from "@factorify/sdk";
 import { runWorkflow, type WorkflowRegistry, workflowRegistry } from "@factorify/sdk/engine";
 import { workflowKey } from "@factorify/sdk/protocol";
 import { codeCapability, supervise, supervisorIdOf } from "@factorify/supervisor";
 import { Effect, Schema, type Scope } from "effect";
 import { makeOffer } from "./agent-instances";
+import { DEFAULT_AGENT_WORKSPACE_ROOT } from "./agent-bridge";
+import { cleanupHost } from "./cleanup/host";
 import { makeControlPlaneClient, type WorkerClientError } from "./client";
+import { machineFolder, stateFolder } from "./machine-share";
 import { mediaCapabilities } from "./media";
 import { thisHost } from "./oauth-driver";
 import type { SupervisedFactory } from "./supervision/factory-code";
@@ -23,8 +29,14 @@ export class WorkerStartError extends Schema.TaggedError<WorkerStartError>()("Wo
   message: Schema.String,
 }) {}
 
+/** Every worker can do these without being told to; a clean-up only on the machine it is for. */
+const builtInWorkflows = (machine?: CleanupHost): ReadonlyArray<AnyWorkflow> => [improveInstructions, cleanDisk(() => machine), cleanWorktrees(() => machine)];
+
 /** Every worker can do these without being told to. The control plane has runs of them only when it is set to. */
-export const BUILT_IN_WORKFLOWS: ReadonlyArray<AnyWorkflow> = [improveInstructions];
+export const BUILT_IN_WORKFLOWS: ReadonlyArray<AnyWorkflow> = builtInWorkflows();
+
+/** Factorify's own code, which no clean-up looks into. */
+const CODE_FOLDER = fileURLToPath(new URL("../../..", import.meta.url));
 
 /** What a worker takes when nobody says: steps ask for these by name in `needs`. */
 const DEFAULT_QUEUES: WorkerQueueSettings = { "gpu:heavy": 1, "gpu:light": 2, render: 3, "agent-bridge": 4 };
@@ -208,13 +220,41 @@ const workOfSupervisors = (options: WorkerOptions, supervised: ReadonlyArray<Sup
     Effect.catchIf(({ reason }) => reason === "outdated", ({ message }) => Effect.andThen(Effect.logWarning(`No supervisor is started here any more. ${message}`), Effect.never)),
   );
 
+/** The machine of a worker, as its clean-ups use it. */
+const machineOf = (options: WorkerOptions, host: string): CleanupHost => {
+  const client = makeControlPlaneClient({ baseUrl: options.url, bearerToken: options.token ?? "", workerId: options.id ?? workerIdOf(host, options.name) });
+  const own = [
+    DEFAULT_AGENT_WORKSPACE_ROOT,
+    join(tmpdir(), "factorify-harness-home"),
+    join(tmpdir(), "factorify-owed-spend"),
+    dirname(stateFolder("machine")),
+    machineFolder(),
+    join(homedir(), ".config", "factorify"),
+    CODE_FOLDER,
+    ...(options.artifactsRoot ? [options.artifactsRoot] : []),
+  ];
+  return cleanupHost({
+    name: host,
+    runFolders: runFoldersOf(DEFAULT_AGENT_WORKSPACE_ROOT, options.url),
+    workspaces: DEFAULT_AGENT_WORKSPACE_ROOT,
+    ownFolders: own,
+    machineFolder: machineFolder(),
+    settledRuns: (held, runIds) =>
+      client
+        .settledRuns(held, runIds)
+        .pipe(Effect.mapError(({ message }) => new StepError({ signature: "control_plane_unreachable", message: `The control plane could not say which runs are over: ${message}`, retryable: true }))),
+  });
+};
+
 /** A worker on another engine than the SDK's, for tests. */
 export const makeWorker = (options: WorkerOptions, engine: typeof runWorkflow): Worker => {
   const running = Effect.gen(function* () {
     const { supervised = [] } = options;
+    const host = options.hostSlug ?? hostname();
     // Its layers stay open until everything that this worker holds has ended.
-    const registry = yield* registryOf([...options.workflows, ...BUILT_IN_WORKFLOWS]);
-    const main = work(options, registry, engine);
+    const registry = yield* registryOf([...options.workflows, ...builtInWorkflows(machineOf(options, host))]);
+    // Only this worker offers its machine, so that the steps of a clean-up of it come here.
+    const main = work({ ...options, capabilities: [...(options.capabilities ?? []), machineCapability(host)] }, registry, engine);
     // Either one that cannot start ends both.
     return yield* supervised.length === 0 ? main : Effect.raceFirst(main, workOfSupervisors(options, supervised, registry, engine));
   }).pipe(Effect.scoped);

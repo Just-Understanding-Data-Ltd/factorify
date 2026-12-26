@@ -30,7 +30,7 @@ it("says what each vertical holds, and ends with 0 when all of them load", async
 
 it("lists every workflow that a worker with them has, its own included", async () => {
   const { stdout } = await runFactorifyCli(["verticals", "--folder", fileURLToPath(new URL("../test-verticals", import.meta.url)), "--json"]);
-  expect(readAnswer(stdout)?.workflows).toEqual(["crash@1", "page@1", "factorify-gepa@1"]);
+  expect(readAnswer(stdout)?.workflows).toEqual(["crash@1", "page@1", "factorify-gepa@1", "factorify-disk-cleanup@1", "factorify-worktree-cleanup@1"]);
   expect(readAnswer('{"verticals":[]}')?.workflows).toBeUndefined();
 });
 
