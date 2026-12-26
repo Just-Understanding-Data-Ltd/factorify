@@ -58,10 +58,10 @@ const cpuTimes = () => {
   return { idle, total };
 };
 
-/** Reads the host's load; the processor's share is what it did since the last reading. */
-export const makeHostLoadReader = (): Effect.Effect<HostLoad & { readonly diskFreeGb: number }> => {
+/** Reads the host's load; the processor's share is what it did since the last reading. `drm` is where Linux describes its GPUs. */
+export const makeHostLoadReader = (drm?: string): Effect.Effect<HostLoad & { readonly diskFreeGb: number }> => {
   let before = cpuTimes();
-  return Effect.map(Effect.all([makeMemoryAndDiskReader(), makeGpuLoadReader()], { concurrency: "unbounded" }), ([memoryAndDisk, gpu]) => {
+  return Effect.map(Effect.all([makeMemoryAndDiskReader(), makeGpuLoadReader(drm)], { concurrency: "unbounded" }), ([memoryAndDisk, gpu]) => {
     const now = cpuTimes();
     const elapsed = now.total - before.total;
     const cpuBusy = elapsed > 0 ? 1 - (now.idle - before.idle) / elapsed : 0;

@@ -101,7 +101,8 @@ describe("a GPU whose program hangs", () => {
       longestMs = Math.max(longestMs, performance.now() - lastMs);
       lastMs = performance.now();
     }, 10);
-    const read = makeHostLoadReader();
+    // This host may have an AMD GPU of its own, which says how busy it is without a program.
+    const read = makeHostLoadReader(join(bin, "no-gpus"));
     const first = Effect.runPromise(read);
     await vi.waitFor(() => expect(linesOf(asked)).toHaveLength(1), { timeout: 10_000 });
     const readings = [await Effect.runPromise(read), await first];
