@@ -70,6 +70,10 @@ export const lastCleanups = (db: ControlPlaneSqlite, { factoryId, host, limit }:
     .all()
     .flatMap(asCleanup);
 
+/** The clean-up that a run is, or nothing when it is no clean-up. */
+export const findCleanup = (db: ControlPlaneSqlite, runId: string): CleanupRun | undefined =>
+  db.select(COLUMNS).from(factoryRuns).where(eq(factoryRuns.id, runId)).limit(1).all().flatMap(asCleanup)[0];
+
 /** The clean-up of a machine that is under way, of either kind: one at a time works on a machine. */
 export const openCleanup = (db: ControlPlaneSqlite, host: string): CleanupRun | undefined =>
   db

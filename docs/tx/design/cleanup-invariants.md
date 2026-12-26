@@ -78,6 +78,7 @@ Related design docs: typed-workflow-invariants (how a clean-up run is carried ou
 | INV-CLEAN-020 | A clean-up shall write its plan down as a step before it removes anything, and remove only what the plan names, in batches of at most 100 that are each written down. On any other machine its step shall fail without removing, and name the machine that it needs. When it may not remove, or its plan was refused, it only says what it would remove. (removal) | integration_test | packages/cleanup/src/cleanup.test.ts |
 | INV-CLEAN-021 | The API shall write the settings of clean-up to config.toml, with defaults for what is left out, and refuse what config.toml would not take as it is before anything is written. (settings) | integration_test | packages/application/src/features/cleanups/use-cases.test.ts |
 | INV-CLEAN-022 | Writing a setting of clean-up shall change only its own lines of config.toml, and add, change or take out a path or a repository by its name, leaving the rest of the file as it was. What is written counts at once. (settings) | integration_test | packages/config/src/cleanup-toml.test.ts |
+| INV-CLEAN-023 | A clean-up shall plan and remove nothing while the clock of its machine is more than 10 minutes off the control plane's, which it asks when it plans and before each batch: the age of every file is told by that clock. (safety) | integration_test | packages/worker/src/cleanup/host.test.ts |
 
 ## Failure Modes
 
@@ -88,6 +89,7 @@ Related design docs: typed-workflow-invariants (how a clean-up run is carried ou
 | - | The control plane cannot be reached: no folder of a run goes, since nobody can say that its run is over (INV-CLEAN-011). | - |
 | - | Two control planes on one database sweep at once: the one whose transaction comes second finds the end written down already (INV-CLEAN-014). | - |
 | - | A worker that died held the lock of its machine: the next clean-up takes it over once its process is gone (INV-CLEAN-016). | - |
+| - | The clock of a machine is off: it plans nothing and its batches fail without removing, until the clock is right (INV-CLEAN-023). | - |
 
 ## Edge Cases
 

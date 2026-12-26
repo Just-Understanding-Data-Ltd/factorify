@@ -160,12 +160,19 @@ invariants:
     subsystem: settings
     test_ref: packages/config/src/cleanup-toml.test.ts
 
+  - id: INV-CLEAN-023
+    rule: "A clean-up shall plan and remove nothing while the clock of its machine is more than 10 minutes off the control plane's, which it asks when it plans and before each batch: the age of every file is told by that clock."
+    enforcement: integration_test
+    subsystem: safety
+    test_ref: packages/worker/src/cleanup/host.test.ts
+
 failure_modes:
   - "The worker stops in the middle of a batch: what was moved aside stays in `.factorify-removing` of its root, out of the way, and the next clean-up of the root finishes it (INV-CLEAN-007)."
   - "A disk hangs: the program that looks and removes is stopped after its time, and the step fails without having removed more than its batches recorded (INV-CLEAN-020)."
   - "The control plane cannot be reached: no folder of a run goes, since nobody can say that its run is over (INV-CLEAN-011)."
   - "Two control planes on one database sweep at once: the one whose transaction comes second finds the end written down already (INV-CLEAN-014)."
   - "A worker that died held the lock of its machine: the next clean-up takes it over once its process is gone (INV-CLEAN-016)."
+  - "The clock of a machine is off: it plans nothing and its batches fail without removing, until the clock is right (INV-CLEAN-023)."
 
 edge_cases:
   - "Two machines whose workers give the same host name: the plan of one is refused on the other, by the id kept on each machine."

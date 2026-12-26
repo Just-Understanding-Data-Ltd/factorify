@@ -35,7 +35,7 @@ export const mayRemove = (config: FactorifyConfig, trigger: CleanupTrigger): boo
   return remove === "always" || (remove === "when_asked" && trigger === "asked");
 };
 
-interface Start {
+export interface Start {
   readonly host: string;
   readonly trigger: CleanupTrigger;
   /** Whether it is to remove what it plans, as far as `remove` lets it. */
@@ -47,13 +47,14 @@ interface Start {
 /** What a clean-up of a machine's disk is given. */
 export const diskInputOf = (config: FactorifyConfig, seen: ReadonlySet<string>, { host, trigger, apply, pass }: Start): DiskCleanupInput => {
   const { cleanup, cleanupPaths } = config;
+  const runFolders = { unchangedDays: cleanup.runFoldersUnchangedDays, unchangedDaysWhenLow: cleanup.runFoldersUnchangedDaysWhenLow };
   return {
     host,
     trigger,
     apply: apply && mayRemove(config, trigger),
     pass,
     space: { minFreeGb: cleanup.minFreeGb, minFreePct: cleanup.minFreePct, targetFreeGb: cleanup.targetFreeGb, targetFreePct: cleanup.targetFreePct },
-    runFolders: { unchangedDays: cleanup.runFoldersUnchangedDays, unchangedDaysWhenLow: cleanup.runFoldersUnchangedDaysWhenLow },
+    runFolders: { ...runFolders, fingerprint: fingerprintOf({ runFolders }) },
     paths: cleanupPaths
       .filter(({ hosts }) => holdsFor(hosts, host))
       .map(({ hosts: _hosts, ...rule }) => {
@@ -78,6 +79,13 @@ export const worktreeInputOf = (config: FactorifyConfig, seen: ReadonlySet<strin
     }),
   planMinutes: config.cleanup.planMinutes,
 });
+
+/** The fingerprints of the rules that config.toml has for a clean-up of this kind of a machine now. */
+export const standingRules = (config: FactorifyConfig, kind: CleanupKind, start: Start): ReadonlyArray<string> => {
+  if (kind === "worktrees") return worktreeInputOf(config, new Set(), start).repos.map(({ fingerprint }) => fingerprint);
+  const { runFolders, paths } = diskInputOf(config, new Set(), start);
+  return [runFolders.fingerprint, ...paths.map(({ fingerprint }) => fingerprint)];
+};
 
 /** Queue a clean-up of a machine, unless one is under way there. */
 export const startCleanup = (deps: StartDeps, kind: CleanupKind, start: Start & { readonly actor: string; readonly now: Date }) =>

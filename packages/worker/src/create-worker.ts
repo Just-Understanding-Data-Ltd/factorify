@@ -243,6 +243,11 @@ const machineOf = (options: WorkerOptions, host: string): CleanupHost => {
       client
         .settledRuns(held, runIds)
         .pipe(Effect.mapError(({ message }) => new StepError({ signature: "control_plane_unreachable", message: `The control plane could not say which runs are over: ${message}`, retryable: true }))),
+    checkRemoval: (held) =>
+      client.checkRemoval(held).pipe(
+        Effect.map(({ mayRemove, rules, at }) => ({ mayRemove, rules, nowMs: Date.parse(at) })),
+        Effect.mapError(({ message }) => new StepError({ signature: "control_plane_unreachable", message: `The control plane could not say whether this clean-up may remove: ${message}`, retryable: true })),
+      ),
   });
 };
 

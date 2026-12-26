@@ -13,7 +13,7 @@ const input: DiskCleanupInput = {
   apply: true,
   pass: 1,
   space: { minFreeGb: 50, minFreePct: 10, targetFreeGb: 100, targetFreePct: 20 },
-  runFolders: { unchangedDays: 7, unchangedDaysWhenLow: 1 },
+  runFolders: { unchangedDays: 7, unchangedDaysWhenLow: 1, fingerprint: "f-runs" },
   paths: [],
   planMinutes: 15,
   entriesPerPlace: 1_000_000,

@@ -231,6 +231,8 @@ export const makeControlPlaneClient = (cfg: {
 
     /** Of these runs, those whose folders a clean-up that this worker holds may remove: over with all their tree, or unknown. */
     settledRuns: (held: RunHeld, runIds: ReadonlyArray<string>) => Effect.map(ask(cleanups.checkRuns, { workerId, ...held, runIds: [...runIds] }, JOURNAL_TIMEOUT_MS), ({ settled }) => settled),
+    /** Whether a clean-up that this worker holds may still remove, with which of its rules, and the time of the control plane. */
+    checkRemoval: (held: RunHeld) => ask(cleanups.checkRemoval, { workerId, ...held }, JOURNAL_TIMEOUT_MS),
 
     /** Send a finished file through the control plane, for a worker with nowhere of its own to publish it. */
     uploadFile: (file: {

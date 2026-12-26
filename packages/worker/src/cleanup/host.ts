@@ -21,6 +21,7 @@ import {
   mergeTallies,
   type PathRule,
   type Place,
+  type Refusal,
   shortPath,
   tallyKept,
   type WorktreeCleanupInput,
@@ -41,9 +42,21 @@ const MOST_FROM_PROGRAM = 5_000;
 const LOCK_STALE_MS = 3 * HOUR_MS;
 /** A lock whose holder has not written its process id yet is younger than this. */
 const LOCK_BEING_TAKEN_MS = 60_000;
+/** A machine whose clock is further off the control plane's than this would tell the age of its files wrongly. */
+const MOST_CLOCK_SKEW_MS = 10 * 60_000;
 /** The built-in rules: the folders in which runs of this control plane worked, and those of other control planes. */
 export const RUN_FOLDERS = "run-folders";
 export const OTHER_RUN_FOLDERS = "other-run-folders";
+
+/** What holds for a clean-up under way, by the control plane, which may have changed since it started. */
+export interface RemovalCheck {
+  /** Whether `remove` under [cleanup] still lets it remove. */
+  readonly mayRemove: boolean;
+  /** The fingerprints of the rules that config.toml has for this machine now. */
+  readonly rules: ReadonlyArray<string>;
+  /** The time on the clock of the control plane. */
+  readonly nowMs: number;
+}
 
 export interface CleanupHostOptions {
   /** The machine's name, as the worker gives it. */
@@ -58,6 +71,8 @@ export interface CleanupHostOptions {
   readonly machineFolder: string;
   /** Of these runs, those that are over with all of their tree, or that this control plane does not know. */
   readonly settledRuns: (held: { readonly runId: string; readonly attempt: number }, runIds: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<string>, StepError>;
+  /** What the control plane says holds for the clean-up that this worker holds, now. */
+  readonly checkRemoval: (held: { readonly runId: string; readonly attempt: number }) => Effect.Effect<RemovalCheck, StepError>;
   /** How the program that looks and removes is started, when not as the worker was. */
   readonly program?: { readonly bin: string; readonly args: ReadonlyArray<string> };
 }
@@ -221,6 +236,40 @@ const withoutOpenRuns = (options: CleanupHostOptions, candidates: ReadonlyArray<
     return { go: candidates.filter((candidate) => !stay.includes(candidate)), runOpen: stay.map(({ path, bytes }): KeptPlace => ({ reason: "run_open", bytes, path })) };
   });
 
+/**
+ * What the control plane says holds now, and why nothing may be done when the clock of this machine is too far off its
+ * own: the age of every file is told by it.
+ */
+const checked = (options: CleanupHostOptions) =>
+  Effect.gen(function* () {
+    const { runId, attempt } = yield* StepContext;
+    const check = yield* options.checkRemoval({ runId, attempt });
+    const offMs = (yield* Clock.currentTimeMillis) - check.nowMs;
+    // A time that could not be read is as far off as can be.
+    if (Math.abs(offMs) <= MOST_CLOCK_SKEW_MS) return { ...check, skew: undefined };
+    const off = Number.isFinite(offMs) ? `${Math.round(Math.abs(offMs) / 60_000)} minutes ${offMs > 0 ? "ahead of" : "behind"}` : "not comparable with";
+    const skew: Refusal = { code: "clock_skew", message: `The clock of this machine is ${off} the control plane's, so the age of its files cannot be told. Set its clock right` };
+    return { ...check, skew };
+  });
+
+const refusedBySkew = (skew: Refusal) => new StepError({ signature: skew.code, message: `Nothing was removed: ${skew.message}` });
+
+/** What a batch removed that did not ask the program, as nothing was left for it. */
+const NOTHING_REMOVED: Removed = { removed: { count: 0, bytes: 0 }, kept: [], failed: [], freeBytesAfter: null };
+
+/** The places of a batch that may still go, by what the control plane says now, and why the others stay. */
+const stillAllowed = <P extends { readonly path: string; readonly bytes: number }>(check: RemovalCheck, places: ReadonlyArray<P>, fingerprintOf: (place: P) => string | undefined) => {
+  if (!check.mayRemove) return { left: [], stay: places.map(({ path, bytes }): KeptPlace => ({ reason: "not_allowed", bytes, path })) };
+  const stand = new Set(check.rules);
+  // A rule that changed or went since the clean-up started would not have planned what it planned.
+  const stands = (place: P) => stand.has(fingerprintOf(place) ?? "");
+  return { left: places.filter(stands), stay: places.filter((place) => !stands(place)).map(({ path, bytes }): KeptPlace => ({ reason: "changed", bytes, path })) };
+};
+
+/** The fingerprint of the rule of a place in a clean-up of the disk. */
+const diskFingerprint = (input: DiskCleanupInput, place: Place): string | undefined =>
+  place.rule === RUN_FOLDERS || place.rule === OTHER_RUN_FOLDERS ? input.runFolders.fingerprint : input.paths.find(({ name }) => name === place.rule)?.fingerprint;
+
 /** The run whose folder a place is; none for a folder that was set aside to be deleted. */
 const runOf = (place: Place): string | null => (place.rule === RUN_FOLDERS && basename(dirname(place.path)) !== REMOVING ? basename(place.path) : null);
 
@@ -252,6 +301,8 @@ export const cleanupHost = (options: CleanupHostOptions): CleanupHost => ({
       Effect.gen(function* () {
         const machineId = yield* machineIdOf(options.machineFolder);
         const startedMs = yield* Clock.currentTimeMillis;
+        const { skew } = yield* checked(options);
+        if (skew !== undefined) return diskPlanOf({ machineId, at: new Date(startedMs).toISOString(), disk: null, low: false, rules: [], kept: [], places: [], removable: { count: 0, bytes: 0 }, refused: skew });
         const request: InspectRequest = {
           command: "disk-look",
           nowMs: startedMs,
@@ -295,12 +346,15 @@ export const cleanupHost = (options: CleanupHostOptions): CleanupHost => ({
       Effect.gen(function* () {
         yield* sameMachine(options, plan.machineId);
         const { runId, step } = yield* StepContext;
+        const check = yield* checked(options);
+        if (check.skew !== undefined) return yield* refusedBySkew(check.skew);
+        const { left, stay } = stillAllowed(check, places, (place) => diskFingerprint(input, place));
         const { go, runOpen } = yield* withoutOpenRuns(
           options,
-          places.map((place) => ({ ...place, runId: runOf(place) })),
+          left.map((place) => ({ ...place, runId: runOf(place) })),
         );
         const nowMs = yield* Clock.currentTimeMillis;
-        const removed = yield* Effect.flatMap(
+        const removed = go.length === 0 ? NOTHING_REMOVED : yield* Effect.flatMap(
           ask(
             options,
             {
@@ -320,7 +374,7 @@ export const cleanupHost = (options: CleanupHostOptions): CleanupHost => ({
           removedBy,
         );
         yield* refusedNow(removed.refused);
-        return batchOf(removed, runOpen);
+        return batchOf(removed, [...stay, ...runOpen]);
       }),
     ),
 
@@ -330,6 +384,8 @@ export const cleanupHost = (options: CleanupHostOptions): CleanupHost => ({
       Effect.gen(function* () {
         const machineId = yield* machineIdOf(options.machineFolder);
         const startedMs = yield* Clock.currentTimeMillis;
+        const { skew } = yield* checked(options);
+        if (skew !== undefined) return worktreePlanOf({ machineId, at: new Date(startedMs).toISOString(), rules: [], kept: [], worktrees: [], removable: { count: 0, bytes: 0 }, refused: skew });
         const looked = yield* Effect.flatMap(
           ask(
             options,
@@ -358,17 +414,35 @@ export const cleanupHost = (options: CleanupHostOptions): CleanupHost => ({
       options.machineFolder,
       Effect.gen(function* () {
         yield* sameMachine(options, plan.machineId);
-        const nowMs = yield* Clock.currentTimeMillis;
-        const removed = yield* Effect.flatMap(
-          ask(
-            options,
-            { command: "worktrees-remove", nowMs, deadlineMs: nowMs + minutesMs(25), workerPid: process.pid, ownFolders: options.ownFolders, repos: reposOf(input), worktrees },
-            minutesMs(28),
-          ),
-          removedBy,
+        const check = yield* checked(options);
+        if (check.skew !== undefined) return yield* refusedBySkew(check.skew);
+        const { left, stay } = stillAllowed(
+          check,
+          worktrees.map((worktree) => ({ ...worktree, bytes: 0 })),
+          ({ repo }) => input.repos.find((rule) => rule.repo === repo)?.fingerprint,
         );
+        const nowMs = yield* Clock.currentTimeMillis;
+        const removed =
+          left.length === 0
+            ? NOTHING_REMOVED
+            : yield* Effect.flatMap(
+                ask(
+                  options,
+                  {
+                    command: "worktrees-remove",
+                    nowMs,
+                    deadlineMs: nowMs + minutesMs(25),
+                    workerPid: process.pid,
+                    ownFolders: options.ownFolders,
+                    repos: reposOf(input),
+                    worktrees: left.map(({ bytes: _bytes, ...worktree }) => worktree),
+                  },
+                  minutesMs(28),
+                ),
+                removedBy,
+              );
         yield* refusedNow(removed.refused);
-        return batchOf(removed, []);
+        return batchOf(removed, stay);
       }),
     ),
 });

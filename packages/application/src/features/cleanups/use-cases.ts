@@ -1,7 +1,7 @@
 /** The clean-ups of machines: their settings in config.toml, starting one, and what the worker that holds one asks. */
 import {
   DISK_CLEANUP_FACTORY_ID,
-  findRunRow,
+  findCleanup,
   holdsRunLease,
   lastCleanupEnded,
   listSettledRuns,
@@ -32,7 +32,7 @@ import { Effect } from "effect";
 import { type ControlPlaneDeps, refuse, useCase } from "../../platform/use-case";
 import { listed } from "../../platform/words";
 import { cleanableMachines, diskOf, spaceOf } from "../../workflows/cleanups/sweep";
-import { FACTORY_OF, START_DEPS, startCleanup as start } from "../../workflows/cleanups/start";
+import { mayRemove, START_DEPS, standingRules, startCleanup as start } from "../../workflows/cleanups/start";
 import * as contract from "./contract";
 
 const SETTINGS_DEPS = ["configStore", "auditLog"] as const;
@@ -184,26 +184,46 @@ export const removeCleanupWorktrees = useCase({
     }),
 });
 
+/** The clean-up that this worker holds, while no person has stopped it. */
+const heldCleanup = (db: ControlPlaneDeps["db"], { workerId, runId, attempt: number }: { readonly workerId: string; readonly runId: string; readonly attempt: number }) =>
+  inTransaction(
+    db.orm,
+    (tx) => {
+      const cleanup = findCleanup(tx, runId);
+      if (cleanup === undefined) return { refused: refuse("not_found", `Run "${runId}" is no clean-up`) };
+      if (!holdsRunLease(tx, { runId, workerId, attempt: number, at: new Date().toISOString() })) return { refused: refuse("conflict", `Worker "${workerId}" does not hold an active lease on run "${runId}"`) };
+      return pendingCancelRequest(tx, runId) ? { refused: refuse("conflict", "A person has stopped this clean-up. Remove nothing more") } : { cleanup };
+    },
+    "deferred",
+  ).pipe(Effect.flatMap((held) => ("refused" in held ? Effect.fail(held.refused) : Effect.succeed(held.cleanup))));
+
 export const checkRuns = useCase({
   ...contract.checkRuns,
   deps: ["db"],
-  run: (deps, { workerId, runId, attempt: number, runIds }) =>
+  run: (deps, { runIds, ...held }) =>
     Effect.gen(function* () {
       const { orm } = deps.db;
-      yield* inTransaction(
-        orm,
-        (tx) => {
-          const run = findRunRow(tx, runId);
-          if (!run || !Object.values(FACTORY_OF).some((factoryId) => factoryId === run.factory_id)) return refuse("not_found", `Run "${runId}" is no clean-up`);
-          if (!holdsRunLease(tx, { runId, workerId, attempt: number, at: new Date().toISOString() })) return refuse("conflict", `Worker "${workerId}" does not hold an active lease on run "${runId}"`);
-          return pendingCancelRequest(tx, runId) ? refuse("conflict", "A person has stopped this clean-up. Remove nothing more") : undefined;
-        },
-        "deferred",
-      ).pipe(Effect.flatMap((refused) => (refused === undefined ? Effect.void : Effect.fail(refused))));
+      yield* heldCleanup(deps.db, held);
       const settled = (yield* listSettledRuns(orm, runIds)).flatMap(({ id, twin }) => (twin === null ? [id] : []));
       const unknown = yield* attempt("all", () => unknownRunIds(orm, runIds));
       return { settled: [...settled, ...unknown] };
     }),
 });
 
-export const cleanupUseCases = [getCleanups, startCleanup, setCleanupSettings, putCleanupPath, removeCleanupPath, putCleanupWorktrees, removeCleanupWorktrees, checkRuns] as const;
+export const checkRemoval = useCase({
+  ...contract.checkRemoval,
+  deps: ["db", "configStore"],
+  run: (deps, held) =>
+    Effect.gen(function* () {
+      const { factoryId, host, trigger, apply, pass } = yield* heldCleanup(deps.db, held);
+      const config = deps.configStore.getConfig();
+      return {
+        // As it was started, as far as remove lets it now.
+        mayRemove: apply && mayRemove(config, trigger),
+        rules: standingRules(config, factoryId === DISK_CLEANUP_FACTORY_ID ? "disk" : "worktrees", { host, trigger, apply, pass }),
+        at: new Date().toISOString(),
+      };
+    }),
+});
+
+export const cleanupUseCases = [getCleanups, startCleanup, setCleanupSettings, putCleanupPath, removeCleanupPath, putCleanupWorktrees, removeCleanupWorktrees, checkRuns, checkRemoval] as const;

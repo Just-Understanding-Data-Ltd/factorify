@@ -225,6 +225,7 @@ Each call about a run names it and the `attempt`, which is the `attempts` of the
 | `PUT /v1/cleanups/worktrees` | operator | Add a git repository whose merged worktrees may go to config.toml, as [[cleanup_worktrees]], or change the one for it |
 | `DELETE /v1/cleanups/worktrees` | operator | Take a git repository out of the clean-ups of worktrees |
 | `POST /v1/workers/{workerId}/cleanups/check-runs` | worker | Of the runs whose folders a clean-up found, name those whose folders may go: over with all of their tree, or unknown to this control plane |
+| `POST /v1/workers/{workerId}/cleanups/check-removal` | worker | Say whether the clean-up that a worker holds may still remove, which of its rules still stand, and the time of the control plane |
 | `GET /v1/factories/{factoryId}/economics` | operator | Read what the work of a factory cost, split into making, rework, scrap and stopped runs, and what one good unit of it did |
 | `GET /v1/bandits` | operator | List the arms with how well each does, how sure that is, and which to retire, factory by factory |
 | `GET /v1/bandits/compare` | operator | Compare the measured scores of each two arms on the items that both have made, and how likely chance alone is to give that |

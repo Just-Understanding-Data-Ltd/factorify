@@ -2,20 +2,24 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "@effect/vitest";
+import { DiskCleanupInput } from "@factorify/cleanup";
+import type { FactorifyConfig } from "@factorify/config";
 import { parseJson, tempDir } from "@factorify/testing/testing";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { createConfigStore } from "../../platform/config-store";
-import { failureCode, openUseCaseTestDeps } from "../../platform/testing";
+import { failureCode, fixedConfigStore, openUseCaseTestDeps } from "../../platform/testing";
 import { cancelRun } from "../runs/run-control";
 import { carryOut, disks, HOUR, settings, sweep, builder } from "../../workflows/cleanups/testing";
 import { later, reopen, t, useWorkflowTest } from "../../workflows/run-workflow/testing";
-import { checkRuns, getCleanups, putCleanupPath, putCleanupWorktrees, removeCleanupPath, removeCleanupWorktrees, setCleanupSettings, startCleanup } from "./use-cases";
+import { checkRemoval, checkRuns, getCleanups, putCleanupPath, putCleanupWorktrees, removeCleanupPath, removeCleanupWorktrees, setCleanupSettings, startCleanup } from "./use-cases";
 
 useWorkflowTest();
 
 const RULE = { name: "render scratch", root: "/srv/renders/tmp", hosts: ["builder"], unchangedDays: 2 };
 const start = (input: { readonly host?: string; readonly apply?: boolean } = {}) => startCleanup.run(t.deps, { host: "builder", kind: "disk", ...input });
 const pathsOf = (runId: string) => parseJson(t.runRow(runId).manifest_json);
+/** What a clean-up of the disk was started with. */
+const inputOf = (runId: string): DiskCleanupInput => Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ payload: DiskCleanupInput })))(t.runRow(runId).manifest_json).payload;
 
 /** Every control-plane service over a config.toml of its own, which the test reads back. */
 const withConfigFile = Effect.gen(function* () {
@@ -88,6 +92,32 @@ describe("the worker that holds a clean-up", () => {
     expect(yield* failureCode(ask({ runId: "run_going" }))).toBe("not_found");
     yield* cancelRun.run(t.deps, { runId });
     expect(yield* failureCode(ask())).toBe("conflict");
+  }));
+
+  // @spec INV-CLEAN-018
+  it.effect("is told whether it may still remove, which of its rules still stand, and the time of the control plane", () => Effect.gen(function* () {
+    const rule = { ...RULE, unitDepth: 1, names: ["*"], unchangedDaysWhenLow: null, keepMarkers: [] };
+    yield* reopen(settings({}, { cleanupPaths: [rule] }));
+    yield* builder(500);
+    const { runId } = yield* start({ apply: true });
+    const { attempt } = yield* t.take(runId, "builder-1");
+    // What config.toml says by the time the worker asks.
+    const ask = (config: FactorifyConfig, workerId = "builder-1") => checkRemoval.run({ ...t.deps, configStore: fixedConfigStore(config) }, { workerId, runId, attempt });
+    const { runFolders, paths } = inputOf(runId);
+    const fingerprints = [runFolders.fingerprint, ...paths.map(({ fingerprint }) => fingerprint)];
+
+    expect(yield* ask(settings({}, { cleanupPaths: [rule] }))).toEqual({ mayRemove: true, rules: fingerprints, at: new Date().toISOString() });
+    // A rule that changed is another rule, and one that went or no longer holds for the machine is none.
+    const changed = yield* ask(settings({ runFoldersUnchangedDays: 30 }, { cleanupPaths: [{ ...rule, unchangedDays: 30 }] }));
+    expect(changed.rules).toHaveLength(2);
+    expect(changed.rules.filter((fingerprint) => fingerprints.includes(fingerprint))).toEqual([]);
+    expect((yield* ask(settings({}, { cleanupPaths: [{ ...rule, hosts: ["elsewhere"] }] }))).rules).toEqual([runFolders.fingerprint]);
+    expect((yield* ask(settings({ remove: "never" }, { cleanupPaths: [rule] }))).mayRemove).toBe(false);
+    // A person asked for this one.
+    expect((yield* ask(settings({ remove: "when_asked" }, { cleanupPaths: [rule] }))).mayRemove).toBe(true);
+    expect(yield* failureCode(ask(settings(), "w1"))).toBe("conflict");
+    yield* cancelRun.run(t.deps, { runId });
+    expect(yield* failureCode(ask(settings()))).toBe("conflict");
   }));
 });
 

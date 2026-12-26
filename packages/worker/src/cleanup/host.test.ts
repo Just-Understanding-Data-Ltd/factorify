@@ -3,13 +3,14 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "@effect/vitest";
-import type { DiskCleanupInput, PathRule } from "@factorify/cleanup";
+import type { DiskCleanupInput, PathRule, Worktree, WorktreeCleanupInput } from "@factorify/cleanup";
 import { StepContext, StepError } from "@factorify/sdk";
 import { tempDir, writeFiles } from "@factorify/testing/testing";
-import { Effect } from "effect";
+import { Clock, Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { cleanupHost, type CleanupHostOptions, RUN_FOLDERS } from "./host";
 
+const MINUTE = 60_000;
 const DAY = 86_400_000;
 /** Node runs the program as it is, as it does beside a worker that runs from its source. */
 const program = { bin: process.execPath, args: [fileURLToPath(new URL("./inspect.ts", import.meta.url))] };
@@ -35,7 +36,11 @@ const asStep = Effect.provideService(StepContext, {
   },
 });
 
-/** A machine in a temporary folder, on which the runs named in `settled` are over and every other one still runs. */
+/**
+ * A machine in a temporary folder, on which the runs named in `settled` are over and every other one still runs. What
+ * the control plane says of the clean-up is in `standing`: whether it may remove, the fingerprints of the rules that
+ * stand, and how far its clock is ahead of the machine's.
+ */
 const machineIn = (settled: ReadonlyArray<string>, over: Partial<CleanupHostOptions> = {}) => {
   const root = tempDir();
   const workspaces = join(root, "workspaces");
@@ -43,6 +48,7 @@ const machineIn = (settled: ReadonlyArray<string>, over: Partial<CleanupHostOpti
   const machineFolder = join(root, "machine");
   mkdirSync(runFolders, { recursive: true });
   const asked: Array<ReadonlyArray<string>> = [];
+  const standing: { mayRemove: boolean; rules: ReadonlyArray<string>; aheadMs: number } = { mayRemove: true, rules: ["f-1", "f-runs", "w-1"], aheadMs: 0 };
   const host = cleanupHost({
     name: "builder",
     runFolders,
@@ -53,10 +59,11 @@ const machineIn = (settled: ReadonlyArray<string>, over: Partial<CleanupHostOpti
       asked.push(runIds);
       return Effect.succeed(runIds.filter((runId) => settled.includes(runId)));
     },
+    checkRemoval: () => Effect.map(Clock.currentTimeMillis, (nowMs) => ({ mayRemove: standing.mayRemove, rules: standing.rules, nowMs: nowMs + standing.aheadMs })),
     program,
     ...over,
   });
-  return { root, runFolders, machineFolder, host, asked };
+  return { root, runFolders, machineFolder, host, asked, standing };
 };
 
 const ruleOf = (root: string, over: Partial<PathRule> = {}): PathRule => ({
@@ -78,7 +85,7 @@ const inputOf = (paths: ReadonlyArray<PathRule>, over: Partial<DiskCleanupInput>
   apply: true,
   pass: 1,
   space: { minFreeGb: 0, minFreePct: 10, targetFreeGb: 100, targetFreePct: 20 },
-  runFolders: { unchangedDays: 7, unchangedDaysWhenLow: 1 },
+  runFolders: { unchangedDays: 7, unchangedDaysWhenLow: 1, fingerprint: "f-runs" },
   paths,
   planMinutes: 5,
   entriesPerPlace: 100_000,
@@ -212,6 +219,75 @@ describe("the clean-up of a worker's machine", () => {
         expect(keptFor(plan.kept)).toMatchObject({ first_look: 1 });
         expect(plan.rules.find(({ rule }) => rule === "scratch")?.firstLook).toBe(true);
         expect(existsSync(join(scratch, "old"))).toBe(true);
+      }),
+    60_000,
+  );
+
+  // @spec INV-CLEAN-018
+  it.effect(
+    "removes nothing more once remove no longer lets it, and keeps what a rule that changed or went since it started planned",
+    () =>
+      Effect.gen(function* () {
+        const machine = machineIn(["run_done"]);
+        writeFiles(machine.runFolders, { "run_done/out.txt": "a" });
+        const scratch = join(machine.root, "scratch");
+        writeFiles(scratch, { "old/a.bin": "x" });
+        yield* tenDaysOn;
+        const input = inputOf([ruleOf(scratch)]);
+        const plan = yield* machine.host.planDisk(input).pipe(asStep);
+        expect(plan.places).toHaveLength(2);
+
+        machine.standing.mayRemove = false;
+        const notAllowed = yield* machine.host.removeDisk(plan, plan.places, input).pipe(asStep);
+        expect(notAllowed.removed.count).toBe(0);
+        expect(keptFor(notAllowed.kept)).toEqual({ not_allowed: 2 });
+
+        machine.standing.mayRemove = true;
+        machine.standing.rules = ["f-runs"];
+        const changed = yield* machine.host.removeDisk(plan, plan.places, input).pipe(asStep);
+        expect(changed.removed.count).toBe(1);
+        expect(keptFor(changed.kept)).toEqual({ changed: 1 });
+        expect(existsSync(join(machine.runFolders, "run_done"))).toBe(false);
+        expect(existsSync(join(scratch, "old/a.bin"))).toBe(true);
+
+        // So it is with worktrees, which stay before git is asked anything.
+        const worktree: Worktree = { repo: "/srv/app", path: "/srv/app-worktrees/done", branch: "done", head: "abc", mergedBy: "tip" };
+        const worktrees: WorktreeCleanupInput = {
+          host: "builder",
+          trigger: "asked",
+          apply: true,
+          repos: [{ repo: "/srv/app", remote: "origin", defaultBranch: "", mergedBy: ["tip"], fetch: false, minAgeHours: 24, unchangedDays: 3, ignoredMayGo: [], inside: [], fingerprint: "w-1", firstLook: false }],
+          planMinutes: 5,
+        };
+        const worktreePlan = { machineId: plan.machineId, at: plan.at, rules: [], kept: [], worktrees: [worktree], removable: { count: 1, bytes: 0 } };
+        machine.standing.mayRemove = false;
+        expect(keptFor((yield* machine.host.removeWorktrees(worktreePlan, [worktree], worktrees).pipe(asStep)).kept)).toEqual({ not_allowed: 1 });
+        machine.standing.mayRemove = true;
+        expect(keptFor((yield* machine.host.removeWorktrees(worktreePlan, [worktree], worktrees).pipe(asStep)).kept)).toEqual({ changed: 1 });
+      }),
+    60_000,
+  );
+
+  // @spec INV-CLEAN-023
+  it.effect(
+    "neither plans nor removes while the clock of the machine is more than ten minutes off the control plane's",
+    () =>
+      Effect.gen(function* () {
+        const machine = machineIn(["run_done"]);
+        writeFiles(machine.runFolders, { "run_done/out.txt": "a" });
+        yield* tenDaysOn;
+        const input = inputOf([]);
+        machine.standing.aheadMs = 9 * MINUTE;
+        const plan = yield* machine.host.planDisk(input).pipe(asStep);
+        expect(plan.places).toHaveLength(1);
+
+        machine.standing.aheadMs = -11 * MINUTE;
+        const refused = yield* machine.host.planDisk(input).pipe(asStep);
+        expect(refused).toMatchObject({ places: [], refused: { code: "clock_skew" } });
+        expect(refused.refused?.message).toContain("11 minutes ahead of");
+        const failure = yield* Effect.flip(machine.host.removeDisk(plan, plan.places, input).pipe(asStep));
+        expect(failure.signature).toBe("clock_skew");
+        expect(existsSync(join(machine.runFolders, "run_done/out.txt"))).toBe(true);
       }),
     60_000,
   );

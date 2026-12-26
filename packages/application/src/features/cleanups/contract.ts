@@ -164,4 +164,24 @@ export const checkRuns = contract({
   effects: READ,
 });
 
-export const contracts = [getCleanups, startCleanup, setCleanupSettings, putCleanupPath, removeCleanupPath, putCleanupWorktrees, removeCleanupWorktrees, checkRuns] as const;
+export const checkRemoval = contract({
+  id: "cleanups.checkRemoval",
+  summary: "Say whether the clean-up that a worker holds may still remove, which of its rules still stand, and the time of the control plane.",
+  details:
+    "For the worker that holds the clean-up, when it plans and before each batch. `rules` are the fingerprints of the rules that config.toml has for its machine now: what a rule that changed or went since the clean-up started planned stays. A worker whose clock is more than 10 minutes off `at` plans and removes nothing.",
+  auth: "worker-bearer",
+  http: { method: "POST", path: "/v1/workers/:workerId/cleanups/check-removal", otherStatuses: { 409: "The worker does not hold this clean-up, or a person has stopped it" } },
+  input: Schema.Struct({
+    workerId: Schema.String,
+    runId: Schema.String.annotate({ description: "The clean-up that asks." }),
+    attempt: Schema.Finite,
+  }),
+  output: Schema.Struct({
+    mayRemove: Schema.Boolean.annotate({ description: "Whether remove under [cleanup] still lets it remove." }),
+    rules: Schema.Array(Schema.String).annotate({ description: "The fingerprints of the rules that config.toml has for its machine now." }),
+    at: Schema.String.annotate({ description: "The time of the control plane." }),
+  }),
+  effects: READ,
+});
+
+export const contracts = [getCleanups, startCleanup, setCleanupSettings, putCleanupPath, removeCleanupPath, putCleanupWorktrees, removeCleanupWorktrees, checkRuns, checkRemoval] as const;

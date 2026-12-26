@@ -69,6 +69,7 @@ export const KeptReason = Schema.Literals([
   "default_branch",
   "git_repo",
   "git_worktree",
+  "not_allowed",
 ]);
 export type KeptReason = typeof KeptReason.Type;
 
@@ -122,8 +123,8 @@ export const DiskCleanupInput = Schema.Struct({
   /** The how-manyth clean-up in a row while space stays low; 1 otherwise. */
   pass: Schema.Int,
   space: SpaceSettings,
-  /** The folders in which runs of this control plane worked. */
-  runFolders: Schema.Struct({ unchangedDays: Schema.Finite, unchangedDaysWhenLow: Schema.Finite }),
+  /** The folders in which runs worked, with a fingerprint of what their rule says, as each rule of `paths` has. */
+  runFolders: Schema.Struct({ unchangedDays: Schema.Finite, unchangedDaysWhenLow: Schema.Finite, fingerprint: Schema.String }),
   paths: Schema.Array(PathRule),
   planMinutes: Schema.Int,
   entriesPerPlace: Schema.Int,

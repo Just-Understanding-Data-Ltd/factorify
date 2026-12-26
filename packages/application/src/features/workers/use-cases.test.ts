@@ -48,7 +48,10 @@ const FOR_A_SUPERVISOR: typeof ON_A_CLAIMED_RUN = [
   ["supervisors.tell", { title: "The captions are right again", detail: "Three films in a row are good", needsThem: false }],
 ];
 /** What the worker of a clean-up asks, which no other run may: this one is told that it is no clean-up. */
-const FOR_A_CLEANUP: typeof ON_A_CLAIMED_RUN = [["cleanups.checkRuns", { runIds: ["run_b"] }]];
+const FOR_A_CLEANUP: typeof ON_A_CLAIMED_RUN = [
+  ["cleanups.checkRuns", { runIds: ["run_b"] }],
+  ["cleanups.checkRemoval", {}],
+];
 /** What a worker may write without its attempt, as an older one does. */
 const MAY_NAME_NO_ATTEMPT = ["enrichments.upsert", "events.ingest", "sessions.upsert", "transcripts.recordMessage", "transcripts.recordStreamItem"];
 

@@ -21657,6 +21657,48 @@
         ],
         "additionalProperties": true
       },
+      "CleanupsCheckRemovalInput": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "description": "The clean-up that asks.",
+            "type": "string"
+          },
+          "attempt": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "runId",
+          "attempt"
+        ]
+      },
+      "CleanupsCheckRemovalOutput": {
+        "type": "object",
+        "properties": {
+          "mayRemove": {
+            "type": "boolean",
+            "description": "Whether remove under [cleanup] still lets it remove."
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The fingerprints of the rules that config.toml has for its machine now."
+          },
+          "at": {
+            "type": "string",
+            "description": "The time of the control plane."
+          }
+        },
+        "required": [
+          "mayRemove",
+          "rules",
+          "at"
+        ],
+        "additionalProperties": true
+      },
       "Cost": {
         "type": "object",
         "properties": {
@@ -32788,6 +32830,64 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CleanupsCheckRunsOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          },
+          "409": {
+            "description": "The worker does not hold this clean-up, or a person has stopped it"
+          }
+        }
+      }
+    },
+    "/v1/workers/{workerId}/cleanups/check-removal": {
+      "post": {
+        "tags": [
+          "Sessions, Bandits & Admin"
+        ],
+        "summary": "Say whether the clean-up that a worker holds may still remove, which of its rules still stand, and the time of the control plane.",
+        "description": "For the worker that holds the clean-up, when it plans and before each batch. `rules` are the fingerprints of the rules that config.toml has for its machine now: what a rule that changed or went since the clean-up started planned stays. A worker whose clock is more than 10 minutes off `at` plans and removes nothing. Needs the worker Bearer token.",
+        "security": [
+          {
+            "workerBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CleanupsCheckRemovalInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CleanupsCheckRemovalOutput"
                 }
               }
             }
