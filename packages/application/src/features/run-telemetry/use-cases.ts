@@ -10,11 +10,13 @@ import {
   hoursBetween,
   insertRunMetric,
   isRunBucket,
+  isRunOrder,
   isRunStatus,
   MAX_CLOCK_SKEW_MS,
   nameOfRef,
   rescoreRun,
   RUN_BUCKETS,
+  RUN_ORDERS,
   RUN_STATUSES,
   toOtlpExport,
 } from "@domains/factory-runs";
@@ -34,10 +36,12 @@ export const listRuns = useCase({
       // An empty query value asks for nothing.
       const bucket = input.bucket || undefined;
       const status = input.status || undefined;
+      const order = input.order || undefined;
       if (bucket !== undefined && !isRunBucket(bucket)) return yield* refuse("bad_request", `Unknown queue bucket "${bucket}" (allowed: ${RUN_BUCKETS.join(", ")})`);
       if (status !== undefined && !isRunStatus(status)) return yield* refuse("bad_request", `Unknown run status "${status}" (allowed: ${RUN_STATUSES.join(", ")})`);
+      if (order !== undefined && !isRunOrder(order)) return yield* refuse("bad_request", `Unknown order "${order}" (allowed: ${RUN_ORDERS.join(", ")})`);
       const after = yield* readKeysetCursor(cursor, "Invalid keyset cursor on /v1/runs");
-      const { runs: found, ...counts } = yield* deps.runList.page({ ...input, bucket, after, limit });
+      const { runs: found, ...counts } = yield* deps.runList.page({ ...input, bucket, order, after, limit });
       const { items: runs, ...page } = keysetPage(found, limit);
       return { runs, ...page, ...counts };
     }),

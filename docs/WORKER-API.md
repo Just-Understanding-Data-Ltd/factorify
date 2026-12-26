@@ -118,7 +118,7 @@ Each call about a run names it and the `attempt`, which is the `attempts` of the
 | `POST /v1/factories/{factoryId}/start` | operator | Start a factory that was stopped, whoever stopped it |
 | `GET /v1/runs/{runId}/enrichments` | operator | List the enrichments recorded for a run |
 | `POST /v1/runs/{runId}/enrichments` | worker | Record what an enricher found out about a run, such as tags or a transcript |
-| `GET /v1/runs` | operator | Page through runs, newest first, filtered by factory, status, bucket, step, parent or text |
+| `GET /v1/runs` | operator | Page through runs, the newest or the best first, filtered by factory, status, bucket, step, parent or text |
 | `GET /v1/runs/{runId}/spans` | operator | List a run's trace spans, also as an OTLP JSON export |
 | `GET /v1/runs/{runId}/metrics` | operator | List the outcome metrics recorded against a run |
 | `POST /v1/metrics` | operator | Record an outcome metric (views, conversion) against a run and its arm. The metric `score`, 0 to 100, scores the run itself |

@@ -237,7 +237,7 @@ describe("going through the runs to review", () => {
   const list = (ids: ReadonlyArray<string>, totalCount = ids.length): RunsPageData => ({ runs: ids.map((id) => runRow({ id })), totalCount, hasMore: false, nextCursor: null });
   const none = list([]);
   const { Annotate, AnnotateRun } = WorkbenchRoute;
-  const open = (props: { readonly runId?: string; readonly entry?: string; readonly factory?: string; readonly queue?: string }, waiting = none, unjudged = none) =>
+  const open = (props: { readonly runId?: string; readonly entry?: string; readonly factory?: string; readonly queue?: string; readonly order?: string }, waiting = none, unjudged = none) =>
     HtmlScene.start(ReviewQueuePage, props).loaded("factories", [factoryRow("films")]).loaded("waiting", waiting).loaded("unjudged", unjudged);
   const shown = (scene: ReturnType<typeof open>) => Scene.children(scene.view, RunReview).map(({ key, props }) => ({ key, props }));
 
@@ -251,12 +251,14 @@ describe("going through the runs to review", () => {
     from("b").props({ factory: "films" }).expectExact(navigateReplace(AnnotateRun({ params: { runId: "a" }, search: { factory: "films" } })));
     from("b").props({ factory: "slides" }).expectNone();
     from("b").props({ factory: "films", queue: "unjudged" }).expectNone();
+    from("b").props({ factory: "films", order: "best" }).expectNone();
   });
 
   it("goes on in the same list, and from its last run to its first", () => {
     const scene = open({ runId: "b", queue: "unjudged", factory: "films" }, none, list(["a", "b"], 122));
     expect(shown(scene)).toEqual([{ key: "b", props: { runId: "b", place: "2 of 122", others: ["a"] } }]);
     scene.childEmit(RunReview, "b", RunReviewEvents.WentOn({ runId: "a" })).expectHas(navigatePush(AnnotateRun({ params: { runId: "a" }, search: { factory: "films", queue: "unjudged" } })));
+    open({ runId: "a", order: "best" }, list(["a", "b"])).childEmit(RunReview, "a", RunReviewEvents.WentOn({ runId: "b" })).expectHas(navigatePush(AnnotateRun({ params: { runId: "b" }, search: { order: "best" } })));
   });
 
   it("goes on from where a run stood that has left the list, and comes to those before it last, after the new ones", () => {
@@ -292,9 +294,11 @@ describe("going through the runs to review", () => {
     open({ runId: "a" }, list(["a"])).click(button("When runs wait")).expectHas(navigatePush(WorkbenchRoute.Approvals()));
   });
 
-  it("changes list and factory from the start of the list", () => {
+  it("changes list, factory and order from the start of the list", () => {
     open({ runId: "a", factory: "films" }, list(["a"])).click(button("Finished (0)")).expectHas(navigatePush(Annotate({ search: { factory: "films", queue: "unjudged" } })));
     open({ runId: "a" }, list(["a"])).change(choice("films"), "films").expectHas(navigatePush(Annotate({ search: { factory: "films" } })));
+    open({ runId: "a", factory: "films" }, list(["a"])).change(choice("best"), "best").expectHas(navigatePush(Annotate({ search: { factory: "films", order: "best" } })));
+    open({ runId: "a", order: "best" }, list(["a"])).change(choice("best"), "").expectHas(navigatePush(Annotate({ search: {} })));
   });
 
   it("shows the run it was opened for even when the list can't be read", () => {

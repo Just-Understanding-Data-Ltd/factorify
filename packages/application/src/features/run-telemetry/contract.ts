@@ -6,7 +6,7 @@ import { contract, PageEndFields, QueryCursor, QueryFlag, QueryPageSize, QueryTe
 
 export const listRuns = contract({
   id: "runs.list",
-  summary: "Page through runs, newest first, filtered by factory, status, bucket, step, parent or text.",
+  summary: "Page through runs, the newest or the best first, filtered by factory, status, bucket, step, parent or text.",
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/runs" },
   input: Schema.Struct({
@@ -17,6 +17,7 @@ export const listRuns = contract({
     ),
     stage: QueryText("Only runs at this step."),
     search: QueryText("Text in the title, the id or the step."),
+    order: QueryText("What comes first: newest, unless you say best, which begins with the highest score and ends with the runs that have none."),
     cursor: QueryCursor,
     parentRunId: QueryText("Only the child runs of this run."),
     rootsOnly: QueryFlag("true for only runs that no other run started."),

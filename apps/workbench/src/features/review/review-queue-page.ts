@@ -3,7 +3,7 @@ import { Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { RunReview } from "@wb/features/review/components/run-review";
 import { QueryView } from "@wb/components/shared/query-view";
-import { FactoryFilter } from "@wb/components/shared/factory-filter";
+import { ChoiceFilter, FactoryFilter } from "@wb/components/shared/factory-filter";
 import { PageTitle } from "@wb/components/shared/page-title";
 import { Button } from "@wb/components/ui/button";
 import { optStr } from "@wb/lib/field-schemas";
@@ -24,6 +24,9 @@ const QUEUES = {
 const QueueName = Schema.Literals(["waiting", "unjudged"]);
 type QueueName = typeof QueueName.Type;
 
+/** What can come first, but for the newest run. */
+const ORDERS = [{ value: "best", label: "Best score first" }];
+
 const queueOf = ({ queue }: { readonly queue?: string | undefined }): QueueName => (queue === "unjudged" ? "unjudged" : "waiting");
 
 const Message = UiSchema.TaggedEnum({
@@ -31,6 +34,7 @@ const Message = UiSchema.TaggedEnum({
   Listed: {},
   PickedQueue: { queue: QueueName },
   PickedFactory: { factory: Schema.String },
+  PickedOrder: { order: Schema.String },
   WentOn: { runId: Schema.String },
   OpenedApprovals: {},
   Retried: {},
@@ -42,10 +46,11 @@ const props = Schema.Struct({
   entry: optStr,
   factory: optStr,
   queue: optStr,
+  order: optStr,
 });
 
 /** What the address keeps while the reviewer goes through a list. */
-const listAddress = ({ factory, queue }: typeof props.Type) => filled({ factory, queue });
+const listAddress = ({ factory, order, queue }: typeof props.Type) => filled({ factory, order, queue });
 
 const idsOf = (list: Pick<RunsPageData, "runs"> | null): ReadonlyArray<string> => list?.runs.map(({ id }) => id) ?? [];
 
@@ -67,9 +72,10 @@ const placeOf = (runId: string, list: Pick<RunsPageData, "runs" | "totalCount"> 
 /** The runs of a list; of the one that is not looked at, only how many there are. */
 const listOf = (name: QueueName) => ({
   query: RunsListQuery,
-  args: ({ props: { factory, queue } }: { readonly props: typeof props.Type }) => ({
+  args: ({ props: { factory, order, queue } }: { readonly props: typeof props.Type }) => ({
     bucket: QUEUES[name].bucket,
     ...(factory ? { factoryId: factory } : {}),
+    ...filled({ order }),
     limit: queueOf({ queue }) === name ? 100 : 1,
   }),
   // Another factory's runs are not the ones to show while this one's load.
@@ -90,7 +96,7 @@ export const ReviewQueuePage = Html.component({
   init: () => ({ before: [] }),
   // Another list says itself when it is there; what is loaded now is still the old one.
   onPropsChange: (now, before) =>
-    now.factory === before.factory && queueOf(now) === queueOf(before) ? Message.Listed() : undefined,
+    now.factory === before.factory && now.order === before.order && queueOf(now) === queueOf(before) ? Message.Listed() : undefined,
   head: () => [Head.title("Review · Factorify")],
   update: {
     // The run stays put from then on: one that joins the list later does not take its place under the reviewer's hands.
@@ -109,6 +115,7 @@ export const ReviewQueuePage = Html.component({
     },
     PickedQueue: ($, { queue }) => $.run(navigatePush(WorkbenchRoute.Annotate({ search: listAddress({ ...$.props, queue }) }))),
     PickedFactory: ($, { factory }) => $.run(navigatePush(WorkbenchRoute.Annotate({ search: listAddress({ ...$.props, factory }) }))),
+    PickedOrder: ($, { order }) => $.run(navigatePush(WorkbenchRoute.Annotate({ search: listAddress({ ...$.props, order }) }))),
     WentOn: ($, { runId }) => $.run(navigatePush(WorkbenchRoute.AnnotateRun({ params: { runId }, search: listAddress($.props) }))),
     OpenedApprovals: ($) => $.run(navigatePush(WorkbenchRoute.Approvals())),
     Retried: ($) => $.run(refresh("queue")),
@@ -135,6 +142,7 @@ export const ReviewQueuePage = Html.component({
             ),
           ),
           FactoryFilter(h, loadedOr(h.queries.factories, []), h.props.factory, ({ value }) => Message.PickedFactory({ factory: value })),
+          ChoiceFilter(h, { label: "Order", all: "Newest first", choices: ORDERS, value: h.props.order, onChange: ({ value }) => Message.PickedOrder({ order: value }), class: "w-40" }),
           Button(h, { variant: "ghost", size: "xs" }).on("click", Message.OpenedApprovals()).children(Icon(h, Settings2Icon), "When runs wait"),
         ),
       ),

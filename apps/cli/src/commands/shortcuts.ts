@@ -96,8 +96,8 @@ export const SHORTCUTS: ReadonlyArray<[string, Command]> = [
   shortcut("queues drain", cp.queues.drainQueue, queue),
   // The answer has nextCursor: with --cursor it gives the next page.
   shortcut("runs list", cp.runTelemetry.listRuns, {
-    usage: "[--bucket human-approval] [--status <status>] [--factory <id>] [--limit 25] [--cursor <nextCursor>]",
-    options: { bucket: "bucket", status: "status", factory: "factoryId", cursor: "cursor", limit: "limit" },
+    usage: "[--bucket human-approval] [--status <status>] [--factory <id>] [--order best] [--limit 25] [--cursor <nextCursor>]",
+    options: { bucket: "bucket", status: "status", factory: "factoryId", order: "order", cursor: "cursor", limit: "limit" },
   }),
   shortcut("runs show", cp.runs.getRun, { usage: "<runId>", words: ["runId"] }),
   shortcut("runs resume", cp.runs.resumeRun, { usage: "<runId> [--from <step>]", words: ["runId"], options: { from: "fromStage" }, fixed: { invalidateDownstream: true } }),

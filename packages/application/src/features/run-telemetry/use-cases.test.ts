@@ -120,6 +120,21 @@ describe("run telemetry use cases", () => {
     expect(runs.map(({ id }) => id)).toEqual(["low-pass", "high-fail"]);
   }));
 
+  it.effect("pages through the runs with the best score first, and refuses an order that it does not know", () => Effect.gen(function* () {
+    const { db, deps, runId } = yield* setup();
+    for (const [id, score] of [["fair", 71], ["best", 93], ["good", 88]] as const) {
+      addRun(db, runId, id, "passed");
+      db.raw.prepare(`UPDATE factory_runs SET rubric_score = ? WHERE id = ?`).run(score, id);
+    }
+    const best = (cursor?: string) =>
+      listRuns.run(deps, { bucket: "passed", order: "best", cursor, rootsOnly: false, unannotatedOnly: false, onlyDisagreements: false, limit: 2 });
+    const first = yield* best();
+    const second = yield* best(first.nextCursor ?? "");
+    expect([first, second].map(({ runs }) => runs.map(({ id }) => id))).toEqual([["best", "good"], ["fair"]]);
+    const refused = yield* Effect.flip(listRuns.run(deps, { order: "worst", rootsOnly: false, unannotatedOnly: false, onlyDisagreements: false, limit: 5 }));
+    expect(refused).toMatchObject({ code: "bad_request", message: 'Unknown order "worst" (allowed: newest, best)' });
+  }));
+
   it.effect("refuses a bucket that it does not know before a cursor that it cannot read", () => Effect.gen(function* () {
     const { deps } = yield* setup();
     const refused = (bucket: string) => Effect.flip(listRuns.run(deps, { bucket, cursor: "?", rootsOnly: false, unannotatedOnly: false, onlyDisagreements: false, limit: 5 }));

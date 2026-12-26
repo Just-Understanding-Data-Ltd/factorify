@@ -58,6 +58,11 @@ export const RUN_BUCKETS = ["all", ...Struct.keys(BUCKETS)] as const;
 type RunBucket = (typeof RUN_BUCKETS)[number];
 export const isRunBucket = Schema.is(Schema.Literals(RUN_BUCKETS));
 
+/** Which runs a list begins with. */
+export const RUN_ORDERS = ["newest", "best"] as const;
+type RunOrder = (typeof RUN_ORDERS)[number];
+export const isRunOrder = Schema.is(Schema.Literals(RUN_ORDERS));
+
 export interface RunListFilter {
   readonly factoryId?: string | undefined;
   readonly status?: string | undefined;
@@ -79,6 +84,19 @@ const matches = (search: string): SQL | undefined => {
 };
 
 const countIf = (condition: SQL | undefined): SQL<number> => sql`COUNT(*) FILTER (WHERE ${condition})`.mapWith(Number);
+
+/** What the best come first by. A run without a score comes after one that got none of the points. */
+const POINTS = sql`COALESCE(${factoryRuns.rubric_score}, -1)`;
+
+interface ListedAt {
+  readonly createdAt: string;
+  readonly id: string;
+}
+/** That a run comes after this one in the list. Of two as good, the newer one comes first. */
+const comesAfter = (order: RunOrder, { createdAt, id }: ListedAt): SQL =>
+  order === "best"
+    ? sql`(${POINTS}, ${factoryRuns.created_at}, ${factoryRuns.id}) < ((SELECT COALESCE(a.rubric_score, -1) FROM factory_runs a WHERE a.id = ${id}), ${createdAt}, ${id})`
+    : sql`(${factoryRuns.created_at}, ${factoryRuns.id}) < (${createdAt}, ${id})`;
 
 /** The runs of Factorify's own factories are nobody's to review, and they say nothing of how the others do. */
 const notOurOwn = notInArray(factoryRuns.factory_id, [...BUILT_IN_FACTORIES]);
@@ -125,16 +143,18 @@ export const makeRunList = (db: ControlPlaneSqlite) => {
 
   return {
     /**
-     * The runs of a filter, newest first, from the one after `after`, and how many the filter finds on all pages: of
-     * the status it names, and of every status. It reads one run more than `limit`, which says whether there is another
-     * page.
+     * The runs of a filter, the newest first or the best, from the one after `after`, and how many the filter finds on
+     * all pages: of the status it names, and of every status. It reads one run more than `limit`, which says whether
+     * there is another page.
      */
     page: ({
       after,
       limit,
+      order = "newest",
       ...filter
     }: RunListFilter & {
-      readonly after?: { readonly createdAt: string; readonly id: string } | undefined;
+      readonly after?: ListedAt | undefined;
+      readonly order?: RunOrder | undefined;
       readonly limit: number;
     }): Effect.Effect<
       { readonly runs: ReadonlyArray<ListedRun>; readonly totalCount: number; readonly statusCounts: { readonly [status: string]: number } },
@@ -161,8 +181,8 @@ export const makeRunList = (db: ControlPlaneSqlite) => {
               usual_step_count: stepsOf(LAST_PASSED).mapWith(Number),
             })
             .from(factoryRuns)
-            .where(and(where, after && sql`(${factoryRuns.created_at}, ${factoryRuns.id}) < (${after.createdAt}, ${after.id})`))
-            .orderBy(desc(factoryRuns.created_at), desc(factoryRuns.id))
+            .where(and(where, after && comesAfter(order, after)))
+            .orderBy(...(order === "best" ? [desc(POINTS)] : []), desc(factoryRuns.created_at), desc(factoryRuns.id))
             .limit(limit + 1)
             .all()
             // There may have been no attempt, and no run that passed.
