@@ -16,18 +16,35 @@ concurrency:
 jobs:
   quality:
     name: Quality Gate
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Uses the repository's CI_RUNNER variable on trusted refs, falling back to ubuntu-latest on forks or when unset.
+    runs-on: ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNNER || '"ubuntu-latest"') }}
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          # Isolate pnpm per job so concurrent self-hosted runners do not collide in a shared home folder.
+          dest: ${{ runner.temp }}/pnpm
+      - uses: actions/setup-node@v7
+        if: runner.environment == 'self-hosted'
+        with:
+          node-version: 24
+      - uses: actions/setup-node@v7
+        if: runner.environment != 'self-hosted'
         with:
           node-version: 24
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - name: Install dependencies (local store)
+        if: runner.environment == 'self-hosted'
+        run: pnpm install --frozen-lockfile --store-dir ~/.cache/factorify-ci/pnpm-store
+      - name: Install dependencies
+        if: runner.environment != 'self-hosted'
+        run: pnpm install --frozen-lockfile
       - name: Install ffmpeg (the worker's tests render with it)
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
+          fi
       - run: pnpm type-check
       - run: pnpm lint
       - run: pnpm test
