@@ -274,14 +274,17 @@ Every clean-up writes down what it will remove and why the rest stays before it 
 These are never removed:
 
 - Anything that is open, or is the working folder of a process. When the machine cannot list its open files, with `lsof` or from `/proc`, nothing is removed.
-- A place that holds a file named `KEEP`, or one of the `keep_markers` of its rule.
-- What git tracks, or does not ignore, and a place on another disk.
+- A place that holds a file named `KEEP`, or one of the `keep_markers` of its rule, and every place below a root or a folder that holds one. A marker is never a place itself.
+- What git tracks, or does not ignore, asked in the repository nearest to the place, and a place on another disk.
+- A place that holds a git repository or a worktree of its own, however deep: whether all of it was pushed is not known.
 - What a link leads to. Links are removed as links, and never followed.
-- Anything outside the roots, and a root that is a link, a folder at the top of the disk, a system folder, a home folder or what is directly in one, a folder of keys, or a folder of Factorify's own.
+- Anything outside the roots, and a root that is a link, a folder at the top of the disk, a system folder, a home folder or what is directly in one, a folder of keys, or a folder of Factorify's own or one that holds it. What lies in the root of another path goes by that path alone.
 - The folder of a run that is not over, or whose parent or child runs are not.
 - A worktree that git does not call clean, whose branch has commits that are not on the remote or is not merged, or that is locked or open. Git itself removes it, without `--force`, and no branch is ever deleted.
 
-A path or a repository that is new only plans the first time that a clean-up starts by itself, and an alert tells you where to see what it would remove. It removes from the next clean-up on. One clean-up at a time works on a machine.
+A path or a repository that is new is only planned with by the clean-ups that start by themselves, until one has looked with it, and an alert tells you where to see what it would remove. It removes from the next clean-up on. A clean-up whose plan or rule was refused has not looked with it, and an alert says so too. One clean-up at a time works on a machine.
+
+A clean-up asks the control plane again before each batch. Once `remove` no longer lets it remove, it removes nothing more, and what a path or a repository that changed or went since it started planned stays. A machine whose clock is more than 10 minutes off the control plane's plans and removes nothing. A clean-up is never resumed: ask for a new one.
 
 `factorify diagnose` warns of each machine on which space is low, and says when its last clean-up ended and what that freed.
 

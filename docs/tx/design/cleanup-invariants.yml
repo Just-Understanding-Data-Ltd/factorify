@@ -26,18 +26,19 @@ architecture: |
     how everything stays within its bounds.
   - packages/config/src/cleanup-toml.ts: `[cleanup]`, `[[cleanup_paths]]` and `[[cleanup_worktrees]]`.
   - packages/worker/src/cleanup: what the worker of a machine does for its clean-ups. `host.ts` takes the lock of
-    the machine and asks the control plane about runs; `inspect.ts` is a program of its own that looks at the disk
-    and removes, so that a disk that hangs stops that program and never the worker.
+    the machine and asks the control plane about runs, and whether it may still remove; `inspect.ts` is a program of
+    its own that looks at the disk and removes, so that a disk that hangs stops that program and never the worker.
   - packages/application/src/workflows/cleanups: starting a clean-up, and the maintenance sweep that starts those
     that are due and writes down what each one that ended came to.
   - packages/application/src/features/cleanups: `cleanups.get`, `cleanups.start`, the settings, and
-    `cleanups.checkRuns`, which only the worker that holds a clean-up may ask.
+    `cleanups.checkRuns` and `cleanups.checkRemoval`, which only the worker that holds a clean-up may ask.
 
   ## One clean-up
   1. The control plane queues a run of the built-in factory, with the rules of config.toml that hold for the
      machine, for a worker that offers `machine:<host>`. One clean-up at a time works on a machine.
   2. The step `plan` takes the lock of the machine, looks within `plan_minutes`, and keeps the plan in the journal.
-  3. Each step `apply-N` removes a batch of at most 100 places that the plan names, after looking at each again.
+  3. Each step `apply-N` asks the control plane whether it may still remove, and with which rules, then removes a
+     batch of at most 100 places that the plan names, after looking at each again.
   4. The step `end` says what it came to, and a sweep writes that down as an event that outlasts the run.
 
 data_model: |
@@ -50,22 +51,22 @@ data_model: |
 
 invariants:
   - id: INV-CLEAN-001
-    rule: "A disk clean-up shall plan to remove a place only when nothing in it changed for the unchanged days of its rule, it holds no file named KEEP and none of the keep markers of its rule, and no process has it or anything in it open or as its working folder."
+    rule: "A disk clean-up shall plan to remove a place only when nothing in it changed for the unchanged days of its rule, neither it nor the root nor any folder between them holds a file named KEEP or one of the keep markers of its rule, and no process has it or anything in it open or as its working folder. A marker is never a place itself."
     enforcement: integration_test
     subsystem: places
     test_ref: packages/worker/src/cleanup/disk.test.ts
   - id: INV-CLEAN-002
-    rule: "A root shall be refused, with why and without looking inside, when it is a link, not a folder, not there or a disk of its own, or when it really leads to a folder at the top of the disk, a system folder, a home folder or what is directly in one, a folder of keys, or a folder of Factorify's own."
+    rule: "A root shall be refused, with why and without looking inside, when it is a link, not a folder, not there or a disk of its own, or when it really leads to a folder at the top of the disk, a system folder, a home folder or what is directly in one, a folder of keys, or a folder of Factorify's own or one that holds it, compared as they really are, so that a folder of its own named through a link counts too."
     enforcement: integration_test
     subsystem: places
     test_ref: packages/worker/src/cleanup/disk.test.ts
   - id: INV-CLEAN-003
-    rule: "Inside a git repository only what git ignores shall go. A place that holds anything that git tracks or does not ignore shall stay, and so shall one about which git cannot say."
+    rule: "Inside a git repository only what git ignores shall go, as the repository nearest to the place says, also when that is a folder between the root and the place. A place that holds anything that git tracks or does not ignore shall stay, and so shall one about which git cannot say, and one that holds a repository or a worktree of its own at any depth."
     enforcement: integration_test
     subsystem: places
     test_ref: packages/worker/src/cleanup/disk.test.ts
   - id: INV-CLEAN-004
-    rule: "A link shall never be followed. A place that holds anything but files, folders and links, such as a socket, a device or another disk, shall stay, and a root inside another root on the same machine shall go by its own rule alone."
+    rule: "A link shall never be followed. A place that holds anything but files, folders and links, such as a socket, a device or another disk, shall stay, and what lies in a root inside another root on the same machine shall go by the rule of that root alone, also where the outer rule reaches further down."
     enforcement: integration_test
     subsystem: places
     test_ref: packages/worker/src/cleanup/disk.test.ts
@@ -75,7 +76,7 @@ invariants:
     subsystem: removal
     test_ref: packages/worker/src/cleanup/disk.test.ts
   - id: INV-CLEAN-006
-    rule: "Just before a place is removed it shall be looked at again, and one that changed, went or became open since it was planned shall stay. When the open files of the machine cannot be listed, nothing shall be removed."
+    rule: "Just before a place is removed it shall be looked at again, and one that changed, went or became open since it was planned shall stay. A folder that took the place of the planned one while it was looked at shall be put back, and nothing of it removed. When the open files of the machine cannot be listed, nothing shall be removed."
     enforcement: integration_test
     subsystem: removal
     test_ref: packages/worker/src/cleanup/disk.test.ts
@@ -100,7 +101,7 @@ invariants:
     subsystem: records
     test_ref: packages/cleanup/src/bounds.test.ts
   - id: INV-CLEAN-011
-    rule: "The folder of a run shall go only when the control plane says that the run and its whole tree are over, or that it knows no run of that name, also when case is ignored. It is asked again just before removal, so a folder whose run started again since the plan stays. Only the worker that holds the clean-up may ask, while no person has stopped it."
+    rule: "The folder of a run shall go only when the control plane says that the run and its whole tree are over, or that it knows no run of that name, also when case is ignored. It is asked again just before removal, so a folder whose run started again since the plan stays, and about at most 2,000 runs at a time. Only the worker that holds the clean-up may ask, while no person has stopped it."
     enforcement: integration_test
     subsystem: runs
     test_ref: packages/worker/src/cleanup/host.test.ts
@@ -115,7 +116,7 @@ invariants:
     subsystem: schedule
     test_ref: packages/application/src/workflows/cleanups/sweep.test.ts
   - id: INV-CLEAN-014
-    rule: "What each clean-up that ended came to shall be written down once, as a `disk_cleanup_ended` or `worktree_cleanup_ended` event. A person shall be told when it did not finish, removed nothing because it was refused, could not remove everything, or only planned with a new rule, at most once in 12 hours for the same trouble with a machine. One that a person stopped needs nobody."
+    rule: "What each clean-up that ended came to shall be written down once, as a `disk_cleanup_ended` or `worktree_cleanup_ended` event. A person shall be told when it did not finish, removed nothing because it was refused, could not remove everything, only planned with a new rule or could not look with one, at most once in 12 hours for the same trouble with a machine. One that a person stopped needs nobody."
     enforcement: integration_test
     subsystem: records
     test_ref: packages/application/src/workflows/cleanups/sweep.test.ts
@@ -130,12 +131,12 @@ invariants:
     subsystem: safety
     test_ref: packages/worker/src/cleanup/host.test.ts
   - id: INV-CLEAN-017
-    rule: "A rule that no clean-up of the machine has passed with yet shall only be planned by a clean-up that started by itself, so that a person sees what it would remove first. One that a person asked for uses it at once."
+    rule: "A rule that no clean-up of the machine that passed has looked with yet shall only be planned by a clean-up that started by itself, so that a person sees what it would remove first. One whose plan or rule was refused has not looked with it. One that a person asked for uses it at once."
     enforcement: integration_test
     subsystem: safety
     test_ref: packages/worker/src/cleanup/host.test.ts
   - id: INV-CLEAN-018
-    rule: "A clean-up shall remove what it plans only as far as `remove` lets it: always, only when a person asks with apply, or never. While it is \"never\", a request with apply shall be refused."
+    rule: "A clean-up shall remove what it plans only as far as `remove` lets it: always, only when a person asks with apply, or never. While it is \"never\", a request with apply shall be refused. Before each batch the control plane shall be asked again: once `remove` no longer lets it, nothing more shall be removed, and what a rule that changed or went since it started planned shall stay. A clean-up shall never be resumed or forked."
     enforcement: integration_test
     subsystem: safety
     test_ref: packages/application/src/features/cleanups/use-cases.test.ts
@@ -179,7 +180,8 @@ edge_cases:
   - "A run whose id differs from another's only in case: on a disk that ignores case they share a folder, which stays while either is open."
   - "Hard links: a file with more than one name is not counted in what a place frees, since another of its names may keep it."
   - "A worker that cannot say how large its disk is: its machine is held to `min_free_gb` alone."
-  - "`remove` changes while a clean-up is under way: it removes as far as it was allowed when it was started."
+  - "`remove` or a rule changes while a clean-up is under way: its next batch removes nothing that it no longer may, and what a rule that changed or went planned stays (INV-CLEAN-018)."
+  - "A root holds projects that are repositories of their own: git is asked in each of them, not where the root is (INV-CLEAN-003)."
 
 retention: |
   Clean-up runs follow the retention of all runs. The events that say what each one came to are kept for ever.
