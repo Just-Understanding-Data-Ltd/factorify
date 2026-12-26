@@ -9,6 +9,7 @@ packages/domains/<name>   Tables (schema.ts), rules and queries for one part of 
 packages/sdk              Writing workflows and review pages, and the engine that runs the workflows
 packages/optimizer        The built-in workflow that proposes better instructions for an agent
 packages/supervisor       The built-in workflow that looks after a factory, and what its agent is told and can do
+packages/cleanup          The built-in workflows that clean up the disk and the git worktrees of a machine
 packages/media/core       What can be asked of a model that makes images, video or audio, and how a paid job is done once
 packages/media/<provider> One provider: its models as data, and the calls to its API
 packages/application      One use case per operation, the catalog that describes them, and start-up wiring
@@ -168,6 +169,12 @@ A *comparison* (`run_comparisons`) puts two runs side by side. The control plane
 ## Files
 
 Finished files go [to a Cloudflare R2 bucket or a folder](SETTINGS.md#where-finished-files-go). A file in that folder is whole and written through to the disk before the journal names it. When the control plane has moved it to R2 (`local-files.ts`), the journal keeps the old `file://` address, so whoever reads one asks the control plane where the file is now.
+
+## Cleaning up a machine
+
+A clean-up is a run too, of one of the built-in workflows in `packages/cleanup`, which the control plane's sweep queues [on a schedule and while space is low](SETTINGS.md#cleaning-up-the-disks-of-machines). It needs `machine:<host>`, which only the main worker of that machine offers, so it is carried out there and nowhere else. Its step `plan` writes down what may go and why the rest stays, each step `apply-N` removes a batch of what the plan names, and the step `end` says what it came to. The sweep keeps that as an event, `disk_cleanup_ended` or `worktree_cleanup_ended`, which outlasts the journal of the run.
+
+The worker looks and removes in a program of its own (`packages/worker/src/cleanup/inspect.ts`), which it ends when it takes too long, so that a disk that hangs never holds up the worker. Before the folder of a run goes, it asks the control plane whether the run and its tree are over (`cleanups.checkRuns`), which answers only the worker that holds the clean-up. The rules it keeps are [the clean-up invariants](tx/design/cleanup-invariants.md).
 
 ## Two control planes into one
 

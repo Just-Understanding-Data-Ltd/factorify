@@ -219,3 +219,80 @@ Once moved, the copy in R2 is the only one:
 - Keep the R2 settings and the bucket, also when you turn this off. Without them the control plane cannot serve the files.
 
 A file that cannot be moved, such as one over 5 GiB, stays where it is, and an alert on the workbench says why. It is tried again a day later.
+
+## Cleaning up the disks of machines
+
+Each machine with a worker cleans up its own disk: the folders in which runs worked, once their runs are over, the folders that you list in `[[cleanup_paths]]`, and the git worktrees in `[[cleanup_worktrees]]` whose branches are merged. The control plane starts a clean-up of each machine every 6 hours, and sooner while space is low. These are the defaults:
+
+```toml
+[cleanup]
+remove = "always"            # "when_asked": only when you ask with --apply true. "never": only says what it would remove
+every_hours = 6              # 1 to 168. 0 cleans up only when asked, or when space is low
+min_free_gb = 50             # space is low below the smaller of these two; 0 never looks
+min_free_pct = 10
+target_free_gb = 100         # a clean-up because of low space goes on until the smaller of these is free
+target_free_pct = 20
+run_folders_unchanged_days = 7           # 1 to 365
+run_folders_unchanged_days_when_low = 1  # from 0.25 (6 hours), while space is low
+worktrees_every_hours = 24   # 1 to 720. 0 only when asked
+low_space_every_minutes = 60 # while space stays low, at most this often
+low_space_passes = 20        # and at most this many in a row, before the next waits for every_hours
+plan_minutes = 15            # how long one may look before it plans with what it saw
+entries_per_place = 1000000  # a place with more files and folders than this is kept without being looked at to the end
+```
+
+What the runs of another control plane left on the machine goes once nothing in it changed for `run_folders_unchanged_days`, also while space is low, since whether those runs are over cannot be asked. This is all apart from [`[storage]`](#where-finished-files-go), which moves the control plane's finished files to R2.
+
+To let the contents of a folder of your own go too, name it and the machines it is on:
+
+```toml
+[[cleanup_paths]]
+name = "render scratch"
+root = "~/renders/tmp"
+hosts = ["builder"]          # host names, or ["*"] for every machine
+unit_depth = 1               # each entry of root is one place, which goes whole; 2 for each entry of those
+names = ["job-*"]            # ["*"] unless given
+unchanged_days = 3
+unchanged_days_when_low = 1  # sooner while space is low; leave it out to wait as long as ever
+keep_markers = [".pinned"]   # files that keep a place, besides KEEP
+```
+
+And for the worktrees of a repository:
+
+```toml
+[[cleanup_worktrees]]
+repo = "~/src/app"
+hosts = ["builder"]
+merged_by = ["tip", "content"]    # "content" also finds a branch that was squashed into the default branch
+inside = ["~/src/app-worktrees"]  # only worktrees in these folders, when given
+```
+
+`config.toml.example` lists the rest: `remote`, `default_branch`, `fetch`, `min_age_hours`, `unchanged_days` and `ignored_may_go`.
+
+Every clean-up writes down what it will remove and why the rest stays before it removes anything. Then it removes in batches of up to 100, and looks at each place again just before. What it answers and keeps holds counts, bytes, reasons and at most three examples of each, never every path, so it stays small whatever the disk holds. See it with `pnpm factorify cp runs.entries --runId <runId>`.
+
+These are never removed:
+
+- Anything that is open, or is the working folder of a process. When the machine cannot list its open files, with `lsof` or from `/proc`, nothing is removed.
+- A place that holds a file named `KEEP`, or one of the `keep_markers` of its rule.
+- What git tracks, or does not ignore, and a place on another disk.
+- What a link leads to. Links are removed as links, and never followed.
+- Anything outside the roots, and a root that is a link, a folder at the top of the disk, a system folder, a home folder or what is directly in one, a folder of keys, or a folder of Factorify's own.
+- The folder of a run that is not over, or whose parent or child runs are not.
+- A worktree that git does not call clean, whose branch has commits that are not on the remote or is not merged, or that is locked or open. Git itself removes it, without `--force`, and no branch is ever deleted.
+
+A path or a repository that is new only plans the first time that a clean-up starts by itself, and an alert tells you where to see what it would remove. It removes from the next clean-up on. One clean-up at a time works on a machine.
+
+`factorify diagnose` warns of each machine on which space is low, and says when its last clean-up ended and what that freed.
+
+| Operation | What it does |
+| --- | --- |
+| `cleanups.get` | The settings, and for each machine its free space, the clean-up under way and what the last ones came to |
+| `cleanups.start` | Cleans up a machine now: `--host builder --kind disk`, or `--kind worktrees`. Without `--apply true` it only plans |
+| `cleanups.setSettings` | Changes `[cleanup]` |
+| `cleanups.putPath`, `cleanups.removePath` | Add, change or take out a `[[cleanup_paths]]` block, by its name |
+| `cleanups.putWorktrees`, `cleanups.removeWorktrees` | The same for `[[cleanup_worktrees]]`, by its repository |
+
+They write config.toml, and what they write counts at once. A value that config.toml would not take as it is, such as one beyond its range, is refused, and nothing is written.
+
+The workbench's Disk clean-up page, under Settings, shows the same for each machine, plans a clean-up of one, and changes `[cleanup]`. It lists the folders and repositories, which you add in config.toml or with the operations above.
