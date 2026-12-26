@@ -100,5 +100,5 @@ export const whySlowed = (
 ): string | undefined => {
   if (max_concurrency <= 1 || !isSlowed({ consecutive_failures }, repeatedFailures)) return undefined;
   const failures = consecutive_failures === 1 ? "a run failed" : `${consecutive_failures} runs in a row failed the same way`;
-  return `${failures}${last_failure_sig ? ` (${last_failure_sig})` : ""}. It speeds up again when a run passes.`;
+  return `${failures}${last_failure_sig ? ` (${last_failure_sig})` : ""}. It speeds up again when a run passes or waits for a person.`;
 };

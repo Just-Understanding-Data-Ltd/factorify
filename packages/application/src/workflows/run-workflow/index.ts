@@ -68,6 +68,7 @@ import {
   type WorkflowRun,
 } from "@domains/factory-runs";
 import { someWorkerHas } from "@domains/hosts";
+import { clearQueueFailures } from "@domains/queues";
 import { recordStepUsage } from "@domains/spend";
 import {
   type AskWaitInput,
@@ -615,6 +616,8 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
         }
         const { reason } = judgeReview(orm, run);
         const held = holdRunForReview(orm, runId, review.activity_name, at);
+        // Its queue may be slowed because of runs that failed. This one has made something that a person can judge.
+        clearQueueFailures(orm, run.queue_id, at);
         const reviews = [review, ...otherReviews].map((row) => row.activity_name);
         for (const gateId of reviews) openReviewGate(orm, { runId, factoryId: run.factory_id, gateId, reason, at });
         return { status: "waiting-human-review", events: [...transitionEvents(held), ...close("suspended")], reviews };

@@ -12,7 +12,7 @@ import { queues } from "./schema";
 /** What decides how much of a queue may run at once, besides the queue's own numbers. */
 export interface QueueRules {
   readonly adaptive: boolean;
-  /** After this many identical failures in a row a queue runs one at a time, until one passes or fails otherwise. */
+  /** After this many identical failures in a row a queue runs one at a time, until one passes, waits for a person or fails otherwise. */
   readonly repeatedFailures: number;
   /** A queue whose runs each work for another factory. How one of them ends says nothing of the others, so it always takes its maximum. */
   readonly neverSlowed?: string;

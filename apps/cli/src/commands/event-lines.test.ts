@@ -81,7 +81,7 @@ it.each<[string, PlaneEvent["payload"], string | undefined]>([
   ["queue_draining", {}, 'The queue "default" takes nothing new.'],
   ["queue_limit_changed", { from: 4, to: 2, signal: "rate_limit" }, 'The queue "default" runs at most 2 at a time now, not 4, because of a rate limit.'],
   ["queue_limit_changed", { from: 2, to: 3, signal: null }, 'The queue "default" runs up to 3 at a time again.'],
-  ["andon_triggered", { signature: "timeout", failures: 5 }, 'The queue "default" runs one at a time until one passes: 5 runs in a row failed with timeout.'],
+  ["andon_triggered", { signature: "timeout", failures: 5 }, 'The queue "default" runs one at a time until one passes or waits for a person: 5 runs in a row failed with timeout.'],
   ["worker_registered", { hostSlug: "studio" }, "The worker w1 (studio) is online."],
   ["worker_drained", {}, "The worker w1 takes nothing new."],
   ["worker_resumed", {}, "The worker w1 takes runs again."],

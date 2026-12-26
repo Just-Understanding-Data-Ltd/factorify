@@ -185,7 +185,7 @@ describe("a queued run", () => {
     expect(yield* said("r2")).toEqual([
       {
         code: "queue_slowed",
-        text: 'Its queue "default" takes one run at a time, and one runs now: 3 runs in a row failed the same way (provider_auth). It speeds up again when a run passes.',
+        text: 'Its queue "default" takes one run at a time, and one runs now: 3 runs in a row failed the same way (provider_auth). It speeds up again when a run passes or waits for a person.',
         todo: "See why they failed: pnpm factorify cp runs.list --status failed --limit 5",
       },
     ]);

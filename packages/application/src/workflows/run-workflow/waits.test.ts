@@ -5,6 +5,7 @@ import type { Wait } from "@factorify/sdk/protocol";
 import { sweepControlPlane } from "../maintenance";
 import { failed, later, NEVER_SLOWS, ok, reopen, review, signal, t, timer, useWorkflowTest } from "./testing";
 import { resolveApproval } from "../../features/approvals/use-cases";
+import { listQueues } from "../../features/queues/use-cases";
 import { cancelRun, terminateRun } from "../../features/runs/run-control";
 import { resumeRun } from "../../features/runs/use-cases";
 import { sendRunSignal } from "../../features/workflow-signals/use-cases";
@@ -28,6 +29,18 @@ describe("reviews", () => {
     const again = yield* t.take("r1");
     expect(yield* again.ask(review("ok"))).toEqual({ state: "ready", outcome: ok({ by: "alice", note: "good", automatic: false }) });
     expect(yield* again.finish()).toBe("passed");
+  }));
+
+  // @spec INV-DISPATCH-037
+  it.effect("ends the slow turn of a queue, as what a person can look at did not fail like the runs before it", () => Effect.gen(function* () {
+    const limit = () => Effect.map(listQueues.run(t.deps, {}), ({ queues: [queue] }) => queue?.limit);
+    const usual = yield* limit();
+    for (const runId of ["r1", "r2", "r3"]) yield* (yield* t.begin(runId)).finish(failed("no_good_take"));
+    expect(yield* limit()).toBe(1);
+    const run = yield* t.begin("r4");
+    yield* run.ask(review("ok"));
+    yield* run.waitFor("ok");
+    expect(yield* limit()).toBe(usual);
   }));
 
   // @spec INV-DUR-016

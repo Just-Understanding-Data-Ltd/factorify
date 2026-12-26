@@ -84,12 +84,17 @@ describe("an Activity that waits while it is under way", () => {
         ),
       });
       const parent = yield* testFactory(factory, { input: { id: "a" } });
-      expect([parent.state(), runs]).toEqual([{ status: "waiting", waitingFor: ["children##Child/a-1", "children##Child/a-2"] }, 1]);
+      // Children that start side by side do so in no fixed order.
+      const waitsFor = () => {
+        const state = parent.state();
+        return state.status === "waiting" ? [...state.waitingFor].sort() : state;
+      };
+      expect([waitsFor(), runs]).toEqual([["children##Child/a-1", "children##Child/a-2"], 1]);
       yield* parent.finishChild("children##Child/a-2", "two");
       // The next one takes the place of the one that ended.
-      expect(parent.state()).toEqual({ status: "waiting", waitingFor: ["children##Child/a-1", "children##Child/a-3"] });
+      expect(waitsFor()).toEqual(["children##Child/a-1", "children##Child/a-3"]);
       yield* parent.finishChild("children##Child/a-1", "one");
-      expect(parent.state()).toEqual({ status: "waiting", waitingFor: ["children##Child/a-3"] });
+      expect(waitsFor()).toEqual(["children##Child/a-3"]);
       yield* parent.finishChild("children##Child/a-3", "three");
       expect(parent.state()).toEqual({ status: "finished", value: ["one", "two", "three"] });
     }));

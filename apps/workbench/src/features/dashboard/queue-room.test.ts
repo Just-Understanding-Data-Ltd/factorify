@@ -28,7 +28,7 @@ it("says what it may spend only where there is an end to that", () => {
 
 it("says why a queue was slowed, once enough identical failures came in a row", () => {
   const failing = { status: "active", max_concurrency: 4, consecutive_failures: 3, last_failure_sig: "render_timeout" };
-  expect(slowedText(failing, 3)).toBe("Slowed to one run at a time: 3 runs in a row failed the same way (render_timeout). It speeds up again when a run passes.");
+  expect(slowedText(failing, 3)).toBe("Slowed to one run at a time: 3 runs in a row failed the same way (render_timeout). It speeds up again when a run passes or waits for a person.");
   expect(slowedText({ ...failing, last_failure_sig: null }, 3)).toContain("failed the same way. It speeds up");
   expect(slowedText(failing, 4)).toBeNull();
   // The control plane reads a threshold below one as one.

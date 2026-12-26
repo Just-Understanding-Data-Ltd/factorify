@@ -159,7 +159,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
     const { alerts } = config();
     const alert = {
       title: `Queue "${queueId}" keeps failing the same way`,
-      detail: `${failures} failures in a row (${signature}). It runs one at a time until one passes.`,
+      detail: `${failures} failures in a row (${signature}). It runs one at a time until one passes or waits for a person.`,
       fromAddress: alerts.fromAddress,
     };
     const { id: alertId, inserted } = raiseAlert(deps.db.orm, {
