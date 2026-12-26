@@ -67,8 +67,11 @@ const isInProcessor = (device: string): boolean => {
   return namesIn(sensors).some((sensor) => textIn(join(sensors, sensor, "in1_label")) === "vddnb");
 };
 
-/** AMD GPUs, from the files the amdgpu driver keeps up to date under /sys/class/drm. Without that driver there are none. */
-export const readAmdGpus = (drm = "/sys/class/drm"): GpuLoad => {
+/** Where Linux describes its GPUs. */
+const LINUX_GPUS = "/sys/class/drm";
+
+/** AMD GPUs, from the files the amdgpu driver keeps up to date there. Without that driver there are none. */
+export const readAmdGpus = (drm = LINUX_GPUS): GpuLoad => {
   const cards = namesIn(drm).filter((name) => /^card\d+$/.test(name));
   return busiest(
     cards.map((card) => {
@@ -116,11 +119,11 @@ export const output = (bin: string, args: ReadonlyArray<string>): Effect.Effect<
   });
 };
 
-export const makeGpuLoadReader = (): Effect.Effect<GpuLoad> => {
+export const makeGpuLoadReader = (drm = LINUX_GPUS): Effect.Effect<GpuLoad> => {
   if (process.platform === "darwin") {
     return Effect.map(output("ioreg", ["-r", "-d", "1", "-c", "IOAccelerator"]), (said = "") => ({ gpuBusy: parseGpuBusy(said) }));
   }
   if (process.platform !== "linux") return Effect.succeed({});
   const nvidia = output("nvidia-smi", ["--query-gpu=utilization.gpu,memory.used,memory.total", "--format=csv,noheader,nounits"]);
-  return Effect.map(nvidia, (said = "") => busiest([readAmdGpus(), parseNvidiaSmi(said)]));
+  return Effect.map(nvidia, (said = "") => busiest([readAmdGpus(drm), parseNvidiaSmi(said)]));
 };
