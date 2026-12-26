@@ -36,7 +36,7 @@ allowed_billed_providers = []
 from_address = ""
 to_address = ""
 dedupe_cooldown_minutes = 30
-# After this many identical failures in a row you get an alert, and the queue runs one at a time until a run passes.
+# After this many identical failures in a row you get an alert, and the queue runs one at a time until a run passes or waits for a person.
 andon_consecutive_failures = 3
 
 [workers]
