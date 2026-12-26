@@ -134,6 +134,7 @@ min_throttle_multiplier = 0.25  # the least
 - **How an arm does still counts.** Its chance is multiplied by what is left of the limit for each part of the time that is left: with half of the week to come, three quarters left gives about 1.5, and a quarter about 0.4.
 - **The scarcest limit counts**, of all the agents and models that the arm uses. A short limit, such as one of five hours, can only hold an arm back.
 - **An arm is left out** once `reserve_floor_pct` or less is left of such a limit, as long as another arm can be chosen. A queue never stops for it.
+- **Agents with fallbacks hand over early.** Once `reserve_floor_pct` or less is left of a limit that an agent's model uses, a step asks the first [fallback](WORKFLOWS.md#when-a-model-has-no-room-left) with room above its own reserve instead, without starting the first one. When every fallback is down to its reserve too, the first one is still asked.
 - **An arm that a push, a schedule, a webhook or a run names** is never changed.
 
 The Bandits page shows what is left of each limit, when it starts again and what pacing does about it.

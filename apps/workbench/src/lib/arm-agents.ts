@@ -20,6 +20,7 @@ const fallbackDetails = (fallbacks: ReadonlyArray<Answerer> = []): ReadonlyArray
 /** What kept an agent from answering, in words. */
 export const whyNot = (signature: string): string => {
   if (isTurnedAway(signature)) return "had no room left";
+  if (signature.startsWith("provider_reserve_")) return "was down to its reserve";
   return signature === "agent_signed_out" ? "was signed out" : `failed with ${signature}`;
 };
 

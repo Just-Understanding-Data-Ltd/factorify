@@ -52,15 +52,21 @@ describe("the switch of pacing", () => {
     yield* tell("claude", 2);
     expect(yield* push("before")).toMatchObject({ armId: "claude" });
 
-    expect(yield* setPacing.run(deps, { enabled: true })).toEqual({ ok: true, enabled: true });
+    expect(yield* setPacing.run(deps, { enabled: true })).toEqual({ ok: true, enabled: true, reserveFloorPct: 5 });
     expect(yield* push("on")).toMatchObject({ armId: "codex", armPacing: { multiplier: 1, leftOut: ["claude"] } });
     expect((yield* createConfigStore(configPath)).getConfig().providerPacing.enabled).toBe(true);
     expect(readFileSync(configPath, "utf8")).toMatch(/\[provider_pacing\][^[]*\nenabled = true\n/);
 
+    yield* tell("claude", 15);
+    expect(yield* setPacing.run(deps, { enabled: true, reserveFloorPct: 20 })).toEqual({ ok: true, enabled: true, reserveFloorPct: 20 });
+    expect(yield* getPacing.run(deps, {})).toMatchObject({ enabled: true, reserveFloorPct: 20 });
+    expect(yield* push("higher-reserve")).toMatchObject({ armId: "codex", armPacing: { multiplier: 1, leftOut: ["claude"] } });
+    expect((yield* createConfigStore(configPath)).getConfig().providerPacing.reserveFloorPct).toBe(20);
+
     yield* setPacing.run(deps, { enabled: false });
     expect(yield* push("off")).not.toHaveProperty("armPacing");
-    expect(auditFor("provider_pacing")).toEqual(["config.updated", "config.updated"]);
-    expect(events.filter(({ type }) => type === "bandit.updated").map(({ payload }) => payload)).toEqual([{ pacing: true }, { pacing: false }]);
+    expect(auditFor("provider_pacing")).toEqual(["config.updated", "config.updated", "config.updated"]);
+    expect(events.filter(({ type }) => type === "bandit.updated").map(({ payload }) => payload)).toEqual([{ pacing: true }, { pacing: true }, { pacing: false }]);
   }));
 
   // @spec INV-DISPATCH-092

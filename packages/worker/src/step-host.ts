@@ -2,18 +2,22 @@
 import { mkdirSync, utimesSync } from "node:fs";
 import { type ClaimSpendLimits, paidCallRefusal, runFolderPath } from "@factorify/application/control-plane/worker";
 import { isRateLimitSignature } from "@factorify/media-core";
+import { countsTowards } from "@factorify/provider-core/model";
 import { StepError, type StepHost, type HostTools } from "@factorify/sdk";
-import { standingSessionId, type StepUsage } from "@factorify/sdk/protocol";
+import { type Answerer, standingSessionId, type StepUsage } from "@factorify/sdk/protocol";
 import { agentCapability, choiceOf } from "@factorify/sdk/settings";
 import { Effect } from "effect";
 import { DEFAULT_AGENT_WORKSPACE_ROOT } from "./agent-bridge";
-import type { ClaimedRun, ControlPlaneClient } from "./client";
+import type { ClaimedRun, ControlPlaneClient, ProviderLimitsView } from "./client";
 import type { Spend, WorkerRuntimeConfig } from "./runtime-config";
 import type { QueueKeeper } from "./queue-keeper";
 import { mediaTool } from "./media";
 import { labelMedia } from "./media-labels";
 import type { SpendLedger } from "./spend-ledger";
 import { askAgent, publishFile, runCommand, type Work, type WorkSite } from "./step-work";
+
+/** How long one look at what is left of each provider's limits is kept during an attempt. */
+const LIMITS_TTL_MS = 60_000;
 
 export const makeStepHost = (job: {
   readonly run: ClaimedRun;
@@ -22,6 +26,7 @@ export const makeStepHost = (job: {
   readonly queues: QueueKeeper;
   readonly signal: AbortSignal;
   readonly spendLimits: ClaimSpendLimits | undefined;
+  readonly reserveFloorPct?: number | undefined;
   readonly ledger: SpendLedger;
   /** Called when a step has been given room, or refused it: what the worker has room for is known again. */
   readonly onPlaced: () => void;
@@ -31,7 +36,7 @@ export const makeStepHost = (job: {
   /** For when the attempt is over: it asks for no more room. */
   readonly end: () => void;
 } => {
-  const { run, client, runtime, queues, signal, spendLimits, ledger, onPlaced, retryBaseMs } = job;
+  const { run, client, runtime, queues, signal, spendLimits, reserveFloorPct, ledger, onPlaced, retryBaseMs } = job;
   const { room: takeRoom, end } = queues.forRun();
   /** The worker queues this run's steps hold now, one entry for each hold. */
   const holding: Array<ReadonlyArray<string>> = [];
@@ -41,6 +46,31 @@ export const makeStepHost = (job: {
     return refusal && new StepError({ signature: refusal.errorSignature, message: refusal.errorMessage, retryable: refusal.retryable });
   };
   const answering = new Set<string>();
+  let cachedLimits: { readonly at: number; readonly providers: ReadonlyArray<ProviderLimitsView> } | undefined;
+  const providerLimits = Effect.suspend(() => {
+    if (cachedLimits && Date.now() - cachedLimits.at < LIMITS_TTL_MS) return Effect.succeed(cachedLimits.providers);
+    return client.listProviderLimits().pipe(
+      Effect.tap((providers) =>
+        Effect.sync(() => {
+          cachedLimits = { at: Date.now(), providers };
+        }),
+      ),
+      Effect.orElseSucceed(() => cachedLimits?.providers ?? []),
+    );
+  });
+  const isAtReserve =
+    reserveFloorPct === undefined
+      ? undefined
+      : (who: Answerer): Effect.Effect<boolean> =>
+          Effect.map(providerLimits, (providers) => {
+            const provider = providers.find(({ providerId }) => providerId === who.instanceId);
+            if (!provider?.remaining?.isCurrent || provider.remaining.limits.length === 0) return false;
+            const model = who.model ?? provider.defaultModel ?? undefined;
+            const offered = provider.offered?.models ?? [];
+            return provider.remaining.limits
+              .filter((limit) => countsTowards(limit, model, offered))
+              .some(({ remainingPct }) => remainingPct <= reserveFloorPct);
+          });
 
   const toolsFor = ({ name, needs, feedback, report, notes }: Parameters<StepHost["tools"]>[0], folder: string): HostTools => {
     const site: WorkSite = { run, stageId: name, holdsGpu: queues.takesGpu(needs), folder, client, runtime, signal, retryBaseMs };
@@ -79,6 +109,7 @@ export const makeStepHost = (job: {
     return {
       folder,
       addCost: ({ millicents, providerId }) => record({ costMillicents: millicents, providerId }),
+      ...(isAtReserve ? { isAtReserve } : {}),
       askAgent: ({ agent, instanceId, model, reasoning, options, prompt, cutOff, thread, standing, timeoutSec, tools }) =>
         Effect.suspend(() => {
           const capability = agentCapability(instanceId);

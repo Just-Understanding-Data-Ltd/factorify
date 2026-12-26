@@ -224,7 +224,7 @@ Each call about a run names it and the `attempt`, which is the `attempts` of the
 | `POST /v1/bandits/decay` | operator | Decay the evidence of active arms (default factor 0.95), for one factory or all |
 | `POST /v1/bandits/{armId}/status` | operator | Activate, park as candidate, or retire a bandit arm |
 | `GET /v1/bandits/pacing` | operator | Read whether provider pacing is on, and what it does to the arms of each agent whose limits are known |
-| `PUT /v1/bandits/pacing` | operator | Turn provider pacing on or off, from the next run on |
+| `PUT /v1/bandits/pacing` | operator | Turn provider pacing on or off, and optionally set its reserve floor, from the next run on |
 | `POST /v1/proposals` | operator | Ask an agent for better instructions for one of a factory's agents, learnt from its runs. Answers with the proposal, which becomes a candidate arm |
 | `POST /v1/proposals/preview` | operator | Show what a proposal would be made from now, or why it would be refused, without making one |
 | `GET /v1/proposals` | operator | List proposals of better instructions, the newest first |

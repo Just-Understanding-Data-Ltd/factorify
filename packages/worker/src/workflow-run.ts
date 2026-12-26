@@ -40,6 +40,7 @@ export const runWorkflowAttempt = (job: {
   readonly queues: QueueKeeper;
   readonly signal: AbortSignal;
   readonly spendLimits: ClaimSpendLimits | undefined;
+  readonly reserveFloorPct?: number | undefined;
   readonly owedSpend: OwedSpendStore;
   readonly retryBaseMs: number;
   /** Called once the first step has its room: the worker may claim again. */
