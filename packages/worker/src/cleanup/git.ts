@@ -1,6 +1,6 @@
 /** Asking git, which says what it tracks and ignores, and what is merged. It never asks anyone for a password. */
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, lstatSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 
 export interface Ran {
@@ -18,6 +18,35 @@ export const git = (cwd: string, args: ReadonlyArray<string>, { input, timeoutMs
   const ran = spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8", input, timeout: timeoutMs, maxBuffer: 256 << 20, env: { ...process.env, ...QUIET } });
   const missing = ran.error !== undefined && "code" in ran.error && ran.error.code === "ENOENT";
   return { code: ran.status, stdout: ran.stdout ?? "", stderr: (ran.stderr ?? "").slice(-2000), missing };
+};
+
+const GIT = ".git";
+
+/** Whether a .git is the folder of a repository, or a file that leads a worktree or a submodule to one elsewhere. */
+export const dotGitKind = (path: string): "git_repo" | "git_worktree" => {
+  try {
+    return lstatSync(path).isDirectory() ? "git_repo" : "git_worktree";
+  } catch {
+    return "git_repo";
+  }
+};
+
+/**
+ * Whether a folder that has these names in it is a repository or a worktree of its own. A bare repository has no .git:
+ * git knows one by what it holds.
+ */
+export const repositoryIn = (folder: string, has: (name: string) => boolean): "git_repo" | "git_worktree" | undefined => {
+  if (has(GIT)) return dotGitKind(join(folder, GIT));
+  return has("HEAD") && has("objects") && has("refs") ? "git_repo" : undefined;
+};
+
+const exists = (path: string): boolean => {
+  try {
+    lstatSync(path);
+    return true;
+  } catch {
+    return false;
+  }
 };
 
 /** Whether a folder or one above it holds `.git`, which git itself is not needed to see. */
@@ -62,6 +91,34 @@ export const gitView = (root: string, places: ReadonlyArray<string>): GitView =>
     }
   }
   return { kind: "repo", top: topFolder, ignored: new Set(fields(checked.stdout).map((path) => (path.startsWith(sep) ? path : join(topFolder, path)))), tracked };
+};
+
+/**
+ * What git says of each of these places under `root`, asked in the repository nearest to it: one between the root and
+ * the place when there is one, as when the root holds projects of their own, or else wherever the root is.
+ */
+export const gitViews = (root: string, places: ReadonlyArray<string>): ((place: string) => GitView) => {
+  const known = new Map<string, boolean>();
+  const isRepository = (folder: string): boolean => {
+    const was = known.get(folder);
+    if (was !== undefined) return was;
+    const is = repositoryIn(folder, (name) => exists(join(folder, name))) !== undefined;
+    known.set(folder, is);
+    return is;
+  };
+  const askedIn = (place: string): string => {
+    for (let at = dirname(place); at.length > root.length; at = dirname(at)) if (isRepository(at)) return at;
+    return root;
+  };
+  const byFolder = new Map<string, Array<string>>();
+  for (const place of places) {
+    const folder = askedIn(place);
+    const under = byFolder.get(folder);
+    if (under === undefined) byFolder.set(folder, [place]);
+    else under.push(place);
+  }
+  const views = new Map([...byFolder].map(([folder, under]) => [folder, gitView(folder, under)]));
+  return (place) => views.get(askedIn(place)) ?? { kind: "unknown", why: `git was not asked about ${place}` };
 };
 
 /** Why git keeps a place, or undefined when it lets it go: it must ignore it and track nothing in it. */

@@ -5,11 +5,11 @@
  */
 import { existsSync, lstatSync, mkdirSync, renameSync, rmdirSync, rmSync } from "node:fs";
 import { basename, join, relative, sep } from "node:path";
-import { isLow, type KeptPlace, type KeptReason, type RuleLook, tallyKept } from "@factorify/cleanup/plan";
+import { isLow, type KeptPlace, type KeptReason, type Place, type RuleLook, tallyKept } from "@factorify/cleanup/plan";
 import type { Candidate, DiskLook, DiskLooked, DiskRemove, LookRule, Removed } from "./inspect-protocol.ts";
 import type { Inventory } from "./open-files.ts";
-import { gitView, keptByGit } from "./git.ts";
-import { diskOf, KEEP, matchesName, measure, placesUnder, REMOVING, resolveRoot } from "./places.ts";
+import { gitViews, keptByGit } from "./git.ts";
+import { diskOf, holdsMarker, isInside, KEEP, matchesName, measure, placesUnder, REMOVING, resolveRoot } from "./places.ts";
 
 const ZERO = { count: 0, bytes: 0 } as const;
 
@@ -22,15 +22,23 @@ const ageVerdict = (rule: LookRule, newestMs: number, nowMs: number, low: boolea
   return low && rule.unchangedWhenLowMs !== null && unchangedFor >= rule.unchangedWhenLowMs ? "only_because_low" : "recent";
 };
 
-/** Whether a folder holds another rule's root, which keeps it for that rule. */
-const holdsOtherRoot = (place: string, otherRoots: ReadonlyArray<string>): boolean => otherRoots.some((root) => root === place || root.startsWith(`${place}${sep}`));
+/**
+ * Whether another rule decides for a place: its root is the place or lies in it, or it lies in the root of another rule
+ * that is deeper than this one, which this rule may reach past.
+ */
+const ofOtherRule = (place: string, root: string, otherRoots: ReadonlyArray<string>): boolean =>
+  otherRoots.some((other) => other !== root && (isInside(other, place) || (isInside(other, root) && isInside(place, other))));
+
+/** The roots of the rules, as they really are, by the names of the rules: those that are refused are left out. */
+const rootsOf = (rules: ReadonlyArray<LookRule>, ownFolders: ReadonlyArray<string>) =>
+  rules.map((rule) => ({ rule, found: resolveRoot(rule.root, { ownFolders, isOwn: rule.isOwn }) }));
 
 /** What the folders of every rule hold, and which of their places may go, the longest unchanged first. */
 export const lookAtDisk = (request: DiskLook, inventory: Inventory): DiskLooked => {
   const disk = diskOf("/");
   if ("problem" in inventory) return { disk, rules: [], candidates: [], kept: [], refused: { code: "open_files_unknown", message: inventory.problem } };
   const { open } = inventory;
-  const resolved = request.rules.map((rule) => ({ rule, found: resolveRoot(rule.root, { ownFolders: request.ownFolders, isOwn: rule.isOwn }) }));
+  const resolved = rootsOf(request.rules, request.ownFolders);
   const roots = resolved.flatMap(({ found }) => ("root" in found ? [found.root] : []));
   const kept: Array<KeptPlace> = [];
   const candidates: Array<Candidate> = [];
@@ -42,11 +50,12 @@ export const lookAtDisk = (request: DiskLook, inventory: Inventory): DiskLooked 
     }
     const { root } = found;
     const low = isLow(diskOf(root), request.space);
-    const { places, leftovers } = placesUnder(root, rule.unitDepth, rule.names);
-    const git = gitView(root, places);
-    const otherRoots = roots.filter((other) => other !== root);
-    const seen = { count: 0, bytes: 0 };
+    const { places, held, leftovers } = placesUnder(root, rule.unitDepth, rule.names, markersOf(rule));
+    const gitOf = gitViews(root, places);
+    const seen = { count: held.length, bytes: 0 };
     const removable = { count: 0, bytes: 0 };
+    // A marker above them keeps them, so what they hold is not looked at.
+    for (const place of held) kept.push({ reason: "keep_marker", bytes: 0, path: place });
     for (const place of [...leftovers, ...places]) {
       const isLeftover = leftovers.includes(place);
       let measured;
@@ -60,7 +69,7 @@ export const lookAtDisk = (request: DiskLook, inventory: Inventory): DiskLooked 
       seen.bytes += measured.bytes;
       const verdict = isLeftover ? "goes" : ageVerdict(rule, measured.newestMs, request.nowMs, low);
       const reason: KeptReason | undefined =
-        measured.reason ?? (holdsOtherRoot(place, otherRoots) ? "other_rule" : isLeftover ? undefined : keptByGit(git, place)) ?? (verdict === "recent" ? "recent" : undefined);
+        measured.reason ?? (ofOtherRule(place, root, roots) ? "other_rule" : isLeftover ? undefined : keptByGit(gitOf(place), place)) ?? (verdict === "recent" ? "recent" : undefined);
       if (reason !== undefined) {
         kept.push({ reason, bytes: measured.bytes, path: place });
         continue;
@@ -77,20 +86,62 @@ export const lookAtDisk = (request: DiskLook, inventory: Inventory): DiskLooked 
   return { disk, rules, candidates: oldestFirst.slice(0, request.mostPlaces), kept: tallyKept(kept) };
 };
 
-/** Whether a path is still one of the places of its rule, below its root and reached without a link. */
-const isPlaceOf = (rule: LookRule, root: string, path: string): boolean => {
+/**
+ * Why a path is no longer one of the places of its rule, below its root and reached without a link, or why a marker
+ * keeps it: it is one, or the root or a folder between the root and it holds one.
+ */
+const placeProblem = (rule: LookRule, root: string, path: string): "changed" | "keep_marker" | undefined => {
   const parts = relative(root, path).split(sep);
-  if (parts.some((part) => part === "" || part === "." || part === "..")) return false;
+  if (parts.some((part) => part === "" || part === "." || part === "..")) return "changed";
   const isLeftover = parts[0] === REMOVING && parts.length === 2;
-  if (!isLeftover && (parts.length !== rule.unitDepth || !matchesName(parts.at(-1) ?? "", rule.names))) return false;
-  for (let at = 1; at < parts.length; at += 1) {
+  const name = parts.at(-1) ?? "";
+  const markers = markersOf(rule);
+  if (!isLeftover && (parts.length !== rule.unitDepth || !matchesName(name, rule.names))) return "changed";
+  if (!isLeftover && markers.has(name)) return "keep_marker";
+  for (let at = 0; at < parts.length; at += 1) {
+    const folder = join(root, ...parts.slice(0, at));
     try {
-      if (!lstatSync(join(root, ...parts.slice(0, at))).isDirectory()) return false;
+      if (at > 0 && !lstatSync(folder).isDirectory()) return "changed";
     } catch {
-      return false;
+      return "changed";
+    }
+    if (holdsMarker(folder, markers)) return "keep_marker";
+  }
+  return undefined;
+};
+
+/** Where what was moved aside by mistake is, once it is back. */
+export interface SetAside {
+  readonly keptAt?: string;
+}
+
+/** Puts back what was moved aside by mistake, or beside its place when something new stands there by now. Answers where it is. */
+const putBack = (moved: string, place: string, beside: string): string => {
+  for (const to of [place, beside]) {
+    try {
+      lstatSync(to);
+      continue;
+    } catch {
+      // Nothing stands there, so it can go back.
+    }
+    try {
+      renameSync(moved, to);
+      return to;
+    } catch {
+      // It goes beside, or stays where it is.
     }
   }
-  return true;
+  return moved;
+};
+
+/**
+ * Moves a place aside, in one step. What moved must be the folder that was looked at: one that took its place since,
+ * as when a tool makes a folder anew, goes back, or beside its place when something new stands there by now.
+ */
+export const setAside = (place: Place, moved: string, beside: string): SetAside => {
+  renameSync(place.path, moved);
+  const { dev, ino } = lstatSync(moved, { bigint: true });
+  return String(dev) === place.dev && String(ino) === place.ino ? {} : { keptAt: putBack(moved, place.path, beside) };
 };
 
 /** Removes those places of a plan that may still go, each looked at again first. */
@@ -101,19 +152,26 @@ export const removePlaces = (request: DiskRemove, inventory: Inventory): Removed
   const kept: Array<KeptPlace> = [];
   const failed: Array<{ readonly path: string; readonly message: string }> = [];
   const batchFolders = new Set<string>();
+  const resolved = rootsOf(request.rules, request.ownFolders);
+  const roots = resolved.flatMap(({ found }) => ("root" in found ? [found.root] : []));
   for (const [index, place] of request.places.entries()) {
     const keep = (reason: KeptReason, bytes = place.bytes) => kept.push({ reason, bytes, path: place.path });
     if (Date.now() > request.deadlineMs) {
       keep("over_limit");
       continue;
     }
-    const rule = request.rules.find(({ name }) => name === place.rule);
-    const found = rule && resolveRoot(rule.root, { ownFolders: request.ownFolders, isOwn: rule.isOwn });
-    if (!rule || !found || "refused" in found || !isPlaceOf(rule, found.root, place.path)) {
+    const of = resolved.find(({ rule }) => rule.name === place.rule);
+    if (of === undefined || "refused" in of.found) {
       keep("changed");
       continue;
     }
-    const { root } = found;
+    const { rule } = of;
+    const { root } = of.found;
+    const problem = placeProblem(rule, root, place.path) ?? (ofOtherRule(place.path, root, roots) ? "other_rule" : undefined);
+    if (problem !== undefined) {
+      keep(problem);
+      continue;
+    }
     if (!existsSync(place.path)) {
       keep("gone", 0);
       continue;
@@ -136,7 +194,7 @@ export const removePlaces = (request: DiskRemove, inventory: Inventory): Removed
     const isLeftover = relative(root, place.path).startsWith(`${REMOVING}${sep}`);
     const low = isLow(diskOf(root), request.space);
     const verdict = isLeftover ? "goes" : ageVerdict(rule, measured.newestMs, request.nowMs, low);
-    const byGit = isLeftover ? undefined : keptByGit(gitView(root, [place.path]), place.path);
+    const byGit = isLeftover ? undefined : keptByGit(gitViews(root, [place.path])(place.path), place.path);
     if (byGit !== undefined || verdict === "recent" || (verdict === "only_because_low" && !place.onlyBecauseLow)) {
       keep(byGit ?? "recent", measured.bytes);
       continue;
@@ -152,7 +210,15 @@ export const removePlaces = (request: DiskRemove, inventory: Inventory): Removed
       batchFolders.add(aside);
       // What an attempt that was cut short moved here is deleted now.
       rmSync(moved, { recursive: true, force: true });
-      renameSync(place.path, moved);
+      const { keptAt } = setAside(place, moved, `${place.path}.factorify-${request.batch}`);
+      if (keptAt === place.path) {
+        keep("changed", measured.bytes);
+        continue;
+      }
+      if (keptAt !== undefined) {
+        failed.push({ path: place.path, message: `Another folder took its place while it was looked at, and could not be put back there: it is in ${keptAt}` });
+        continue;
+      }
     } catch (error) {
       failed.push({ path: place.path, message: error instanceof Error ? error.message : "it could not be moved aside" });
       continue;

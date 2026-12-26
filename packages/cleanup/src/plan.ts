@@ -65,6 +65,8 @@ export const KeptReason = Schema.Literals([
   "outside",
   "young",
   "default_branch",
+  "git_repo",
+  "git_worktree",
 ]);
 export type KeptReason = typeof KeptReason.Type;
 
