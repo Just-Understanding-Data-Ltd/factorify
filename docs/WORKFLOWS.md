@@ -600,7 +600,7 @@ Each try is a step of its own on the run's page (`buy`, `buy#2`, `buy#3`). All h
 
 A step whose worker is killed is tried again as well, and counts as a try. After the last one it is a `StepFailed` with the signature `worker_lost`. A worker that you stop or update hands its runs back without using up a try, each once its step at hand is done or some seconds have passed.
 
-`signature` names the kind of failure, such as `voice_quota`. Leave ids and times out of it: when one keeps coming back you get an alert, and the queue runs one at a time until a run passes. You can run a failed run again for 90 days (`closed_run_history_days` in `config.toml`), and its finished steps keep their values.
+`signature` names the kind of failure, such as `voice_quota`. Leave ids and times out of it: when one keeps coming back you get an alert, and the queue runs one at a time until a run passes or waits for a person. You can run a failed run again for 90 days (`closed_run_history_days` in `config.toml`), and its finished steps keep their values.
 
 ## Changing a workflow
 

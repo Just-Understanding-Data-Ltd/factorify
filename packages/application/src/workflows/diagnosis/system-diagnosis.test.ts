@@ -208,7 +208,7 @@ it.effect("says which queues are stopped or slowed, and which of that needs doin
   setQueue("status = 'active', consecutive_failures = 3, last_failure_sig = 'provider_auth'");
   expect(yield* checks(codes)).toEqual([
     {
-      text: 'The queue "default" takes one run at a time: 3 runs in a row failed the same way (provider_auth). It speeds up again when a run passes.',
+      text: 'The queue "default" takes one run at a time: 3 runs in a row failed the same way (provider_auth). It speeds up again when a run passes or waits for a person.',
       todo: "See why they failed: pnpm factorify cp runs.list --status failed --limit 5",
     },
   ]);

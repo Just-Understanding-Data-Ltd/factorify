@@ -112,7 +112,7 @@ export const renderDocumentedConfigToml = (
     `from_address = ${quoteToml(cfg.alerts.fromAddress)}`,
     `to_address = ${quoteToml(cfg.alerts.toAddress)}`,
     `dedupe_cooldown_minutes = ${cfg.alerts.dedupeCooldownMinutes}`,
-    "# After this many identical failures in a row you get an alert, and the queue runs one at a time until a run passes.",
+    "# After this many identical failures in a row you get an alert, and the queue runs one at a time until a run passes or waits for a person.",
     `andon_consecutive_failures = ${cfg.alerts.andonConsecutiveFailures}`,
     "",
     "[workers]",

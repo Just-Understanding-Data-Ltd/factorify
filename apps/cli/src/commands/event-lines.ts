@@ -133,7 +133,7 @@ const OF_A_RUN: Readonly<Record<string, Line>> = {
 
 /** What happens besides, as a sentence. */
 const OF_THE_REST: Readonly<Record<string, Line>> = {
-  andon_triggered: (event) => `The queue "${event.queueId}" runs one at a time until one passes: ${counted(numberIn(event, "failures"), "run")} in a row failed with ${textIn(event, "signature")}.`,
+  andon_triggered: (event) => `The queue "${event.queueId}" runs one at a time until one passes or waits for a person: ${counted(numberIn(event, "failures"), "run")} in a row failed with ${textIn(event, "signature")}.`,
   queue_limit_changed: (event) => {
     const [from, to] = [numberIn(event, "from"), numberIn(event, "to")];
     const signal = textIn(event, "signal");

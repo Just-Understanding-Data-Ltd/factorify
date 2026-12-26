@@ -148,7 +148,7 @@ export const claimRun = contract({
 export const completeStage = contract({
   id: "workers.complete",
   summary: "Give a claimed run back outside its workflow: the worker stopped the attempt, or could not start it. Reports the failure and any money still owed, and records a span.",
-  details: "`ok` is always false: a run whose workflow has ended is ended with `finish-run`. A retryable failure puts the run back on its queue while it has attempts left. After `[alerts] andon_consecutive_failures` failures in a row for the same reason an alert is raised, and the queue runs one at a time until a run passes. It never stops by itself.",
+  details: "`ok` is always false: a run whose workflow has ended is ended with `finish-run`. A retryable failure puts the run back on its queue while it has attempts left. After `[alerts] andon_consecutive_failures` failures in a row for the same reason an alert is raised, and the queue runs one at a time until a run passes or waits for a person. It never stops by itself.",
   auth: "worker-bearer",
   http: {
     method: "POST",

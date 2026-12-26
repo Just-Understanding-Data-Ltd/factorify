@@ -262,7 +262,7 @@ invariants:
     subsystem: queues
     test_ref: packages/application/src/workflows/run-workflow/adaptive-queues.test.ts
   - id: INV-DISPATCH-037
-    rule: "When the same failure ends andon_consecutive_failures attempts of a queue in a row, the control plane shall raise an alert in the transaction that ends the last of them, so that no such completion is recorded without it, and shall lease one run of that queue at a time until one passes or fails otherwise, and shall leave the queue active: only an operator pauses a queue, and a failure ends its own run alone. The queue of supervisors is never slowed, whatever its runs fail with, because each of them works for another factory."
+    rule: "When the same failure ends andon_consecutive_failures attempts of a queue in a row, the control plane shall raise an alert in the transaction that ends the last of them, so that no such completion is recorded without it, and shall lease one run of that queue at a time until one passes, waits for a person or fails otherwise, and shall leave the queue active: only an operator pauses a queue, and a failure ends its own run alone. The queue of supervisors is never slowed, whatever its runs fail with, because each of them works for another factory."
     enforcement: integration_test
     subsystem: queues
     test_ref: packages/application/src/workflows/queues-andon.test.ts
