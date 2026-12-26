@@ -89,6 +89,50 @@ describe("an agent with fallbacks", () => {
     const test = yield* testWorkflow(drawing, { input: null, agent: played({ claude: noRoom }) });
     expect(test.asked().map(({ prompt, tools = [] }) => [prompt, tools.length])).toEqual([["Call look", 1], [expect.stringMatching(/^Write the file\n\nAn earlier try at this did not finish/), 0]]);
   }));
+
+  // @spec INV-WF-169
+  it.effect("asks a fallback with room straight away when the one meant to answer is down to its reserve", () => Effect.gen(function* () {
+    const threads: Array<AgentThread> = [];
+    const writing = workflow("w", options, () => Effect.gen(function* () {
+      const first = yield* agent("draft", { agent: Writer, prompt: "Write" });
+      const second = yield* agent("fix", { thread: first.thread, prompt: "Shorten it" });
+      threads.push(first.thread, second.thread);
+      return second.value;
+    }));
+    const test = yield* testWorkflow(writing, { input: null, agent: played({}), atReserve: ({ instanceId }) => instanceId === "claude" });
+    const standsInFor = { instanceId: "claude", model: "opus", because: "provider_reserve_claude" };
+    expect(test.state()).toEqual({ status: "finished", value: "By agy" });
+    expect(test.asked().map(({ step: name, instanceId, prompt }) => [name, instanceId, prompt])).toEqual([["draft", "agy", "Write"], ["fix", "agy", "Shorten it"]]);
+    expect(test.entries().find(({ name }) => name === "draft")?.agents).toEqual([{ agent: "writer", ...NEON, standsInFor }]);
+    expect(threads).toMatchObject([{ ...NEON, fallbacks: [HAIKU], standsInFor }, { ...NEON, fallbacks: [HAIKU], standsInFor }]);
+  }));
+
+  it.effect("still asks the one meant to answer when every fallback is down to its reserve too, or cannot take over", () => Effect.gen(function* () {
+    const allLow = yield* testWorkflow(drafting, { input: null, agent: played({}), atReserve: () => true });
+    expect(allLow.state()).toEqual({ status: "finished", value: "By claude" });
+    expect(allLow.entries().find(({ name }) => name === "draft")?.agents).toEqual([{ agent: "writer", instanceId: "claude", model: "opus" }]);
+
+    const notHere = ({ instanceId }: AgentAsk) => new StepError({ signature: "agent_unavailable", message: "Not here", needs: [`agent:${instanceId}`] });
+    const noneReady = yield* testWorkflow(drafting, {
+      input: null,
+      agent: played({ agy: noRoom, "claude-home": notHere }),
+      atReserve: ({ instanceId }) => instanceId === "claude",
+    });
+    expect(noneReady.state()).toEqual({ status: "finished", value: "By claude" });
+    expect(noneReady.entries().find(({ name }) => name === "draft")?.agents?.at(-1)).toEqual({ agent: "writer", instanceId: "claude", model: "opus" });
+
+    const brokenFallback = yield* testWorkflow(drafting, {
+      input: null,
+      agent: played({ agy: () => new StepError({ signature: "agent_error_result", message: "Broke" }) }),
+      atReserve: ({ instanceId }) => instanceId === "claude",
+    });
+    expect(brokenFallback.state()).toMatchObject({ status: "failed", error: { signature: "agent_error_result" } });
+    expect(brokenFallback.asked().map(({ instanceId }) => instanceId)).toEqual(["agy"]);
+
+    const solo = workflow("w", options, () => Effect.map(agent("watch", { agent: Agent("watcher", { instanceId: "agy", model: "neon" }), prompt: "Watch" }), ({ value }) => value));
+    const watched = yield* testWorkflow(solo, { input: null, agent: played({}), atReserve: () => true });
+    expect(watched.state()).toEqual({ status: "finished", value: "By agy" });
+  }));
 });
 
 describe("whose fallbacks count", () => {

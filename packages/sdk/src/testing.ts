@@ -22,7 +22,7 @@ import { type AgentAsk, type AgentReply, type CommandRun, JournalError, type Run
 import { type MemoryEntry, memoryRun, type MemoryRunOptions } from "./memory-run";
 import { watch } from "./never-used";
 import { whatItShares } from "./plugin";
-import { type Artifact, type ComparedResult, DEFAULT_PASS_MARK, DEFAULT_REVIEW_SETTINGS, type EntryError, type EntryKind, type EntryOutcome, type Remarks, type ReviewSettings, type ReviewSubject } from "./protocol";
+import { type Answerer, type Artifact, type ComparedResult, DEFAULT_PASS_MARK, DEFAULT_REVIEW_SETTINGS, type EntryError, type EntryKind, type EntryOutcome, type Remarks, type ReviewSettings, type ReviewSubject } from "./protocol";
 import type { CompareProps } from "./review/compare";
 import type { ReviewProps } from "./review/page";
 import { waitForSignal } from "./wait";
@@ -57,6 +57,8 @@ export interface TestHostOptions {
   readonly costMillicents?: number;
   /** Whether there is room for a step. There always is by default. */
   readonly takeRoom?: StepHost["takeRoom"];
+  /** Whether a model's provider is down to its reserve. None is by default. */
+  readonly atReserve?: (who: Answerer) => boolean;
 }
 
 const answered = <A>(answer: Answer<A>): Effect.Effect<A, StepError> => (Effect.isEffect(answer) ? answer : Effect.succeed(answer));
@@ -104,6 +106,7 @@ export const testHost = (options: TestHostOptions = {}): StepHost => {
     const tools: HostTools = {
       addCost: report.addCost,
       folder: "/test-run",
+      ...(options.atReserve ? { isAtReserve: (who) => Effect.sync(() => options.atReserve?.(who) === true) } : {}),
       askAgent: (ask) => {
         // A worker that has the agent answers all the same, but keeps no place for it: more would be at work than its queue allows.
         // A fallback answers in the place that the step has for the one it stands in for.

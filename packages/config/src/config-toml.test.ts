@@ -250,6 +250,12 @@ describe("Factorify config.toml defaults & queue syncing", () => {
     expect(config).toEqual({ ...defaultFactorifyConfig, providerPacing: { ...defaultFactorifyConfig.providerPacing, enabled: true } });
     expect(warnings).toEqual([]);
     expect(setProviderPacingInConfigToml("", true).config.providerPacing.enabled).toBe(true);
+
+    const raised = setProviderPacingInConfigToml("[provider_pacing]\nenabled = true\nreserve_floor_pct = 5\n", true, 20);
+    expect(raised.toml).toBe("[provider_pacing]\nenabled = true\nreserve_floor_pct = 20\n");
+    expect(raised.config.providerPacing).toMatchObject({ enabled: true, reserveFloorPct: 20 });
+    expect(setProviderPacingInConfigToml("[provider_pacing]\nenabled = false\n", true, 120).config.providerPacing).toMatchObject({ enabled: true, reserveFloorPct: 95 });
+    expect(setProviderPacingInConfigToml("", true, 20).config.providerPacing).toMatchObject({ enabled: true, reserveFloorPct: 20 });
   });
 
   it("writes out the implicit default queue when the file had no [[queues]] block", () => {

@@ -109,7 +109,7 @@ describe("the switch of pacing", () => {
   it("shows whether it is on, and turns it on or off for the next run", () => {
     for (const [enabled, title] of [[true, "Pacing is on"], [false, "Pacing is off"]] as const) {
       card({ enabled: !enabled }).expect(pacing).toBeChecked(!enabled).click(pacing).expectHas(set(enabled))
-        .resolve(SetPacingCommand, { ok: true, enabled })
+        .resolve(SetPacingCommand, { ok: true, enabled, reserveFloorPct: 5 })
         .expect(pacing).toBeChecked(!enabled)
         .loaded("pacing", { ...PACING, enabled })
         .expect(pacing).toBeChecked(enabled)

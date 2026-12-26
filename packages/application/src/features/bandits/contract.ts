@@ -139,12 +139,15 @@ export const getPacing = contract({
 
 export const setPacing = contract({
   id: "bandits.setPacing",
-  summary: "Turn provider pacing on or off, from the next run on.",
+  summary: "Turn provider pacing on or off, and optionally set its reserve floor, from the next run on.",
   details: "It is written to `[provider_pacing]` in config.toml. If the file cannot be written, nothing changes.",
   auth: "tailscale-operator",
   http: { method: "PUT", path: "/v1/bandits/pacing" },
-  input: Schema.Struct({ enabled: Schema.Boolean }),
-  output: Schema.Struct({ ...Done.fields, enabled: Schema.Boolean }),
+  input: Schema.Struct({
+    enabled: Schema.Boolean,
+    reserveFloorPct: Schema.optionalKey(Schema.Finite.pipe(Schema.check(Schema.isBetween({ minimum: 0, maximum: 95 })))),
+  }),
+  output: Schema.Struct({ ...Done.fields, enabled: Schema.Boolean, reserveFloorPct: Schema.Finite }),
   effects: WRITE_IDEMPOTENT,
 });
 

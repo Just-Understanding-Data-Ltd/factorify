@@ -1106,6 +1106,9 @@
               "runSpentMillicents"
             ],
             "additionalProperties": true
+          },
+          "reserveFloorPct": {
+            "type": "number"
           }
         },
         "required": [
@@ -21314,6 +21317,11 @@
         "properties": {
           "enabled": {
             "type": "boolean"
+          },
+          "reserveFloorPct": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 95
           }
         },
         "required": [
@@ -21331,11 +21339,15 @@
           },
           "enabled": {
             "type": "boolean"
+          },
+          "reserveFloorPct": {
+            "type": "number"
           }
         },
         "required": [
           "ok",
-          "enabled"
+          "enabled",
+          "reserveFloorPct"
         ],
         "additionalProperties": true
       },
@@ -30999,7 +31011,7 @@
         "tags": [
           "Sessions, Bandits & Admin"
         ],
-        "summary": "Turn provider pacing on or off, from the next run on.",
+        "summary": "Turn provider pacing on or off, and optionally set its reserve floor, from the next run on.",
         "description": "It is written to `[provider_pacing]` in config.toml. If the file cannot be written, nothing changes. For operators: needs the operator token when the control plane has one.",
         "security": [
           {

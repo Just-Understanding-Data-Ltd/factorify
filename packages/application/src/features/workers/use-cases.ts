@@ -166,7 +166,7 @@ export const claimRun = useCase({
   run: (deps, { workerId, instanceId, available, noRoomFor = [] }) =>
     Effect.gen(function* () {
       const config = deps.configStore.getConfig();
-      const { spend, workers } = config;
+      const { spend, workers, providerPacing } = config;
       const leaseTtlSec = clampLeaseTtlSec(workers.leaseReclaimTtlSec);
       const { claimed, passedOver } = yield* deps.dispatch.claimNextRun(workerId, {
         leaseTtlSec,
@@ -181,14 +181,15 @@ export const claimRun = useCase({
       if (!claimed) return { job: null, ...waits };
       // The run_claimed event (attempt and lease TTL) committed with the claim.
       deps.instrumentation.announce(claimed.event);
-      if (!spend.enforced) return { job: claimed.job, leaseTtlSec, ...waits };
+      const reserve = providerPacing.enabled ? { reserveFloorPct: providerPacing.reserveFloorPct } : {};
+      if (!spend.enforced) return { job: claimed.job, leaseTtlSec, ...waits, ...reserve };
       // The worker checks these before each paid call; only it knows what a call will cost.
       const spendLimits = {
         perRunMaxMillicents: spend.perRunMaxMillicents,
         allowedBilledProviders: spend.allowedBilledProviders,
         runSpentMillicents: claimed.job.cost_millicents,
       };
-      return { job: claimed.job, leaseTtlSec, ...waits, spendLimits };
+      return { job: claimed.job, leaseTtlSec, ...waits, ...reserve, spendLimits };
     }),
 });
 

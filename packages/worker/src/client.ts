@@ -95,12 +95,22 @@ const listInstances = {
     ),
   }),
 };
+/** Only what says whether a provider's model is down to its reserve. */
+const listLimits = {
+  ...providers.listProviders,
+  output: Schema.Struct({
+    providers: Schema.Array(
+      providers.listProviders.output.fields.providers.value.mapFields(Struct.pick(["providerId", "defaultModel", "offered", "remaining"])),
+    ),
+  }),
+};
 /** Only when each worker was last heard of, for the same reason. */
 const listLastHeard = {
   ...workers.listWorkers,
   output: Schema.Struct({ workers: Schema.Array(workers.listWorkers.output.fields.workers.value.mapFields(Struct.pick(["worker_id", "last_heartbeat_at"]))) }),
 };
 export type ProviderInstance = AnswerOf<typeof listInstances>["providers"][number];
+export type ProviderLimitsView = AnswerOf<typeof listLimits>["providers"][number];
 export type ProviderInstanceRef = NonNullable<AnswerOf<typeof providers.pollOAuthFlows>["instances"]>[number];
 
 const RefusalSchema = Schema.fromJsonString(Schema.Struct({ error: Schema.String }));
@@ -283,6 +293,8 @@ export const makeControlPlaneClient = (cfg: {
     resolveProviderCredential: (providerId: string) => ask(providers.resolveWorkerCredentials, { providerId }),
 
     listProviders: () => Effect.map(ask(listInstances, {}), (answer) => answer.providers),
+
+    listProviderLimits: () => Effect.map(ask(listLimits, {}), (answer) => answer.providers),
 
     pollOAuthFlows: () => ask(providers.pollOAuthFlows, { workerId }),
 

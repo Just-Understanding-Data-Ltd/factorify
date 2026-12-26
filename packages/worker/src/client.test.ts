@@ -144,6 +144,7 @@ describe("a worker's token, on a control plane that asks everybody for one", () 
     upsertEnrichment: (client) => client.upsertEnrichment(held.runId, { enricherId: "tags" }),
     resolveProviderCredential: (client) => client.resolveProviderCredential("claude"),
     listProviders: (client) => client.listProviders(),
+    listProviderLimits: (client) => client.listProviderLimits(),
     pollOAuthFlows: (client) => client.pollOAuthFlows(),
     updateOAuthFlow: (client) => client.updateOAuthFlow({ flowId: "missing", workerId: "w1", status: "failed" }),
     emitEvent: (client) => client.emitEvent({ eventType: "worker_booted", payload: {} }),

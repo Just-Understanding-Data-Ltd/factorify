@@ -328,3 +328,21 @@ describe("two processes under one worker name", () => {
     expect(instance()).toBe("b");
   }));
 });
+
+describe("claiming with provider pacing", () => {
+  it.effect("tells the worker the reserve floor when pacing is on, and omits it when pacing is off", () => Effect.gen(function* () {
+    const off = yield* openQueuedRunTestDeps("run_off");
+    yield* registerArticleWorker(off.deps);
+    const claimedOff = (yield* execute(off.deps, "workers.claim", { workerId: "w1", available: [] })).output;
+    expect(claimedOff).toMatchObject({ job: { id: "run_off" } });
+    expect(claimedOff).not.toHaveProperty("reserveFloorPct");
+
+    const on = yield* openQueuedRunTestDeps(
+      "run_on",
+      fixedConfigStore({ ...defaultFactorifyConfig, providerPacing: { ...defaultFactorifyConfig.providerPacing, enabled: true, reserveFloorPct: 20 } }),
+    );
+    yield* registerArticleWorker(on.deps);
+    const claimedOn = (yield* execute(on.deps, "workers.claim", { workerId: "w1", available: [] })).output;
+    expect(claimedOn).toMatchObject({ job: { id: "run_on" }, reserveFloorPct: 20 });
+  }));
+});

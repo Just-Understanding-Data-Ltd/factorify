@@ -141,6 +141,8 @@ export const claimRun = contract({
     leaseTtlSec: Schema.optionalKey(Schema.Finite),
     passedOver: Schema.optionalKey(Schema.Array(Schema.String)),
     spendLimits: Schema.optionalKey(ClaimSpendLimitsSchema),
+    /** Absent while provider pacing is off: when set, a provider down to this share of a limit hands off to a fallback with room. */
+    reserveFloorPct: Schema.optionalKey(Schema.Finite),
   }),
   effects: WRITE,
 });

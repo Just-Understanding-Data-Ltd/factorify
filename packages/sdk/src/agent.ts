@@ -1,7 +1,7 @@
 /** Agents: who answers a question, what is asked, and how the answer comes back as a typed value. */
 import { Effect, Predicate, Result, Schema, SchemaIssue, SchemaTransformation } from "effect";
 import { isRateLimitSignature } from "@factorify/media-core";
-import { type AgentReply, type StandingConversation, StepError } from "./journal";
+import { type AgentReply, type StandingConversation, StepError, type StepTools } from "./journal";
 import { makeStep, type StepOptions } from "./make-step";
 import { type AgentChoice, type AgentThread, AgentThreadSchema, answerIn, type Feedback, SavedAnswerSchema } from "./protocol";
 import { StepContext } from "./runtime";
@@ -115,25 +115,38 @@ const isElsewhere = ({ needs = [] }: StepError): boolean => needs.length > 0;
 
 /**
  * Ask whoever was meant to answer, and each fallback after it for as long as the one before could not begin. When
- * nobody could, the step fails as the first one did, so that it waits for the room of the one it was meant for.
+ * a provider is down to its reserve and a fallback has room above its own, that fallback is asked first. When nobody
+ * could answer, the step fails as the one it was meant for did, so that it waits for its room.
  */
 const askInTurn = <A, R>(
   { choice, fallbacks = [], standsInFor: before }: Chosen,
+  isAtReserve: StepTools["isAtReserve"],
   ask: (who: AgentChoice, more: Pick<AgentThread, "fallbacks" | "standsInFor">, isTakingOver: boolean) => Effect.Effect<A, StepError, R>,
 ): Effect.Effect<A, StepError, R> =>
   Effect.gen(function* () {
     const { agent, ...meant } = choice;
+    const all = [meant, ...fallbacks];
+    const reserved = isAtReserve && fallbacks.length > 0 ? yield* Effect.forEach(all, isAtReserve) : all.map(() => false);
+    const ready = all.flatMap((who, place) => (reserved[place] ? [] : [{ who, place }]));
+    const low = all.flatMap((who, place) => (reserved[place] ? [{ who, place }] : []));
+    const order = ready.length > 0 ? [...ready, ...low] : all.map((who, place) => ({ who, place }));
     let first: StepError | undefined;
-    for (const [place, who] of [meant, ...fallbacks].entries()) {
-      const left = fallbacks.slice(place);
-      const standsInFor = before ?? (first ? { ...meant, because: first.signature } : undefined);
-      const asked = yield* Effect.result(ask(choiceOf({ ...who, agent }), { ...(left.length > 0 ? { fallbacks: left } : {}), ...(standsInFor ? { standsInFor } : {}) }, first !== undefined));
+    let meantFailure: StepError | undefined;
+    for (const [step, { who, place }] of order.entries()) {
+      const isFallback = place > 0;
+      const left = order.slice(step + 1).flatMap((next) => (next.place > 0 ? [next.who] : []));
+      const because = meantFailure?.signature ?? (reserved[0] ? `provider_reserve_${meant.instanceId}` : first?.signature);
+      const standsInFor = before ?? (isFallback && because !== undefined ? { ...meant, because } : undefined);
+      const asked = yield* Effect.result(
+        ask(choiceOf({ ...who, agent }), { ...(left.length > 0 ? { fallbacks: left } : {}), ...(standsInFor ? { standsInFor } : {}) }, first !== undefined),
+      );
       if (Result.isSuccess(asked)) return asked.success;
       const { failure } = asked;
-      if (!couldNotBegin(failure) && !(first && isElsewhere(failure))) return yield* failure;
+      if (!couldNotBegin(failure) && !(isFallback && isElsewhere(failure))) return yield* failure;
       first ??= failure;
+      if (!isFallback) meantFailure ??= failure;
     }
-    return yield* first ?? Effect.die("Nobody was asked");
+    return yield* meantFailure ?? first ?? Effect.die("Nobody was asked");
   });
 
 /**
@@ -147,7 +160,7 @@ export const askAgent = <S extends AnswerSchema = never>(options: AgentOptions<S
       const chosen = yield* Effect.fromResult(Result.mapError(choose(arm, options), (message) => new StepError({ signature: "arm_malformed", message })));
       const { instructions } = chosen;
       const previous = feedback?.previous == null ? undefined : answerIn(feedback.previous);
-      const reply = yield* askInTurn(standing ? { ...chosen, fallbacks: [] } : chosen, (who, more, isTakingOver) =>
+      const reply = yield* askInTurn(standing ? { ...chosen, fallbacks: [] } : chosen, tools.isAtReserve, (who, more, isTakingOver) =>
         Effect.gen(function* () {
           const ownTools = typeof options.tools === "function" ? options.tools(who) : (options.tools ?? []);
           const lent = yield* lendTools([...(options.agent?.tools ?? []), ...ownTools]);

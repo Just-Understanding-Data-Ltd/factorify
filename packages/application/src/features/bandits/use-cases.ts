@@ -205,18 +205,19 @@ export const getPacing = useCase({
 export const setPacing = useCase({
   ...contract.setPacing,
   deps: ["configStore", "auditLog", "bus"],
-  run: (deps, { enabled }) =>
+  run: (deps, { enabled, reserveFloorPct }) =>
     Effect.gen(function* () {
-      yield* deps.configStore.setProviderPacing(enabled);
+      yield* deps.configStore.setProviderPacing(enabled, reserveFloorPct);
+      const current = deps.configStore.getConfig().providerPacing;
       yield* deps.auditLog.record({
         actor: "operator",
         action: "config.updated",
         resourceType: "config",
         resourceId: "provider_pacing",
-        detail: { enabled },
+        detail: { enabled: current.enabled, reserveFloorPct: current.reserveFloorPct },
       });
-      deps.bus.emit("bandit.updated", { pacing: enabled });
-      return { ok: true as const, enabled };
+      deps.bus.emit("bandit.updated", { pacing: current.enabled });
+      return { ok: true as const, enabled: current.enabled, reserveFloorPct: current.reserveFloorPct };
     }),
 });
 

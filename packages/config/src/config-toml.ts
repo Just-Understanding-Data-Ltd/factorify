@@ -363,24 +363,39 @@ const withTables = (toml: string, tables: string, eol: string): string => {
   return `${kept.length > 0 ? kept + eol + eol : ""}${tables.replaceAll("\n", eol)}${eol}`;
 };
 
-/**
- * Turns provider pacing on or off in an existing config.toml. Only the line of the setting changes, or it is
- * added with its table, so comments, other settings and other tables are kept.
- */
-export const setProviderPacingInConfigToml = (existingToml: string, enabled: boolean): { readonly toml: string } & ReadConfig => {
-  const eol = eolOf(existingToml);
-  const tables = scanToml(existingToml).tables.filter(({ name, isListed }) => name === PACING_TABLE && !isListed);
+const setInPacingTable = (toml: string, key: string, value: string, eol: string): string => {
+  const tables = scanToml(toml).tables.filter(({ name, isListed }) => name === PACING_TABLE && !isListed);
   // Of a setting that is written more than once, the last one counts.
-  const written = tables.flatMap(({ settings }) => settings.filter(({ key }) => key === "enabled")).at(-1);
+  const written = tables.flatMap(({ settings }) => settings.filter((setting) => setting.key === key)).at(-1);
   const [table] = tables;
-  if (written === undefined && table === undefined) {
-    const toml = withTables(existingToml, renderPacingTable({ ...defaultFactorifyConfig.providerPacing, enabled }), eol);
+  const lines = toml.split(/\r?\n/);
+  if (written) lines.splice(written.line - 1, 1, withValue(lines[written.line - 1] ?? "", value));
+  else if (table) lines.splice(table.line, 0, `${key} = ${value}`);
+  return lines.join(eol);
+};
+
+/**
+ * Turns provider pacing on or off in an existing config.toml, and changes its reserve when given. Only the lines
+ * of those settings change, or they are added with their table, so comments, other settings and other tables are kept.
+ */
+export const setProviderPacingInConfigToml = (
+  existingToml: string,
+  enabled: boolean,
+  reserveFloorPct?: number,
+): { readonly toml: string } & ReadConfig => {
+  const eol = eolOf(existingToml);
+  const reserve = reserveFloorPct === undefined ? undefined : Math.min(95, Math.max(0, reserveFloorPct));
+  const hasTable = scanToml(existingToml).tables.some(({ name, isListed }) => name === PACING_TABLE && !isListed);
+  if (!hasTable) {
+    const toml = withTables(
+      existingToml,
+      renderPacingTable({ ...defaultFactorifyConfig.providerPacing, enabled, ...(reserve === undefined ? {} : { reserveFloorPct: reserve }) }),
+      eol,
+    );
     return { toml, ...readFactorifyConfigToml(toml) };
   }
-  const lines = existingToml.split(/\r?\n/);
-  if (written) lines.splice(written.line - 1, 1, withValue(lines[written.line - 1] ?? "", String(enabled)));
-  else if (table) lines.splice(table.line, 0, `enabled = ${enabled}`);
-  const toml = lines.join(eol);
+  let toml = setInPacingTable(existingToml, "enabled", String(enabled), eol);
+  if (reserve !== undefined) toml = setInPacingTable(toml, "reserve_floor_pct", String(reserve), eol);
   return { toml, ...readFactorifyConfigToml(toml) };
 };
 

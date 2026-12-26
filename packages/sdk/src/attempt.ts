@@ -526,6 +526,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
               ),
             tools: {
               folder: tools.folder,
+              ...(tools.isAtReserve ? { isAtReserve: tools.isAtReserve } : {}),
               askAgent: (ask) =>
                 call(ask.timeoutSec, (limit) => {
                   const { standsInFor } = ask;

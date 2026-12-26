@@ -22,8 +22,8 @@ export interface ConfigStore {
   readonly isOutdated: () => boolean;
   /** Write this queue's block to config.toml. Other edits made to the file since the start still wait for a restart. */
   readonly syncQueueToToml: (queue: FactorifyQueueConfig) => Effect.Effect<void, ControlPlaneError>;
-  /** Turn provider pacing on or off in config.toml, for the next run on. Nothing changes when the file cannot be written. */
-  readonly setProviderPacing: (enabled: boolean) => Effect.Effect<void, ControlPlaneError>;
+  /** Turn provider pacing on or off in config.toml, and change its reserve when given, for the next run on. Nothing changes when the file cannot be written. */
+  readonly setProviderPacing: (enabled: boolean, reserveFloorPct?: number) => Effect.Effect<void, ControlPlaneError>;
 }
 
 export const createConfigStore = (configPath: string): Effect.Effect<ConfigStore, ControlPlaneError> =>
@@ -58,9 +58,9 @@ export const createConfigStore = (configPath: string): Effect.Effect<ConfigStore
         isOutdated: () => existsSync(configPath) && readFileSync(configPath, "utf8") !== currentToml,
         syncQueueToToml: (queue: FactorifyQueueConfig) =>
           change(`Failed to sync queue "${queue.id}" to config.toml`, (toml) => upsertQueueInConfigToml(toml, queue)),
-        setProviderPacing: (enabled: boolean) =>
+        setProviderPacing: (enabled: boolean, reserveFloorPct?: number) =>
           change(`Pacing stays ${reading.config.providerPacing.enabled ? "on" : "off"}, because config.toml cannot be written`, (toml) =>
-            setProviderPacingInConfigToml(toml, enabled),
+            setProviderPacingInConfigToml(toml, enabled, reserveFloorPct),
           ),
       };
     },
