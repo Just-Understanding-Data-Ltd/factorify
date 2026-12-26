@@ -46,7 +46,7 @@ describe("the top of a run's page", () => {
   // @spec INV-WF-166
   it("says which model answered instead of the one that was meant to, and why", () => {
     const [opus, gemini] = [{ instanceId: "claude", model: "opus" }, { instanceId: "agy", model: "gemini" }];
-    const answered = (...answers: ReadonlyArray<object>) => open(workflowRunData([], { run: { answered_by_json: JSON.stringify(answers) } }));
+    const answered = (...answers: NonNullable<WorkflowHierarchyData["answers"]>) => open({ ...workflowRunData([]), answers });
     const own = { agent: "writer", requested: opus, used: opus, fellBack: false, questions: 2 };
     answered(own, { agent: "critic", requested: opus, used: gemini, fellBack: true, because: "provider_rate_limit_claude", questions: 1 }).expect(facts).toHaveText(/Fallback\s*critic: agy gemini\s*claude opus had no room left/);
     answered(own, { agent: "critic", requested: opus, used: gemini, fellBack: true, because: "provider_reserve_claude", questions: 1 }).expect(facts).toHaveText(/Fallback\s*critic: agy gemini\s*claude opus was down to its reserve/);
@@ -56,10 +56,10 @@ describe("the top of a run's page", () => {
   // @spec INV-WF-170
   it("says which models a run was set up with, and nothing of a run that has none", () => {
     const [opus, gemini] = [{ instanceId: "claude", model: "opus" }, { instanceId: "agy", model: "gemini" }];
-    const setUpWith = (...agents: ReadonlyArray<object>) => open(workflowRunData([], { run: { manifest_json: JSON.stringify({ agents }) } })).expect(facts);
+    const setUpWith = (...agents: NonNullable<WorkflowHierarchyData["agents"]>) => open({ ...workflowRunData([]), agents }).expect(facts);
     setUpWith({ agent: "writer", ...gemini }, { agent: "critic", ...opus, fallbacks: [gemini] }).toHaveText(/Models\s*writer: agy gemini, critic: claude opus\s*When there is no room left: agy gemini/);
     setUpWith(opus).toHaveText(/Model\s*claude opus\s*Factory/);
-    open(workflowRunData([], { run: { manifest_json: "{}" } })).expect(inside(facts, text("Model"))).toBeAbsent();
+    setUpWith().toHaveText(/^(?!.*Model)/s);
   });
 
   it("says what a score lacks to pass", () => {

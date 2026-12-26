@@ -4,7 +4,7 @@ import { expect, it } from "@effect/vitest";
 import type { AskedAgent } from "@factorify/sdk/protocol";
 import { Effect, Schema } from "effect";
 import { setBanditArmStatus } from "../../features/bandits/use-cases";
-import { getRun } from "../../features/runs/use-cases";
+import { getRun, getRunHierarchy } from "../../features/runs/use-cases";
 import { runMigrations } from "../../platform/db/migrations";
 import { failed, ok, t, useWorkflowTest } from "./testing";
 
@@ -40,7 +40,18 @@ it.effect("keeps with a run who was to answer, who did, and why it was somebody 
     { agent: "writer", requested: opus, used: opus, fellBack: false, questions: 2 },
     { agent: "critic", requested: opus, used: gemini, fellBack: true, because, questions: 1 },
   ]);
-  expect(runAnswers((yield* getRun.run(t.deps, { runId: "r1" })).run.answered_by_json)).toHaveLength(2);
+  const read = yield* getRun.run(t.deps, { runId: "r1" });
+  expect(read.answers).toEqual(answers("r1"));
+  expect((yield* getRunHierarchy.run(t.deps, { runId: "r1", eventLimit: 10, withoutTranscript: true })).answers).toEqual(read.answers);
+}));
+
+// @spec INV-WF-170
+it.effect("tells whoever reads a run which models it was set up with, by a schema", () => Effect.gen(function* () {
+  t.db.raw.prepare("UPDATE factories SET agents_json = ? WHERE id = 'fac'").run(JSON.stringify([{ name: "critic", ...opus, fallbacks: [gemini] }]));
+  yield* t.push("r1");
+  const agents = [{ agent: "critic", ...opus, fallbacks: [gemini] }];
+  expect((yield* getRun.run(t.deps, { runId: "r1" })).agents).toEqual(agents);
+  expect((yield* getRunHierarchy.run(t.deps, { runId: "r1", eventLimit: 10, withoutTranscript: true })).agents).toEqual(agents);
 }));
 
 // @spec INV-WF-166

@@ -6,8 +6,10 @@ import {
   ChildWorkflowNodeSchema,
   ChildWorkflowSpawnInputSchema,
   FactoryEventRowSchema,
+  PlannedAgentSchema,
   RUN_STATUSES,
   RunActivitySchema,
+  RunAnswerSchema,
   RunArtifactSchema,
   RunBreadcrumbNode,
   RunMetricSchema,
@@ -22,6 +24,10 @@ import { contract, DELETE, QueryFlag, QueryText, QueryWholeNumber, RunIdInput, S
 
 const RunWithPassMarkSchema = Schema.Struct({ ...RunFields, pass_threshold: Schema.Finite }).annotate({ identifier: "RunWithPassMark" });
 const Activities = Schema.Array(RunActivitySchema);
+/** The models that the run was set up with, one for each agent. A step may still ask another. */
+const PlannedAgents = Schema.Array(PlannedAgentSchema);
+/** Who answered so far, whom each answer was meant for, and why it was somebody else. */
+const Answers = Schema.Array(RunAnswerSchema);
 const FromStatus = Schema.Literals(RUN_STATUSES);
 
 export const getRun = contract({
@@ -32,6 +38,8 @@ export const getRun = contract({
   input: RunIdInput,
   output: Schema.Struct({
     run: RunWithPassMarkSchema,
+    agents: PlannedAgents,
+    answers: Answers,
     childCount: Schema.Finite,
     artifacts: Schema.Array(RunArtifactSchema),
     metrics: Schema.Array(RunMetricSchema),
@@ -58,6 +66,9 @@ export const getRunHierarchy = contract({
   }),
   output: Schema.Struct({
     run: RunWithPassMarkSchema,
+    /** Both absent from an older control plane. */
+    agents: Schema.optionalKey(PlannedAgents),
+    answers: Schema.optionalKey(Answers),
     /** What its factory is called, and the arm it was made with, if there was one. Absent from an older control plane. */
     factoryName: Schema.optionalKey(Schema.String),
     armSlug: Schema.optionalKey(Schema.String),

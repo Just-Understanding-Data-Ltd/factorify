@@ -14,6 +14,7 @@ import { DEFAULT_PASS_MARK, workflowKey, type WorkflowRef, WorkflowRefSchema } f
 import { builtInRefusal } from "./built-in";
 import { agentsOf, plannedAgents } from "./run-agents";
 import { OPEN_RUN_STATUSES } from "./run-status";
+import { PlannedAgentSchema } from "./run-answers-schema";
 import { factoryRuns } from "./schema";
 
 const FactoryDefinitionRows = Schema.Array(
@@ -92,6 +93,17 @@ export const factoryRefusal = (db: ControlPlaneSqlite, factoryId: string): strin
   return builtInRefusal(factoryId) ?? (factory.workflow ? undefined : noWorkflow);
 };
 
+/** What a run is pinned to in its manifest. */
+const PinnedSchema = Schema.Struct({
+  factoryVersion: Schema.optional(Schema.String),
+  workflow: Schema.optional(WorkflowRefSchema),
+  rubric: Schema.optional(
+    Schema.Struct({ id: Schema.NullOr(Schema.String), version: Schema.NullOr(Schema.String), passMark: Schema.Number, criteriaJson: Schema.NullOr(Schema.String) }),
+  ),
+  agents: Schema.optional(Schema.Array(PlannedAgentSchema)),
+});
+const encodePinned = Schema.encodeSync(PinnedSchema);
+
 /**
  * A new run's manifest_json with its factory's version, workflow and rubric added, and the models that its agents are
  * set up with. They overwrite any the creator supplied.
@@ -100,7 +112,7 @@ export const pinRunManifest = (db: ControlPlaneSqlite, factoryId: string, manife
   const factory = liveFactory(db, factoryId);
   const manifest = decodeManifest(manifestJson);
   const agents = plannedAgents(isJsonObject(manifest["config"]) ? manifest["config"] : {}, agentsOf(db, factoryId));
-  return JSON.stringify({ ...manifest, factoryVersion: factory?.version, workflow: factory?.workflow, rubric: factory?.rubric, agents });
+  return JSON.stringify({ ...manifest, ...encodePinned({ factoryVersion: factory?.version, workflow: factory?.workflow, rubric: factory?.rubric, agents }) });
 };
 
 /**

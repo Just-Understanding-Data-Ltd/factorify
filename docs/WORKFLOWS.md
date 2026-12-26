@@ -230,7 +230,7 @@ const Critic = Agent("critic", { instanceId: "claude", model: "opus", fallbacks:
 - **Which ones count.** Fallbacks belong to a model, so they go with whoever names it: an arm that sets another model sets its own, beside `provider` and `model` or for a single agent.
 - **Tools and prompt.** Where a fallback takes no tools, or has to be told something else, give `prompt` and `tools` as functions of who answers: `prompt: ({ instanceId }) => …`.
 - **What is kept.** A run's `answered_by_json` lists who was to answer, who did, and why (`fellBack`, `because`), and its page says so. Such a run says nothing of what its arm chose, so it counts for an extra arm: the same one with the models that stood in, such as `dry+codex/gpt-5.5`, with its own runs, results and cost under Bandits. The run keeps the arm that was chosen for it (`arm_id`) and the one that it counts for (`counted_arm_id`). Factorify makes that arm with the first such run and gives it to none by itself. Make it active to have it tried like any other. Do not make an arm only to get past a limit.
-- **What a run was set up with.** The input of every run has `agents`: the model of each agent under the run's arm, with its settings and its fallbacks, as they were when the run was made.
+- **What a run was set up with.** The input of every run has `agents`: the model of each agent under the run's arm, with its settings and its fallbacks, as they were when the run was made. `runs.get` answers with it as `agents`, and with who did answer as `answers`, each by a schema.
 
 ### Agents you run in T3 Code
 

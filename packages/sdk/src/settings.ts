@@ -118,6 +118,7 @@ const over = (below: Setup, above: Layer): Setup => {
   };
 };
 
+/** What an arm sets of its factory's agents. Its other settings are the workflow's own. */
 const ArmAgents = Schema.Struct({
   provider: Schema.optionalKey(Schema.String),
   model: Schema.optionalKey(Schema.String),
@@ -127,8 +128,12 @@ const ArmAgents = Schema.Struct({
 });
 const decodeArm = Schema.decodeUnknownResult(ArmAgents, { onExcessProperty: "error" });
 
+export type ArmAgents = typeof ArmAgents.Type;
+/** These settings as the config of an arm has them. */
+export const encodeArmAgents = Schema.encodeSync(ArmAgents);
+
 /** The settings for agents in an arm, whose other settings are the workflow's own. Fails with why they cannot be read. */
-export const readArm = (arm: Schema.JsonObject): Result.Result<typeof ArmAgents.Type, string> =>
+export const readArm = (arm: Schema.JsonObject): Result.Result<ArmAgents, string> =>
   Result.mapError(decodeArm(Struct.pick(arm, ["provider", "model", "reasoning", "fallbacks", "agents"])), ({ message }) => `The arm's settings for agents cannot be used: ${message}`);
 
 /** Only what says who answers and how, without the settings that nothing set. */

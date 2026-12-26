@@ -1,5 +1,5 @@
 /** What the top of a run's page says of the run, in words. */
-import { counted, isTerminalRunStatus, plannedAgentsIn, readJsonPath, runAnswers, type WorkflowDetailViewConfig } from "@factorify/application/control-plane/schemas";
+import { counted, isTerminalRunStatus, readJsonPath, type WorkflowDetailViewConfig } from "@factorify/application/control-plane/schemas";
 import { PROVIDER_CATALOG } from "@factorify/provider-registry/catalog";
 import { isNote, passes } from "@factorify/sdk/protocol";
 import { Schema } from "effect";
@@ -62,8 +62,8 @@ const costOf = (millicents: number, unpriced: ReadonlyArray<string>): RunFact =>
 };
 
 /** Which agents a fallback answered for, and why. Nothing when each was who it was meant to be. */
-const fallbackOf = ({ answered_by_json }: WorkflowHierarchyData["run"]): RunFact | null => {
-  const others = runAnswers(answered_by_json).filter(({ fellBack }) => fellBack);
+const fallbackOf = (answers: NonNullable<WorkflowHierarchyData["answers"]>): RunFact | null => {
+  const others = answers.filter(({ fellBack }) => fellBack);
   if (others.length === 0) return null;
   const said = others.map(({ agent, used, requested, because = "" }) => ({
     who: `${agent === undefined ? "" : `${agent}: `}${answererName(used)}`,
@@ -74,8 +74,7 @@ const fallbackOf = ({ answered_by_json }: WorkflowHierarchyData["run"]): RunFact
 };
 
 /** Which model each agent was set up with. Who did answer is another matter: see `fallbackOf`. */
-const modelsOf = ({ manifest_json }: WorkflowHierarchyData["run"]): RunFact | null => {
-  const agents = plannedAgentsIn(manifest_json);
+const modelsOf = (agents: NonNullable<WorkflowHierarchyData["agents"]>): RunFact | null => {
   if (agents.length === 0) return null;
   const others = [...new Set(agents.flatMap(({ fallbacks = [] }) => fallbacks.map(answererName)))];
   return {
@@ -88,7 +87,7 @@ const modelsOf = ({ manifest_json }: WorkflowHierarchyData["run"]): RunFact | nu
 
 /** What a person wants to know of a run, the first things first, and then the fields of its input that its factory's page names. */
 export const runFacts = (
-  { run, activities, factoryName, armSlug, unpricedProviders = [] }: Pick<WorkflowHierarchyData, "run" | "activities" | "factoryName" | "armSlug" | "unpricedProviders">,
+  { run, agents = [], answers = [], activities, factoryName, armSlug, unpricedProviders = [] }: Pick<WorkflowHierarchyData, "run" | "agents" | "answers" | "activities" | "factoryName" | "armSlug" | "unpricedProviders">,
   fields: WorkflowDetailViewConfig["customMetadataFields"],
 ): ReadonlyArray<RunFact> => {
   const work = workOn(activities);
@@ -104,8 +103,8 @@ export const runFacts = (
     costOf(run.cost_millicents, unpricedProviders),
     scoreOf(run),
     arm === null ? null : { label: "Arm", value: arm, ...(run.arm_reward == null ? {} : { more: `Earned it ${run.arm_reward.toFixed(2)} of 1` }) },
-    modelsOf(run),
-    fallbackOf(run),
+    modelsOf(agents),
+    fallbackOf(answers),
     { label: "Factory", value: factoryName ?? run.factory_id },
     began === null ? { label: "Queued", value: fmtDateTime(run.created_at) } : { label: "Started", value: fmtDateTime(began) },
     ...fields.map(({ label, jsonPath }): RunFact | null => {
