@@ -14,10 +14,11 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  quality:
-    name: Quality Gate
-    # Uses the repository's CI_RUNNER variable on trusted refs, falling back to ubuntu-latest on forks or when unset.
-    runs-on: ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNNER || '"ubuntu-latest"') }}
+  # Self-hosted mode: one job (one host admission slot) running static checks and tests in parallel on multi-core runners.
+  quality-self-hosted:
+    name: Quality Gate (self-hosted)
+    if: (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNNER != ''
+    runs-on: ${{ fromJSON(vars.CI_RUNNER) }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
@@ -26,26 +27,103 @@ jobs:
           # Isolate pnpm per job so concurrent self-hosted runners do not collide in a shared home folder.
           dest: ${{ runner.temp }}/pnpm
       - uses: actions/setup-node@v7
-        if: runner.environment == 'self-hosted'
         with:
           node-version: 24
-      - uses: actions/setup-node@v7
-        if: runner.environment != 'self-hosted'
-        with:
-          node-version: 24
-          cache: pnpm
       - name: Install dependencies (local store)
-        if: runner.environment == 'self-hosted'
         run: pnpm install --frozen-lockfile --store-dir ~/.cache/factorify-ci/pnpm-store
-      - name: Install dependencies
-        if: runner.environment != 'self-hosted'
-        run: pnpm install --frozen-lockfile
       - name: Install ffmpeg (the worker's tests render with it)
         run: |
           if ! command -v ffmpeg >/dev/null 2>&1; then
             sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
           fi
+      - name: Run type-check, lint, build and tests in parallel
+        run: |
+          set -u
+          tmpdir="$(mktemp -d)"
+          trap 'rm -rf "$tmpdir"' EXIT
+          (pnpm type-check && pnpm lint && pnpm build) >"$tmpdir/static.log" 2>&1 &
+          pid_static=$!
+          pnpm test >"$tmpdir/test.log" 2>&1 &
+          pid_test=$!
+          rc=0
+          wait "$pid_static" || rc=1
+          echo "::group::type-check, lint and build"
+          cat "$tmpdir/static.log"
+          echo "::endgroup::"
+          wait "$pid_test" || rc=1
+          echo "::group::tests"
+          cat "$tmpdir/test.log"
+          echo "::endgroup::"
+          exit "$rc"
+
+  # GitHub-hosted mode (default when CI_RUNNER is unset or on fork PRs): fan out across parallel runners.
+  check:
+    name: Type-check, lint and build
+    if: (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) || vars.CI_RUNNER == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          dest: ${{ runner.temp }}/pnpm
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
       - run: pnpm type-check
       - run: pnpm lint
-      - run: pnpm test
       - run: pnpm build
+
+  unit:
+    name: Unit tests (${{ matrix.shard }}/4)
+    if: (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) || vars.CI_RUNNER == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          dest: ${{ runner.temp }}/pnpm
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install ffmpeg (the worker's tests render with it)
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
+          fi
+      - run: pnpm exec vitest run --project unit --project lint --shard=${{ matrix.shard }}/4
+
+  e2e:
+    name: End-to-end tests (${{ matrix.shard }}/2)
+    if: (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) || vars.CI_RUNNER == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          dest: ${{ runner.temp }}/pnpm
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install ffmpeg (the worker's tests render with it)
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
+          fi
+      - run: pnpm exec vitest run --project e2e --shard=${{ matrix.shard }}/2
