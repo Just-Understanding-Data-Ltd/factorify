@@ -131,10 +131,10 @@ export const clearProviderApiKey = contract({
 export const updateProvider = contract({
   id: "providers.update",
   summary: "Change a provider's name, auth mode, key, paths, base URL, default model or reserve, or turn it off.",
-  details: "`reserveFloorPct` is the percentage of each of its limits that is kept back while provider pacing is on. It is written to its `[[providers]]` block in config.toml and counts at once. `null` leaves it to `[provider_pacing]` again.",
+  details: "`reserveFloorPct` is the percentage of each of its limits that is kept back while provider pacing is on. It is written to its `[[providers]]` block in config.toml and counts at once. `null` leaves it to `[provider_pacing]` again. With `stopAtReserve` the provider is not asked at all once only its reserve is left: a step that has nobody else waits, and uses up none of its tries.",
   auth: "tailscale-operator",
   http: { method: "PUT", path: "/v1/providers/:providerId" },
-  input: Schema.Struct({ ...ProviderIdInput.fields, ...UpdateProviderInputSchema.fields, reserveFloorPct: Schema.optionalKey(Schema.NullOr(ReserveFloorPct)) }),
+  input: Schema.Struct({ ...ProviderIdInput.fields, ...UpdateProviderInputSchema.fields, reserveFloorPct: Schema.optionalKey(Schema.NullOr(ReserveFloorPct)), stopAtReserve: Schema.optionalKey(Schema.Boolean) }),
   output: ProviderOutput,
   effects: WRITE_IDEMPOTENT,
 });

@@ -133,6 +133,36 @@ describe("an agent with fallbacks", () => {
     const watched = yield* testWorkflow(solo, { input: null, agent: played({}), atReserve: () => true });
     expect(watched.state()).toEqual({ status: "finished", value: "By agy" });
   }));
+
+  // @spec INV-WF-171
+  it.effect("asks nobody who is to stop at its reserve, but whoever else may answer, and waits when there is none", () => Effect.gen(function* () {
+    const asking = workflow("w", options, () =>
+      step("ask", { needs: [Writer] }, Effect.map(Effect.flip(askAgent({ agent: Writer, prompt: "Write" })), ({ signature, retryable }) => `${signature} ${retryable === true}`)),
+    );
+    const stopping = (...ids: ReadonlyArray<string>) => ({ atReserve: () => true, stopsAtReserve: ({ instanceId }: { readonly instanceId: string }) => ids.includes(instanceId) });
+
+    // The others are down to a reserve that may still be used.
+    const other = yield* testWorkflow(drafting, { input: null, agent: played({}), ...stopping("claude") });
+    expect(other.state()).toEqual({ status: "finished", value: "By agy" });
+
+    const nobody = yield* testWorkflow(asking, { input: null, agent: played({}), ...stopping("claude", "agy", "claude-home") });
+    expect(nobody.state()).toEqual({ status: "finished", value: "provider_reserve_claude true" });
+    expect(nobody.asked()).toEqual([]);
+
+    // Not even when all who may be asked have no room.
+    const full = yield* testWorkflow(asking, { input: null, agent: played({ agy: noRoom, "claude-home": noRoom }), ...stopping("claude") });
+    expect(full.state()).toEqual({ status: "finished", value: "provider_reserve_claude true" });
+    expect(full.asked().map(({ instanceId }) => instanceId)).toEqual(["agy", "claude-home"]);
+
+    const onlyFallback = yield* testWorkflow(drafting, { input: null, agent: played({ claude: noRoom, "claude-home": noRoom }), ...stopping("agy") });
+    expect(onlyFallback.asked().map(({ instanceId }) => instanceId)).not.toContain("agy");
+
+    const Watcher = Agent("watcher", { instanceId: "agy", model: "neon" });
+    const solo = workflow("w", options, () => step("watch", { needs: [Watcher] }, Effect.map(Effect.flip(askAgent({ agent: Watcher, prompt: "Watch" })), ({ signature }) => signature)));
+    const watched = yield* testWorkflow(solo, { input: null, agent: played({}), ...stopping("agy") });
+    expect(watched.state()).toEqual({ status: "finished", value: "provider_reserve_agy" });
+    expect(watched.asked()).toEqual([]);
+  }));
 });
 
 describe("whose fallbacks count", () => {

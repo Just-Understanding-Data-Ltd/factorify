@@ -19,6 +19,8 @@ const FactorifyProviderConfigSchema = Schema.Struct({
   id: Schema.String,
   /** The part of each of its limits that is kept back, in percent. Null goes by [provider_pacing]. */
   reserveFloorPct: Schema.NullOr(Schema.Finite),
+  /** Whether nobody asks it once only its reserve is left. Otherwise it is only asked after the others. */
+  stopAtReserve: Schema.Boolean,
 });
 export type FactorifyProviderConfig = typeof FactorifyProviderConfigSchema.Type;
 
@@ -274,11 +276,13 @@ export const ProviderReserveSchema = Schema.Struct({
   isOwn: Schema.Boolean,
   /** False while provider pacing is off: nothing goes by a reserve then. */
   isKept: Schema.Boolean,
+  /** There when it is not asked at all once only its reserve is left: a step that has nobody else waits. */
+  stops: Schema.optionalKey(Schema.Literal(true)),
 });
 
 export const reserveOf = ({ providerPacing, providers }: ReserveSettings, providerId: string): typeof ProviderReserveSchema.Type => {
-  const own = providers.find(({ id }) => id === providerId)?.reserveFloorPct ?? null;
-  return { floorPct: own ?? providerPacing.reserveFloorPct, isOwn: own !== null, isKept: providerPacing.enabled };
+  const { reserveFloorPct: own = null, stopAtReserve = false } = providers.find(({ id }) => id === providerId) ?? {};
+  return { floorPct: own ?? providerPacing.reserveFloorPct, isOwn: own !== null, isKept: providerPacing.enabled, ...(stopAtReserve ? { stops: true } : {}) };
 };
 
 /** What pacing goes by, with the reserve of each provider. */

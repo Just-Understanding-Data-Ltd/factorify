@@ -898,6 +898,24 @@ describe("carrying on a conversation", { timeout: 30_000 }, () => {
     expect(calls()).toEqual(["is new"]);
   }));
 
+  // @spec INV-WF-171
+  it.effect("asks nobody while only a reserve is left that is to be kept, though there is no fallback", () => Effect.gen(function* () {
+    const claudeCalls = fakeClaude();
+    const { host, client, base } = yield* claimed({ agents: ["agent:claude"] });
+    const put = (path: string, body: object) =>
+      Effect.promise(async () => expect((await fetch(`${base}${path}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).status).toBe(200));
+    yield* put("/v1/bandits/pacing", { enabled: true, reserveFloorPct: 5 });
+    yield* put("/v1/providers/claude", { reserveFloorPct: 60, stopAtReserve: true });
+    yield* client.updateOAuthFlow({
+      workerId: "w1",
+      providerLimits: [{ providerId: "claude", limits: [{ name: "Weekly", periodMinutes: 10_080, remainingPct: 59, resetsAt: "2099-01-01T00:00:00.000Z" }] }],
+    });
+    const flow = workflow("story", { version: 1, input: Schema.Null }, () => Effect.map(agent("draft", { instanceId: "claude", model: "opus", prompt: "Write" }), ({ value }) => value));
+    const memory = memoryRun({ workflow: flow, input: null });
+    expect(yield* runWorkflow(flow, { journal: memory.claim(), host })).toMatchObject({ end: "released", reason: "retry" });
+    expect(existsSync(claudeCalls)).toBe(false);
+  }));
+
   it.effect("starts anew when the agent has removed the conversation itself", () => Effect.gen(function* () {
     const said = talking(`if(args.includes("--resume")){console.error("No conversation found");process.exit(1)}`);
     const { step } = yield* claimed();

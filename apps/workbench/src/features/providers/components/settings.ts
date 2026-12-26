@@ -60,15 +60,22 @@ export const BaseUrl = (h: Html.H<PanelMessage>, { provider, form }: Panel, onEn
   });
 
 /** Only for one that has limits, or was given a reserve. */
-const Reserve = (h: Html.H<PanelMessage>, { provider, form }: Panel, onEnter: PanelMessage) => {
+const Reserve = (h: Html.H<PanelMessage>, { provider, model, form }: Panel, onEnter: PanelMessage) => {
   const { reserve, remaining } = provider;
-  if (reserve === undefined || !(reserve.isOwn || (remaining && remaining.limits.length > 0))) return null;
+  if (reserve === undefined || !(reserve.isOwn || reserve.stops || (remaining && remaining.limits.length > 0))) return [];
   const counts = reserve.isKept ? "" : " It counts once pacing is turned on, on the Bandits page.";
-  return SettingsRow(h, {
+  const floor = SettingsRow(h, {
     title: "Reserve",
     text: `The percentage of each limit that is kept back. From there on, agents with fallbacks hand over to one of them. Left empty, it is the one for every provider.${counts}`,
     control: TextControl(h, { label: "Reserve in percent", value: form.reserve, placeholder: reserve.isOwn ? "As for every provider" : String(reserve.floorPct), onEnter, change: (typed) => ({ reserve: typed }) }),
   });
+  const stop = SettingsRow(h, {
+    title: "Stop at the reserve",
+    text: form.stopsAtReserve ? "Once only the reserve is left, nobody asks it. A step that has no fallback with room waits." : "A step that has no fallback with room still uses the reserve.",
+    control: Switch(h, { label: "Stop at the reserve", checked: form.stopsAtReserve, disabled: model.isBusy, onToggle: ({ checked }) => PanelMessage.Changed({ change: { stopsAtReserve: checked } }) }),
+    isSmall: true,
+  });
+  return [floor, stop];
 };
 
 export const SettingsOfProvider = (h: Html.H<PanelMessage>, panel: Panel, onEnter: PanelMessage) => {
@@ -86,7 +93,7 @@ export const SettingsOfProvider = (h: Html.H<PanelMessage>, panel: Panel, onEnte
       isSmall: true,
     }),
     DefaultModel(h, panel, onEnter),
-    Reserve(h, panel, onEnter),
+    ...Reserve(h, panel, onEnter),
     // One that was saved earlier is shown everywhere, or nobody could take it out.
     (settingsFolder !== undefined && !usesKey) || provider.homePath !== null
       ? SettingsRow(h, {

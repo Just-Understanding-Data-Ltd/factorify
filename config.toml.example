@@ -59,6 +59,7 @@ min_throttle_multiplier = 0.25
 
 # Providers: what holds for one alone. One that you add on the Providers page or through the API gets its block here
 # by itself, and a change of its reserve there is written to it. id is the one that the Providers page shows.
+# With stop_at_reserve = true it is not asked at all once only its reserve is left: a step that has nobody else waits.
 # [[providers]]
 # id = "claude"
 # reserve_floor_pct = 20

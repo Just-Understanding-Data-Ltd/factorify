@@ -157,6 +157,10 @@ describe("the settings of one provider", () => {
       .type(field, "20")
       .click(button("Save"))
       .expectHas(updates({ reserveFloorPct: 20 }));
+    open(claude({ reserve: { ...reserve, isOwn: true } }))
+      .click(HtmlLocator.role("switch", { name: "Stop at the reserve" }))
+      .click(button("Save"))
+      .expectHas(updates({ stopAtReserve: true }));
   });
 
   it("say what is left of its limits, where it has any", () => {

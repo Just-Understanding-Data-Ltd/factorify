@@ -62,8 +62,16 @@ const NO_ROOM_LIMIT_MS = 86_400_000;
 export const SPEND_REFUSED = "spend_refused:";
 /** Whether a paid call was refused by a cap that counts anew each day, so that the run can go on tomorrow. */
 export const isRefusedForToday = (signature: string): boolean => signature === `${SPEND_REFUSED}daily` || signature === `${SPEND_REFUSED}queue`;
-/** Whether a step was turned away before it did its work: there was no room for it, or no money left today. The run asks again, whoever else would try it again. */
-export const isTurnedAway = (signature: string): boolean => isRateLimitSignature(signature) || isRefusedForToday(signature);
+/** Why somebody else was asked than a provider that is down to its reserve, or nobody was. Its id follows. */
+export const AT_RESERVE = "provider_reserve_";
+/** Whether nobody was asked, because only a reserve is left that is to be kept. */
+export const isAtReserveSignature = (signature: string): boolean => signature.startsWith(AT_RESERVE);
+/** How long a run waits before it looks again whether more than the reserve is left. */
+export const RESERVE_PAUSE_MS = 1_800_000;
+/** Whether it was decided that the run waits, for a new day or a new week. That uses up none of its tries, however long it takes. */
+export const isHeldBack = (signature: string): boolean => isRefusedForToday(signature) || isAtReserveSignature(signature);
+/** Whether a step was turned away before it did its work: there was no room for it, or it is held back. The run asks again, whoever else would try it again. */
+export const isTurnedAway = (signature: string): boolean => isRateLimitSignature(signature) || isHeldBack(signature);
 /** An attempt that failed for now, and whether its step had a cost by then. */
 export interface FailedTry {
   readonly at: number;
