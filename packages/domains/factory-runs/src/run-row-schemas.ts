@@ -48,6 +48,8 @@ export const FactoryRunRowSchema = Schema.Struct({
   arm_reward: NullableNumber,
   /** When retention deleted what the run had finished; such a run cannot go on from where it was. */
   history_pruned_at: NullableText,
+  /** JSON list of who was to answer the run's agents, who did, and why it was somebody else; null when it asked none. */
+  answered_by_json: NullableText,
 }).annotate({ identifier: "FactoryRunRow" });
 
 export const FactoryEventRowSchema = Schema.Struct({

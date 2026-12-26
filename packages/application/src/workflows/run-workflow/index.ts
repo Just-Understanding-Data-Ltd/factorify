@@ -25,6 +25,7 @@ import {
   finishDueTimers,
   finishedEntries,
   finishEntry,
+  noteRunAnswers,
   forgottenValue,
   hadCost,
   holdRunForReview,
@@ -295,6 +296,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
           // No refusal, after which the worker would do the step again, and so publish it all again.
           const outcome: EntryOutcome = made instanceof ControlPlaneError ? { ok: false, error: { signature: EXTERNAL_REF_CONFLICT, message: made.message } } : input.outcome;
           finishEntry(orm, row, { outcome, at, attempt, workerId, durationMs: input.durationMs, score, blockers, artifact, agents });
+          if (agents?.length) noteRunAnswers(orm, runId);
           if (artifact) recordStepOutput(orm, { runId, ...artifact }, at);
           if (outcome.ok && kind === "eval" && score !== undefined) recordRunScore(orm, { runId, score, blockers: blockers ?? 0, at });
           return { reply: { next: "continue", outcome }, reported: run, published: made instanceof ControlPlaneError ? [] : made };

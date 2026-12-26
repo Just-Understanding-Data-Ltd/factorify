@@ -6,6 +6,7 @@ import type { FactorifyConfig } from "@factorify/config";
 import { hashRunConfig } from "@domains/factories";
 import { clearQueueFailures, countQueueFailure, ensureIntakeQueue } from "@domains/queues";
 import {
+  didRunOnFallback,
   appendFactoryEvent,
   attemptsUsed,
   attemptStartedAt,
@@ -376,8 +377,11 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
           // whose spend was refused: each records the attempt's cost only. One that a person rejects at its
           // review is a trial too, which `applyApprovalDecision` counts.
           const failureKind = input.ok ? undefined : completionFailureKind(input.errorSignature);
+          // Nor is one in which a fallback answered: what it made is not what its arm would have.
           const armReward =
-            nextStatus === "passed"
+            didRunOnFallback(tx, input.runId)
+              ? null
+              : nextStatus === "passed"
               ? rewardForPassing(tx, { runId: input.runId, factoryId: run.factory_id, score: run.rubric_score, endedAt: ts })
               : nextStatus === "failed" && failureKind === "stage"
                 ? 0

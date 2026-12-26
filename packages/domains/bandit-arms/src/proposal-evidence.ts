@@ -4,7 +4,7 @@
  */
 import { sql } from "drizzle-orm";
 import { Schema } from "effect";
-import { ATTEMPT_ACTIVITY_KIND, factoryPassThresholdSql, lastRecordedFor, type MeasuredRun, measuredRuns } from "@domains/factory-runs";
+import { ATTEMPT_ACTIVITY_KIND, factoryPassThresholdSql, fellBackIn, lastRecordedFor, type MeasuredRun, measuredRuns } from "@domains/factory-runs";
 import { type EvidenceTrace, type GoodExample, promptChars } from "@factorify/optimizer/proposal";
 import { type ControlPlaneSqlite, median } from "@factorify/runtime";
 import type { MeasuredLearning, RewardFormula, RewardTerm } from "@factorify/sdk/factory-settings";
@@ -80,7 +80,7 @@ const lessonOf = (db: ControlPlaneSqlite, run: FinishedRun, agent: string, passM
 };
 
 /**
- * The latest runs of the arm whose work was not good enough, and some that went well. `newestLessonAt` is when
+ * The latest runs of the arm whose work was not good enough, and some that went well, all without a fallback. `newestLessonAt` is when
  * the newest of the first ended or was last remarked on, undefined when there are none.
  */
 export const collectProposalEvidence = (
@@ -93,7 +93,7 @@ export const collectProposalEvidence = (
       db.all(sql`SELECT id, title, status, rubric_score AS score, human_verdict,
           (SELECT MAX(e.occurred_at) FROM factory_events e WHERE e.run_id = r.id AND e.event_type IN ${ENDING_EVENTS}) AS ended_at
         FROM factory_runs r
-        WHERE factory_id = ${factoryId} AND arm_id IN (${arm.id}, ${arm.slug}) AND ${condition}
+        WHERE factory_id = ${factoryId} AND arm_id IN (${arm.id}, ${arm.slug}) AND NOT ${fellBackIn(sql`r.answered_by_json`)} AND ${condition}
         ORDER BY updated_at DESC, id LIMIT ${limit} OFFSET ${offset}`),
     );
   const turnedDown = sql`(status = 'rejected' OR (status IN ('passed', 'failed')

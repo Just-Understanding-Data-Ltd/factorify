@@ -23,6 +23,7 @@ import type {
   StartStepReply,
   StopStepInput,
   StopStepReply,
+  StoodInFor,
   Wait,
 } from "./protocol";
 
@@ -83,6 +84,8 @@ export interface StandingConversation {
  */
 export interface AgentAsk extends AgentChoice {
   readonly prompt: string;
+  /** Whose question it is, when this is a fallback. */
+  readonly standsInFor?: StoodInFor;
   /** What the prompt says of an earlier try that was cut off, to be told as well when an operator is answered in its place. */
   readonly cutOff?: string;
   /**

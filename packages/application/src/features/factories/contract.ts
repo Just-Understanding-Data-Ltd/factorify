@@ -3,7 +3,7 @@ import { FactoryApprovalSchema, FactoryInputFieldSchema, FactoryPayloadFieldSche
 import { CriterionSchema, RubricSchema } from "@domains/rubrics/api";
 import { ReasoningLevelSchema } from "@factorify/provider-core/model";
 import { ApprovalModeSchema, ArmStatusSchema, ImproveSchema, RewardFormulaSchema, SupervisorSchema, UnitSchema } from "@factorify/sdk/factory-settings";
-import { ReviewSettingsSchema, WorkflowRefSchema } from "@factorify/sdk/protocol";
+import { AnswererSchema, ReviewSettingsSchema, WorkflowRefSchema } from "@factorify/sdk/protocol";
 import { AgentSchema, AgentSettings } from "@factorify/sdk/settings";
 import { contract, DELETE, WRITE_IDEMPOTENT } from "../../platform/contract";
 
@@ -50,6 +50,7 @@ const FactoryArm = Schema.Struct({
   provider: Schema.optionalKey(Schema.String).annotate({ description: "The provider, by its id, of agents that name none." }),
   model: Schema.optionalKey(Schema.String).annotate({ description: "The model of agents that name none." }),
   reasoning: Schema.optionalKey(ReasoningLevelSchema).annotate({ description: "How much agents think that do not say so themselves." }),
+  fallbacks: Schema.optionalKey(Schema.Array(AnswererSchema)).annotate({ description: "Who answers for those when their model has no room left, in this order." }),
   agents: Schema.optionalKey(Schema.Record(Schema.String, Schema.toType(AgentSettings))).annotate({ description: "What it changes of an agent, by the agent's name." }),
   settings: Schema.JsonObject.annotate({ description: "What it sets of the workflow's own `settings`." }),
   misfit: Schema.optionalKey(Schema.String).annotate({ description: "Why each of its runs would fail: the workflow cannot read what it sets." }),
@@ -81,11 +82,11 @@ export const getFactory = contract({
     unit: Schema.NullOr(UnitSchema).annotate({ description: "What one good run makes, such as an article. Costs are told for each. Null when its code does not say." }),
     settings: Schema.NullOr(Schema.JsonObject).annotate({
       description:
-        "The JSON Schema of what an arm can set beside `provider`, `model`, `reasoning` and `agents`. bandits.createArm takes all of these in one object, `configJson`. Null when its code does not say.",
+        "The JSON Schema of what an arm can set beside `provider`, `model`, `reasoning`, `fallbacks` and `agents`. bandits.createArm takes all of these in one object, `configJson`. Null when its code does not say.",
     }),
     agents: Schema.Array(AgentSchema).annotate({
       description:
-        "The agents that its code names, each as it is without an arm: the provider that answers (`instanceId`), its model, how much it thinks, the model's own `options`, what each conversation begins with (`instructions`) and its `tools`. An arm can change all but the tools.",
+        "The agents that its code names, each as it is without an arm: the provider that answers (`instanceId`), its model, how much it thinks, the model's own `options`, what each conversation begins with (`instructions`), who answers when it has no room left (`fallbacks`) and its `tools`. An arm can change all but the tools.",
     }),
     rubric: Schema.NullOr(
       Schema.Struct({

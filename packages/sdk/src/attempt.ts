@@ -528,12 +528,20 @@ export const makeAttempt = Effect.fnUntraced(function* (
               folder: tools.folder,
               askAgent: (ask) =>
                 call(ask.timeoutSec, (limit) => {
-                  const lent = ask.tools ? { tools: ask.tools.map(({ name }) => name) } : {};
-                  const place = agents.push({ ...choiceOf(ask), ...lent }) - 1;
-                  return Effect.tap(tools.askAgent({ ...ask, ...limit }), ({ thread }) =>
-                    Effect.sync(() => {
-                      agents[place] = { ...choiceOf(thread), ...lent };
-                    }),
+                  const { standsInFor } = ask;
+                  const besides = { ...(ask.tools ? { tools: ask.tools.map(({ name }) => name) } : {}), ...(standsInFor ? { standsInFor } : {}) };
+                  const place = agents.push({ ...choiceOf(ask), ...besides }) - 1;
+                  return tools.askAgent({ ...ask, ...limit }).pipe(
+                    Effect.tap(({ thread }) =>
+                      Effect.sync(() => {
+                        agents[place] = { ...choiceOf(thread), ...besides };
+                      }),
+                    ),
+                    Effect.tapError(({ signature: failedWith }) =>
+                      Effect.sync(() => {
+                        agents[place] = { ...choiceOf(ask), ...besides, failedWith };
+                      }),
+                    ),
                   );
                 }),
               runCommand: (run) =>

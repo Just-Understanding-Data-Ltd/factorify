@@ -23,7 +23,7 @@ export const sharedId = (id: string, first: string, second: string): string =>
 /** What an arm says of itself rather than of how its runs are done: Factorify notes it there. */
 export const ARM_MARKS = ["role", "configHash", "createdBy"] as const;
 /** Words that mean something in every arm, so that no setting can have them: what it changes of the agents, and its marks. */
-export const ARM_WORDS = ["provider", "model", "reasoning", "agents", ...ARM_MARKS] as const;
+export const ARM_WORDS = ["provider", "model", "reasoning", "fallbacks", "agents", ...ARM_MARKS] as const;
 
 /** A score that others are held against. No work scores less than 0 or more than 100. */
 const Mark = Schema.Finite.pipe(Schema.check(Schema.isBetween({ minimum: 0, maximum: 100 }, { expected: "a score from 0 to 100" })));

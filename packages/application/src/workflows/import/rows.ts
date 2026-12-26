@@ -1,7 +1,7 @@
 /** Which rows of another control plane's database are taken into this one, and their way into it. */
 import { addArmEvidence, type ArmEvidence, shareOfEvidence } from "@domains/bandit-arms";
 import { openStop } from "@domains/factories";
-import { findExternalRef, findStoredRows, keyOf, nameOfRef, readStoredRows, type StoredRow, storedRowWriter } from "@domains/factory-runs";
+import { findExternalRef, findStoredRows, keyOf, nameOfRef, readStoredRows, runAnswers, type StoredRow, storedRowWriter } from "@domains/factory-runs";
 import type { ControlPlaneSqlite } from "@factorify/runtime";
 import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { controlPlaneSchema } from "../../platform/db/schema";
@@ -52,6 +52,7 @@ export const sortRuns = ({ from, to }: Databases, now: string): SortedRuns => {
       if (run["status"] === "running" && typeof until === "string" && until > now) held.push({ runId, until });
       // One that a person rejected counts since it has a reward, which is 0.
       if (run["status"] !== "passed" && run["status"] !== "failed" && run["arm_reward"] === null) continue;
+      if (runAnswers(String(run["answered_by_json"] ?? "")).some(({ fellBack }) => fellBack)) continue;
       const ref = armRef(run, run["arm_id"]);
       const counted = trials.get(ref) ?? { all: 0, taken: 0 };
       trials.set(ref, { all: counted.all + 1, taken: counted.taken + (ours ? 0 : 1) });

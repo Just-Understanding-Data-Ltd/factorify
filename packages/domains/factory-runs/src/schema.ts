@@ -353,6 +353,8 @@ export const factoryRuns = sqliteTable(
     arm_reward: real("arm_reward"),
     /** When retention deleted what the run had finished; such a run cannot go on from where it was. */
     history_pruned_at: text("history_pruned_at"),
+    /** JSON: who was to answer the run's agents, who did, and why it was somebody else (RunAnswerSchema). Null when it asked none. */
+    answered_by_json: text("answered_by_json"),
   },
   (t) => [
     index("idx_runs_queue_status").on(t.queue_id, t.status),

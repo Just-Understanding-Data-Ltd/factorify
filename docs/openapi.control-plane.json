@@ -1016,6 +1016,16 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "answered_by_json": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -1924,6 +1934,53 @@
                           }
                         ]
                       }
+                    },
+                    "standsInFor": {
+                      "type": "object",
+                      "properties": {
+                        "instanceId": {
+                          "type": "string"
+                        },
+                        "model": {
+                          "type": "string"
+                        },
+                        "reasoning": {
+                          "type": "string",
+                          "enum": [
+                            "none",
+                            "minimal",
+                            "low",
+                            "medium",
+                            "high",
+                            "xhigh",
+                            "max"
+                          ]
+                        },
+                        "options": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "boolean"
+                              }
+                            ]
+                          }
+                        },
+                        "because": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "instanceId",
+                        "because"
+                      ],
+                      "additionalProperties": true
+                    },
+                    "failedWith": {
+                      "type": "string"
                     },
                     "tools": {
                       "type": "array",
@@ -5471,6 +5528,16 @@
               }
             ]
           },
+          "answered_by_json": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "pass_threshold": {
             "type": "number"
           }
@@ -7172,6 +7239,53 @@
                                 }
                               ]
                             }
+                          },
+                          "standsInFor": {
+                            "type": "object",
+                            "properties": {
+                              "instanceId": {
+                                "type": "string"
+                              },
+                              "model": {
+                                "type": "string"
+                              },
+                              "reasoning": {
+                                "type": "string",
+                                "enum": [
+                                  "none",
+                                  "minimal",
+                                  "low",
+                                  "medium",
+                                  "high",
+                                  "xhigh",
+                                  "max"
+                                ]
+                              },
+                              "options": {
+                                "type": "object",
+                                "additionalProperties": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "boolean"
+                                    }
+                                  ]
+                                }
+                              },
+                              "because": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "instanceId",
+                              "because"
+                            ],
+                            "additionalProperties": true
+                          },
+                          "failedWith": {
+                            "type": "string"
                           },
                           "tools": {
                             "type": "array",
@@ -9258,6 +9372,51 @@
                       "instructions": {
                         "type": "string"
                       },
+                      "fallbacks": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "instanceId": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "model": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "reasoning": {
+                              "type": "string",
+                              "enum": [
+                                "none",
+                                "minimal",
+                                "low",
+                                "medium",
+                                "high",
+                                "xhigh",
+                                "max"
+                              ]
+                            },
+                            "options": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "boolean"
+                                  }
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "instanceId"
+                          ],
+                          "additionalProperties": true
+                        }
+                      },
                       "tools": {
                         "type": "array",
                         "items": {
@@ -9608,7 +9767,7 @@
                 "type": "null"
               }
             ],
-            "description": "The JSON Schema of what an arm can set beside `provider`, `model`, `reasoning` and `agents`. bandits.createArm takes all of these in one object, `configJson`. Null when its code does not say."
+            "description": "The JSON Schema of what an arm can set beside `provider`, `model`, `reasoning`, `fallbacks` and `agents`. bandits.createArm takes all of these in one object, `configJson`. Null when its code does not say."
           },
           "agents": {
             "type": "array",
@@ -9655,6 +9814,51 @@
                 "instructions": {
                   "type": "string"
                 },
+                "fallbacks": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "instanceId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "model": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "reasoning": {
+                        "type": "string",
+                        "enum": [
+                          "none",
+                          "minimal",
+                          "low",
+                          "medium",
+                          "high",
+                          "xhigh",
+                          "max"
+                        ]
+                      },
+                      "options": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "boolean"
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    "required": [
+                      "instanceId"
+                    ],
+                    "additionalProperties": true
+                  }
+                },
                 "tools": {
                   "type": "array",
                   "items": {
@@ -9667,7 +9871,7 @@
               ],
               "additionalProperties": true
             },
-            "description": "The agents that its code names, each as it is without an arm: the provider that answers (`instanceId`), its model, how much it thinks, the model's own `options`, what each conversation begins with (`instructions`) and its `tools`. An arm can change all but the tools."
+            "description": "The agents that its code names, each as it is without an arm: the provider that answers (`instanceId`), its model, how much it thinks, the model's own `options`, what each conversation begins with (`instructions`), who answers when it has no room left (`fallbacks`) and its `tools`. An arm can change all but the tools."
           },
           "rubric": {
             "anyOf": [
@@ -9774,6 +9978,50 @@
                   ],
                   "description": "How much agents think that do not say so themselves."
                 },
+                "fallbacks": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "instanceId": {
+                        "type": "string"
+                      },
+                      "model": {
+                        "type": "string"
+                      },
+                      "reasoning": {
+                        "type": "string",
+                        "enum": [
+                          "none",
+                          "minimal",
+                          "low",
+                          "medium",
+                          "high",
+                          "xhigh",
+                          "max"
+                        ]
+                      },
+                      "options": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "boolean"
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    "required": [
+                      "instanceId"
+                    ],
+                    "additionalProperties": true
+                  },
+                  "description": "Who answers for those when their model has no room left, in this order."
+                },
                 "agents": {
                   "type": "object",
                   "additionalProperties": {
@@ -9814,6 +10062,51 @@
                       },
                       "instructions": {
                         "type": "string"
+                      },
+                      "fallbacks": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "instanceId": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "model": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "reasoning": {
+                              "type": "string",
+                              "enum": [
+                                "none",
+                                "minimal",
+                                "low",
+                                "medium",
+                                "high",
+                                "xhigh",
+                                "max"
+                              ]
+                            },
+                            "options": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "boolean"
+                                  }
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "instanceId"
+                          ],
+                          "additionalProperties": true
+                        }
                       }
                     },
                     "additionalProperties": true
@@ -10127,6 +10420,51 @@
                       },
                       "instructions": {
                         "type": "string"
+                      },
+                      "fallbacks": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "instanceId": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "model": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "reasoning": {
+                              "type": "string",
+                              "enum": [
+                                "none",
+                                "minimal",
+                                "low",
+                                "medium",
+                                "high",
+                                "xhigh",
+                                "max"
+                              ]
+                            },
+                            "options": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "boolean"
+                                  }
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "instanceId"
+                          ],
+                          "additionalProperties": true
+                        }
                       },
                       "tools": {
                         "type": "array",
@@ -11330,6 +11668,16 @@
                   ]
                 },
                 "history_pruned_at": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "answered_by_json": {
                   "anyOf": [
                     {
                       "type": "string"
@@ -17447,6 +17795,51 @@
                       "instructions": {
                         "type": "string"
                       },
+                      "fallbacks": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "instanceId": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "model": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "reasoning": {
+                              "type": "string",
+                              "enum": [
+                                "none",
+                                "minimal",
+                                "low",
+                                "medium",
+                                "high",
+                                "xhigh",
+                                "max"
+                              ]
+                            },
+                            "options": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "boolean"
+                                  }
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "instanceId"
+                          ],
+                          "additionalProperties": true
+                        }
+                      },
                       "tools": {
                         "type": "array",
                         "items": {
@@ -17739,6 +18132,51 @@
                       },
                       "instructions": {
                         "type": "string"
+                      },
+                      "fallbacks": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "instanceId": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "model": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "reasoning": {
+                              "type": "string",
+                              "enum": [
+                                "none",
+                                "minimal",
+                                "low",
+                                "medium",
+                                "high",
+                                "xhigh",
+                                "max"
+                              ]
+                            },
+                            "options": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "boolean"
+                                  }
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "instanceId"
+                          ],
+                          "additionalProperties": true
+                        }
                       },
                       "tools": {
                         "type": "array",
@@ -18033,6 +18471,51 @@
                       "instructions": {
                         "type": "string"
                       },
+                      "fallbacks": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "instanceId": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "model": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "reasoning": {
+                              "type": "string",
+                              "enum": [
+                                "none",
+                                "minimal",
+                                "low",
+                                "medium",
+                                "high",
+                                "xhigh",
+                                "max"
+                              ]
+                            },
+                            "options": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "boolean"
+                                  }
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "instanceId"
+                          ],
+                          "additionalProperties": true
+                        }
+                      },
                       "tools": {
                         "type": "array",
                         "items": {
@@ -18318,6 +18801,51 @@
                       },
                       "instructions": {
                         "type": "string"
+                      },
+                      "fallbacks": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "instanceId": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "model": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "reasoning": {
+                              "type": "string",
+                              "enum": [
+                                "none",
+                                "minimal",
+                                "low",
+                                "medium",
+                                "high",
+                                "xhigh",
+                                "max"
+                              ]
+                            },
+                            "options": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "boolean"
+                                  }
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "instanceId"
+                          ],
+                          "additionalProperties": true
+                        }
                       },
                       "tools": {
                         "type": "array",

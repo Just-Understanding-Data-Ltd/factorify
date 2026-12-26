@@ -7,7 +7,7 @@ import { type AnyDefinition, type EffectDefinition, effectWorkflow, type RunServ
 import { type ApprovalMode, type ArmStatus, type Improve, inWords, type RewardFormula, type SupervisorSettings, type Unit } from "./factory-settings";
 import type { CommonFileType } from "./file-types";
 import { typeNamedBy } from "./output";
-import { DEFAULT_PASS_MARK, type ReviewSettings } from "./protocol";
+import { type Answerer, DEFAULT_PASS_MARK, type ReviewSettings } from "./protocol";
 import type { Criteria, RubricCriterion } from "./rubric";
 import type { WrittenSettings } from "./settings";
 import type { AnyWorkflow, Workflow } from "./workflow";
@@ -23,6 +23,8 @@ interface ArmItself {
   readonly model?: string;
   /** How much agents think that do not say so themselves. */
   readonly reasoning?: ReasoningLevel;
+  /** Who answers for agents that name none when that model has no room left, in this order: `[{ instanceId: "codex", model: "gpt-5.5" }]`. */
+  readonly fallbacks?: ReadonlyArray<Answerer>;
 }
 interface SetsAgents<AgentName extends string> {
   /** What it changes of the workflow's agents: `{ writer: { reasoning: "low" } }`. The rest of each agent stays as it is. */
@@ -51,9 +53,11 @@ export interface ArmConfig<Name extends string = string> {
   readonly provider?: string;
   readonly model?: string;
   readonly reasoning?: ReasoningLevel;
+  /** Who answers for these when that model has no room left. */
+  readonly fallbacks?: ReadonlyArray<Answerer>;
   /** Changes what these agents are set to: `{ writer: { reasoning: "low" } }`. */
   readonly agents?: ReplacedAgents<Name>;
-  readonly [setting: string]: Schema.Json | ReplacedAgents<Name>;
+  readonly [setting: string]: Schema.Json | ReplacedAgents<Name> | ReadonlyArray<Answerer> | undefined;
 }
 /** An arm in the old form, in a list. */
 interface ListedArm<ArmName extends string, AgentName extends string> {

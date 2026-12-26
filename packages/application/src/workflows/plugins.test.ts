@@ -4,9 +4,11 @@ import { describe, expect, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import { makeReviewSettings } from "@domains/annotations";
 import { makeArms } from "@domains/bandit-arms";
+import { reasoningOption } from "@factorify/provider-core/model";
 import { type AnyFactory, defineFactory, definePlugin, workflow } from "@factorify/sdk";
 import { acceptedBy } from "@factorify/sdk/protocol";
 import { DEFAULT_REVIEW_SETTINGS } from "@factorify/sdk/protocol";
+import { parseJsonObject } from "@factorify/runtime";
 import { tempDir } from "@factorify/testing/testing";
 import { effectVersion, importPluginFiles } from "./plugin-files";
 import { checkVerticalPlugin, loadVerticalPluginsFromDir, registerVerticalPlugin } from "./plugins";
@@ -197,6 +199,56 @@ describe("vertical plugin loading", () => {
       unit_name: null,
       agents_json: '[{"name":"writer"}]',
     });
+  }));
+
+  // @spec INV-WF-168
+  it.effect("gives an arm that is there the fallbacks of its code, and changes nothing else of it", () => Effect.gen(function* () {
+    const db = yield* openTestDb();
+    const load = (configs: Readonly<Record<string, object>>) =>
+      registerVerticalPlugin(db, vertical({
+        factories: [factory("f", { agents: [{ name: "writer" }] })],
+        arms: Object.entries(configs).map(([id, config]) => ({ id, factoryId: "f", slug: id, status: "active" as const, configJson: JSON.stringify(config) })),
+      }));
+    const stored = () => Object.fromEntries(db.raw.prepare("SELECT id, config_json FROM bandit_arms").all().map((row) => [String(row["id"]), parseJsonObject(String(row["config_json"]))]));
+    const sonnet = { provider: "claude", model: "sonnet" };
+    const writer = { instanceId: "claude", model: "opus" };
+    yield* load({ same: { ...sonnet, tone: "dry" }, other: { provider: "claude", model: "opus" }, named: { agents: { writer } } });
+    db.raw.exec("UPDATE bandit_arms SET trials = 7, status = 'retired', updated_at = 'then'");
+    const fallbacks = [{ instanceId: "agy", model: "gemini" }];
+    yield* load({ same: { ...sonnet, tone: "warm", fallbacks }, other: { ...sonnet, fallbacks }, named: { agents: { writer: { ...writer, reasoning: "low", fallbacks } } } });
+    expect(stored()).toEqual({ same: { ...sonnet, tone: "dry", fallbacks }, other: { provider: "claude", model: "opus" }, named: { agents: { writer: { ...writer, fallbacks } } } });
+    expect(db.raw.prepare("SELECT DISTINCT trials, status, updated_at FROM bandit_arms").all()).toEqual([{ trials: 7, status: "retired", updated_at: "then" }]);
+    yield* load({ same: sonnet });
+    expect(stored()["same"]).toEqual({ ...sonnet, tone: "dry" });
+  }));
+
+  // @spec INV-WF-165
+  it.effect("skips an arm with a fallback whose settings its model does not have", () => Effect.gen(function* () {
+    const root = tempDir();
+    const arm = (slug: string, reasoning: string) => ({ id: slug, factoryId: "f", slug, status: "active", configJson: JSON.stringify({ provider: "claude", fallbacks: [{ instanceId: "codex", model: "small", reasoning }] }) });
+    writeVertical(root, "v", `export default ${JSON.stringify(vertical({ factories: [factory("f")], arms: [arm("good", "low"), arm("bad", "max")] }))}`);
+    const [loaded] = yield* loadVerticalPluginsFromDir(yield* openTestDb(), root, [
+      {
+        providerId: "codex",
+        displayName: "Codex",
+        protocol: "codex-app-server",
+        enabled: true,
+        authMode: "oauth",
+        hasApiKey: false,
+        keyHint: null,
+        binaryPath: null,
+        homePath: null,
+        baseUrl: null,
+        defaultModel: null,
+        isBuiltin: true,
+        oauthStatus: "authenticated",
+        oauthAccount: null,
+        updatedAt: "now",
+        activeOAuthFlow: null,
+        offered: { models: [{ id: "small", label: "Small", options: [reasoningOption("effort", "Effort", [{ id: "low" }])] }], fallbackOptions: [], reportedAt: "now", workerId: "w1" },
+      },
+    ]);
+    expect(loaded?.warnings).toEqual([expect.stringMatching(/arm bad was skipped: .*max/)]);
   }));
 
   /** What the workflow of a factory says of its arms. */

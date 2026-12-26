@@ -199,7 +199,7 @@ export const recordArmTrial = (db: ControlPlaneSqlite, run: ArmTrial): void => {
   db.update(banditArms)
     .set({
       trials: sql`${banditArms.trials} + ${run.armReward === null ? 0 : 1}`,
-      successes: sql`${banditArms.successes} + ${run.passed ? 1 : 0}`,
+      successes: sql`${banditArms.successes} + ${run.armReward !== null && run.passed ? 1 : 0}`,
       reward_sum: sql`${banditArms.reward_sum} + ${run.armReward ?? 0}`,
       updated_at: run.at,
     })

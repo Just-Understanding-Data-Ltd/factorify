@@ -801,6 +801,26 @@ invariants:
     enforcement: integration_test
     subsystem: waits
     test_ref: packages/application/src/workflows/run-workflow/waits.test.ts
+  - id: INV-WF-165
+    rule: "When an agent cannot begin an answer because its provider has no room left or its login has ended, the step shall ask its fallbacks in their order, each with its own settings, until one answers; any other failure shall stand. When none can, the step shall fail as the one that was meant to answer did, and so wait for that one's room. A fallback that the worker does not have is passed over. A conversation goes on with whoever answered last, who is told what was said when another provider held it. Without fallbacks nobody else is asked."
+    enforcement: integration_test
+    subsystem: agents
+    test_ref: packages/sdk/src/fallback.test.ts
+  - id: INV-WF-166
+    rule: "With each run shall be kept, for as long as the run itself, who was to answer each of its agents, who did, whether that one was a fallback and what the other failed with, for the steps that stand."
+    enforcement: integration_test
+    subsystem: agents
+    test_ref: packages/application/src/workflows/run-workflow/run-answers.test.ts
+  - id: INV-WF-167
+    rule: "A run in which a fallback answered shall be no trial of its arm, however it ends, and no evidence for a proposal: what it made is not what the arm chose."
+    enforcement: integration_test
+    subsystem: agents
+    test_ref: packages/application/src/workflows/run-workflow/run-answers.test.ts
+  - id: INV-WF-168
+    rule: "When a vertical is loaded, an arm of its code that is stored already shall take over the fallbacks that the code gives for the model it has, for the arm and for each agent, and nothing else: its other settings, status and trials stay."
+    enforcement: integration_test
+    subsystem: agents
+    test_ref: packages/application/src/workflows/plugins.test.ts
   - id: INV-WF-072
     rule: "While its steps have tries left and nobody sends it back or cancels it, a run shall end with the status and the value it has undisturbed (which branch wins a race aside), whatever worker dies or loses its lease at whatever moment, whichever call to the control plane is lost or repeated, and however early, late or often its waits are answered; and it shall end after a bounded number of claims."
     enforcement: integration_test

@@ -153,7 +153,9 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
       if (thread !== undefined && last === undefined) {
         return failed({ errorSignature: "agent_thread_missing", errorMessage: `The conversation "${thread.sessionId}" up to turn ${thread.turn} is not one of this run's` });
       }
-      const atHand = last !== undefined && isAtHand(conversations, last, folder);
+      const holder = providerIdOf(conversations.sessions.find(({ session_id }) => session_id === last?.session_id));
+      // Another provider does not have the conversation, not even another login of the same agent, and is told what was said.
+      const atHand = last !== undefined && (holder ?? providerId) === providerId && isAtHand(conversations, last, folder);
       // An agent that can copy a conversation always gets a copy, so the thread stays as it was for others to carry on.
       const goesOn = atHand && provider.capabilities.resume && !provider.capabilities.fork && take(last);
       const isCopy = thread !== undefined && !goesOn;

@@ -1,8 +1,9 @@
 /** What the top of a run's page says of the run, in words. */
-import { counted, isTerminalRunStatus, readJsonPath, type WorkflowDetailViewConfig } from "@factorify/application/control-plane/schemas";
+import { counted, isTerminalRunStatus, readJsonPath, runAnswers, type WorkflowDetailViewConfig } from "@factorify/application/control-plane/schemas";
 import { PROVIDER_CATALOG } from "@factorify/provider-registry/catalog";
 import { isNote, passes } from "@factorify/sdk/protocol";
 import { Schema } from "effect";
+import { answererName, whyNot } from "../../lib/arm-agents";
 import { fmtDateTime, fmtDuration, fmtNumber, fmtUsd, parseJsonSafe } from "../../lib/format";
 import { currentEntries } from "../../lib/run-entries";
 import { RUN_WAITING_FOR_HUMAN, stepWords, workedMs } from "../../lib/run-status";
@@ -60,6 +61,18 @@ const costOf = (millicents: number, unpriced: ReadonlyArray<string>): RunFact =>
   return { label, value: millicents > 0 ? `At least ${fmtUsd(millicents)}` : "Not known", more: unpriced.length === 1 ? `${who} does not say what its work costs` : `${who} do not say what their work costs` };
 };
 
+/** Which agents a fallback answered for, and why. Nothing when each was who it was meant to be. */
+const fallbackOf = ({ answered_by_json }: WorkflowHierarchyData["run"]): RunFact | null => {
+  const others = runAnswers(answered_by_json).filter(({ fellBack }) => fellBack);
+  if (others.length === 0) return null;
+  const said = others.map(({ agent, used, requested, because = "" }) => ({
+    who: `${agent === undefined ? "" : `${agent}: `}${answererName(used)}`,
+    why: `${answererName(requested)} ${whyNot(because)}`,
+  }));
+  const each = (words: ReadonlyArray<string>) => [...new Set(words)].join(", ");
+  return { label: "Fallback", value: each(said.map(({ who }) => who)), more: each(said.map(({ why }) => why)), hint: "Another model than the one meant to answered, so this run does not count for its arm" };
+};
+
 /** What a person wants to know of a run, the first things first, and then the fields of its input that its factory's page names. */
 export const runFacts = (
   { run, activities, factoryName, armSlug, unpricedProviders = [] }: Pick<WorkflowHierarchyData, "run" | "activities" | "factoryName" | "armSlug" | "unpricedProviders">,
@@ -78,6 +91,7 @@ export const runFacts = (
     costOf(run.cost_millicents, unpricedProviders),
     scoreOf(run),
     arm === null ? null : { label: "Arm", value: arm, ...(run.arm_reward == null ? {} : { more: `Earned it ${run.arm_reward.toFixed(2)} of 1` }) },
+    fallbackOf(run),
     { label: "Factory", value: factoryName ?? run.factory_id },
     began === null ? { label: "Queued", value: fmtDateTime(run.created_at) } : { label: "Started", value: fmtDateTime(began) },
     ...fields.map(({ label, jsonPath }): RunFact | null => {
