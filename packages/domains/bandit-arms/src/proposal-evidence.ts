@@ -230,10 +230,10 @@ interface MeasuredArm extends ArmObjectives {
   readonly config_json: string;
 }
 
-/** The latest runs that ended of the arm `a`, by one of the names that runs may have for it: SQLite takes them from the index in order only by one at a time. */
-const latestBy = (name: "id" | "slug") =>
+/** The latest runs that ended and count for the arm `a`, by one of the names that runs may have for it: SQLite takes them from the index in order only by one at a time. The plus keeps it from the index of `counted_arm_id`, which is null for nearly every run. */
+const latestBy = (named: string) =>
   sql.raw(`SELECT * FROM (SELECT id, created_at FROM factory_runs
-    WHERE factory_id = a.factory_id AND arm_id = a.${name} AND status IN ('passed', 'failed', 'rejected')
+    WHERE factory_id = a.factory_id AND ${named} AND status IN ('passed', 'failed', 'rejected')
     ORDER BY created_at DESC, id DESC LIMIT ${RECENT_RUNS})`);
 
 /** The arms of a factory, or of all, with what they achieved: the figures `computeParetoFrontier` compares within one. */
@@ -244,7 +244,7 @@ export const measureArms = (db: ControlPlaneSqlite, factoryId?: string): Readonl
           FILTER (WHERE r.rubric_score IS NOT NULL) AS agreement,
         AVG((SELECT SUM(t.duration_ms) FROM run_activities t WHERE t.run_id = r.id AND t.activity_kind = ${ATTEMPT_ACTIVITY_KIND})) AS work_ms
       FROM bandit_arms a LEFT JOIN factory_runs r ON r.id IN (
-        SELECT id FROM (${latestBy("id")} UNION ${latestBy("slug")}) ORDER BY created_at DESC, id DESC LIMIT ${RECENT_RUNS})
+        SELECT id FROM (${latestBy("arm_id = a.id AND +counted_arm_id IS NULL")} UNION ${latestBy("arm_id = a.slug AND +counted_arm_id IS NULL")} UNION ${latestBy("counted_arm_id = a.id")}) ORDER BY created_at DESC, id DESC LIMIT ${RECENT_RUNS})
       ${factoryId ? sql`WHERE a.factory_id = ${factoryId}` : sql``} GROUP BY a.id ORDER BY a.rowid`),
   ).map((row) => ({
     armId: row.id,

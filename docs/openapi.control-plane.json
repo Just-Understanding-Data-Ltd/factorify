@@ -1026,6 +1026,16 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "counted_arm_id": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -5529,6 +5539,16 @@
             ]
           },
           "answered_by_json": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "counted_arm_id": {
             "anyOf": [
               {
                 "type": "string"
@@ -11678,6 +11698,16 @@
                   ]
                 },
                 "answered_by_json": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "counted_arm_id": {
                   "anyOf": [
                     {
                       "type": "string"

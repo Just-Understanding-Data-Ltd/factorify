@@ -50,6 +50,8 @@ export const FactoryRunRowSchema = Schema.Struct({
   history_pruned_at: NullableText,
   /** JSON list of who was to answer the run's agents, who did, and why it was somebody else; null when it asked none. */
   answered_by_json: NullableText,
+  /** The arm that the run counts for when a fallback answered in it; null when that is `arm_id`, the one that was chosen. */
+  counted_arm_id: NullableText,
 }).annotate({ identifier: "FactoryRunRow" });
 
 export const FactoryEventRowSchema = Schema.Struct({

@@ -2,16 +2,17 @@
  * A run is pinned to the factory definition it was created against: every creator (queue push,
  * schedule, webhook, child spawn, topic proposal) stores the factory's version, the name and version
  * of its typed workflow, and its rubric with its version, pass mark and criteria in the run's manifest_json through
- * `pinRunManifest`. A worker that has that version carries the run out, so changing a factory or its
+ * `pinRunManifest`, and with them the models of its agents. A worker that has that version carries the run out, so changing a factory or its
  * rubric never changes a run already in flight. Only the factory's rule for reviews is read as it stands.
  *
  * The domain of factories depends on this one, so its table is read here as SQL text, joined with that of its rubric.
  */
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import { Option, Schema } from "effect";
-import { type ControlPlaneSqlite, decodeJson } from "@factorify/runtime";
+import { type ControlPlaneSqlite, decodeJson, isJsonObject } from "@factorify/runtime";
 import { DEFAULT_PASS_MARK, workflowKey, type WorkflowRef, WorkflowRefSchema } from "@factorify/sdk/protocol";
 import { builtInRefusal } from "./built-in";
+import { agentsOf, plannedAgents } from "./run-agents";
 import { OPEN_RUN_STATUSES } from "./run-status";
 import { factoryRuns } from "./schema";
 
@@ -92,12 +93,14 @@ export const factoryRefusal = (db: ControlPlaneSqlite, factoryId: string): strin
 };
 
 /**
- * A new run's manifest_json with its factory's version, workflow and rubric added. They overwrite any
- * the creator supplied.
+ * A new run's manifest_json with its factory's version, workflow and rubric added, and the models that its agents are
+ * set up with. They overwrite any the creator supplied.
  */
 export const pinRunManifest = (db: ControlPlaneSqlite, factoryId: string, manifestJson: string): string => {
   const factory = liveFactory(db, factoryId);
-  return JSON.stringify({ ...decodeManifest(manifestJson), factoryVersion: factory?.version, workflow: factory?.workflow, rubric: factory?.rubric });
+  const manifest = decodeManifest(manifestJson);
+  const agents = plannedAgents(isJsonObject(manifest["config"]) ? manifest["config"] : {}, agentsOf(db, factoryId));
+  return JSON.stringify({ ...manifest, factoryVersion: factory?.version, workflow: factory?.workflow, rubric: factory?.rubric, agents });
 };
 
 /**

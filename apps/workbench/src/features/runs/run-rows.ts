@@ -27,7 +27,10 @@ interface RowsOf<Msg> {
 
 export const workflowColumns = <Msg>(h: Html.H<Msg>, { arms, factories, now, onOpen, onReview, runs }: RowsOf<Msg>): ReadonlyArray<DataTableColumn<RunRow, Msg>> => {
   const { standing, started, title } = runColumns<Msg>(h, factories);
-  const armOf = ({ arm_id: id }: RunRow) => (id === "default" || arms === null ? undefined : (arms.find((arm) => arm.id === id)?.slug ?? id));
+  const armOf = ({ arm_id, counted_arm_id }: RunRow) => {
+    const id = counted_arm_id ?? arm_id;
+    return id === "default" || arms === null ? undefined : (arms.find((arm) => arm.id === id)?.slug ?? id);
+  };
 
   /** The runs that belong with this one: the one that made it, and those it made. */
   const family = ({ child_count: made, parent_run_id: parentId }: RunRow) =>

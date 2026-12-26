@@ -659,6 +659,7 @@ const EXTRA_COLUMNS: Readonly<Record<string, ReadonlyArray<readonly [string, str
     ["required_capabilities", "TEXT"],
     ["arm_reward", "REAL"],
     ["answered_by_json", "TEXT"],
+    ["counted_arm_id", "TEXT"],
   ],
   queues: [
     ["spend_cap_millicents", "INTEGER"],
@@ -765,6 +766,7 @@ CREATE INDEX IF NOT EXISTS idx_runs_root ON factory_runs(root_run_id, depth ASC,
 CREATE INDEX IF NOT EXISTS idx_runs_id_nocase ON factory_runs(id COLLATE NOCASE);
 CREATE INDEX IF NOT EXISTS idx_artifacts_place ON artifacts(${PLACE_SQL});
 CREATE INDEX IF NOT EXISTS idx_runs_claimable ON factory_runs(status, not_before);
+CREATE INDEX IF NOT EXISTS idx_runs_counted_arm ON factory_runs(factory_id, counted_arm_id, created_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_runs_title ON factory_runs(factory_id, title);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_workflow_signals_request
   ON workflow_signals(run_id, request_id) WHERE request_id IS NOT NULL;
@@ -848,7 +850,7 @@ UPDATE provider_credentials SET protocol = 'agy-stream-json' WHERE protocol = 'a
 -- A run that passed before its reward was kept with it had earned its arm its score, or everything without one.
 UPDATE factory_runs SET arm_reward = MIN(1, MAX(0, COALESCE(rubric_score, 100) / 100.0))
   WHERE status = 'passed' AND published_at IS NOT NULL AND arm_reward IS NULL
-    -- One that a fallback answered in has none on purpose.
+    -- One that a fallback answered in had none on purpose, before such a run counted for an arm of its own.
     AND COALESCE(answered_by_json, '') NOT LIKE '%"fellBack":true%';
 -- A comparison from before it was kept how far its runs were then: a run that nobody claimed since is still as it was.
 ${["a", "b"]
@@ -876,7 +878,7 @@ const SPEND_GUARDS = immutable("spend_entries", "spend") + immutable("step_usage
  * Which tables this program knows, kept in the file as user_version. Raise it with every migration: a
  * program that knows a lower number refuses to open the file (INV-DUR-035).
  */
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 export const runMigrations = (db: SqliteDb): Effect.Effect<void, ControlPlaneError> =>
   Effect.gen(function* () {

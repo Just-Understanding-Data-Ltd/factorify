@@ -4,13 +4,14 @@
  * over. It goes by what workers tell of these limits, and only when an operator has switched it on.
  */
 import { type CurrentLimits, listCurrentLimits } from "@domains/agents";
+import { agentsOf } from "@domains/factory-runs";
 import { countsTowards, type ProviderLimit } from "@factorify/provider-core/model";
 import { type ControlPlaneSqlite, parseJsonObject } from "@factorify/runtime";
 import type { AgentChoice } from "@factorify/sdk/protocol";
 import type { NamedAgent } from "@factorify/sdk/settings";
 import { eq } from "drizzle-orm";
 import type { Schema } from "effect";
-import { agentsOf, whoAnswers } from "./arm-agents";
+import { whoAnswers } from "./arm-agents";
 import type { ProviderPace } from "./pacing-schema";
 import { banditArms } from "./schema";
 

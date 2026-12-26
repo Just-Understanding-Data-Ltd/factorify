@@ -75,11 +75,12 @@ export const openDurableWorkflowDb = () => {
   raw.exec(`
     CREATE TABLE factories (
       id TEXT PRIMARY KEY, default_rubric_id TEXT NOT NULL DEFAULT 'default', version TEXT NOT NULL DEFAULT '1',
-      workflow_name TEXT, workflow_version INTEGER, payload_schema_json TEXT NOT NULL DEFAULT '[]',
+      workflow_name TEXT, workflow_version INTEGER, payload_schema_json TEXT NOT NULL DEFAULT '[]', agents_json TEXT NOT NULL DEFAULT '[]',
       approval_mode TEXT NOT NULL DEFAULT 'needs_human_approve', chosen_approval_mode TEXT, unit_name TEXT
     );
     CREATE TABLE rubrics (id TEXT PRIMARY KEY, version TEXT NOT NULL DEFAULT '1', pass_threshold REAL NOT NULL DEFAULT 85, criteria_json TEXT NOT NULL DEFAULT '[]');
-    CREATE TABLE bandit_arms (id TEXT PRIMARY KEY, factory_id TEXT NOT NULL, slug TEXT NOT NULL, trials INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL);
+    CREATE TABLE bandit_arms (id TEXT PRIMARY KEY, factory_id TEXT NOT NULL, slug TEXT NOT NULL, status TEXT, parent_arm_id TEXT, optimizer TEXT, config_json TEXT NOT NULL DEFAULT '{}',
+      trials INTEGER NOT NULL DEFAULT 0, total_cost_millicents INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL);
   `);
   return opened;
 };

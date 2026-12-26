@@ -7,6 +7,7 @@ import {
   type FactoryRunRow,
   findExternalRef,
   findRunRow,
+  countedArm,
   hoursBetween,
   insertRunMetric,
   isRunBucket,
@@ -111,7 +112,7 @@ export const recordRunMetric = useCase({
         const refusal = refuseTime(observedAt, at, measured);
         if (refusal) return refusal;
         const input = { ...given, observedAt, lagHours: given.lagHours ?? (published && hoursBetween(published.at, observedAt)) };
-        const recorded = insertRunMetric(tx, { runId: run.id, factoryId: run.factory_id, armId: run.arm_id, input });
+        const recorded = insertRunMetric(tx, { runId: run.id, factoryId: run.factory_id, armId: countedArm(run), input });
         if (isScore) rescoreRun(tx, { runId: run.id, score: value, at });
         settleReward(tx, run, { at, metricKey });
         return { id: recorded, runId: run.id, factoryId: run.factory_id, lagHours: input.lagHours };
