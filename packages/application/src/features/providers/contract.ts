@@ -7,15 +7,25 @@ import {
   WorkerOAuthPollSchema,
   WorkerOAuthReportSchema,
 } from "@domains/agents/api";
+import { ProviderReserveSchema } from "@factorify/config/schema";
 import { Schema } from "effect";
 import { contract, DELETE, Done, READ, WRITE, WRITE_IDEMPOTENT } from "../../platform/contract";
+
+const ReserveFloorPct = Schema.Finite.pipe(Schema.check(Schema.isBetween({ minimum: 0, maximum: 95 })));
 
 const ProviderIdInput = Schema.Struct({ providerId: Schema.String });
 
 /** A sign-in flow, under its provider as its route names it. */
 const ProviderFlowInput = Schema.Struct({ ...ProviderIdInput.fields, flowId: Schema.String });
 
-const ProviderOutput = Schema.Struct({ provider: PublicProviderViewSchema });
+/** A provider with what config.toml says of it. */
+const ProviderViewSchema = Schema.Struct({
+  ...PublicProviderViewSchema.fields,
+  /** What is kept back of its limits. Absent from an older control plane. */
+  reserve: Schema.optionalKey(ProviderReserveSchema),
+}).annotate({ identifier: "Provider" });
+
+const ProviderOutput = Schema.Struct({ provider: ProviderViewSchema });
 const FlowOutput = Schema.Struct({ flow: PublicOAuthFlowViewSchema });
 
 export const resolveWorkerCredentials = contract({
@@ -55,12 +65,13 @@ export const listProviders = contract({
   alsoFor: "workers",
   http: { method: "GET", path: "/v1/providers" },
   input: Schema.Struct({}),
-  output: Schema.Struct({ providers: Schema.Array(PublicProviderViewSchema) }),
+  output: Schema.Struct({ providers: Schema.Array(ProviderViewSchema) }),
 });
 
 export const createProvider = contract({
   id: "providers.create",
   summary: "Add a custom provider, optionally with an API key stored encrypted.",
+  details: "It gets a `[[providers]]` block in config.toml, where what holds for it alone is set.",
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/providers", successStatus: 201 },
   input: CreateProviderInputSchema,
@@ -119,10 +130,11 @@ export const clearProviderApiKey = contract({
 
 export const updateProvider = contract({
   id: "providers.update",
-  summary: "Change a provider's name, auth mode, key, paths, base URL or default model, or turn it off.",
+  summary: "Change a provider's name, auth mode, key, paths, base URL, default model or reserve, or turn it off.",
+  details: "`reserveFloorPct` is the percentage of each of its limits that is kept back while provider pacing is on. It is written to its `[[providers]]` block in config.toml and counts at once. `null` leaves it to `[provider_pacing]` again.",
   auth: "tailscale-operator",
   http: { method: "PUT", path: "/v1/providers/:providerId" },
-  input: Schema.Struct({ ...ProviderIdInput.fields, ...UpdateProviderInputSchema.fields }),
+  input: Schema.Struct({ ...ProviderIdInput.fields, ...UpdateProviderInputSchema.fields, reserveFloorPct: Schema.optionalKey(Schema.NullOr(ReserveFloorPct)) }),
   output: ProviderOutput,
   effects: WRITE_IDEMPOTENT,
 });

@@ -65,7 +65,7 @@ In packages/domains:
 - bandit-arms/src: run-arm.ts, the only place where an arm is chosen, and pacing.ts, what is left of the
   limits of each arm's agents (INV-DISPATCH-088 to 091).
 
-The settings are in the [retry], [schedules], [retention] and [provider_pacing] sections of config.toml.
+The settings are in the [retry], [schedules], [retention], [provider_pacing] and [[providers]] sections of config.toml.
 
 ## Also held, without an id
 - A lease's length is kept within bounds, whatever the worker asks for.
@@ -174,6 +174,7 @@ A completion may say `retryable`, which is false by default (INV-DISPATCH-010).
 | INV-DISPATCH-090 | Pacing shall go only by what a worker told of an agent's limits within the last hour. An arm of whose agents nothing is known shall be weighed as without pacing. (pacing) | integration_test | packages/application/src/workflows/provider-pacing.test.ts |
 | INV-DISPATCH-091 | Pacing shall never change an arm that is named, and the same key shall choose the same arm as long as the arms, their runs and the limits are as they were. (pacing) | integration_test | packages/application/src/workflows/provider-pacing.test.ts |
 | INV-DISPATCH-092 | When an operator switches pacing on or off, the control plane shall write it to config.toml and go by it from the next run on, without a restart. If it cannot write the file, then it shall refuse, saying so, and pacing shall stay as it was. (pacing) | integration_test | packages/application/src/features/bandits/pacing.test.ts |
+| INV-DISPATCH-115 | A provider's reserve shall be the one of its [[providers]] block in config.toml, or else the one of [provider_pacing]. When an operator sets it, the control plane shall write it to that block and go by it from the next step on, without a restart, and change no other provider's. A provider shall get its block when it is registered, and lose it when it is removed. (pacing) | integration_test | packages/application/src/features/providers/use-cases.test.ts |
 | INV-DISPATCH-099 | A worker that was drained shall take no new run until it is resumed or its process starts anew, also when it was offline in between. One that is resumed while it is offline takes runs again when it comes back. (workers) | integration_test | packages/domains/hosts/src/worker-registry.test.ts |
 | INV-DISPATCH-100 | When a CSV is pushed, the first comma, semicolon or tab outside quotes in its first line shall separate the cells of every line; without one, each line is one cell. If a line has a cell with text in it that no heading is over, then the push shall be refused with the number of that line. A heading that differs from a field of the workflow's input only by its case shall name that field, unless another heading is written as the field is, and the headings title, topic and name shall give a run its title whatever their case. (queues) | integration_test | packages/application/src/workflows/queues-andon.test.ts |
 | INV-DISPATCH-102 | While the log, the journal and the reviews grow, what is asked about given runs shall be looked up by those runs, never by going through every event of a kind, every finished step or every review there ever was, and a claim shall read only the queued runs of the workflows that its worker has. (runs) | integration_test | packages/domains/factory-runs/src/event-lookups.test.ts |

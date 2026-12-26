@@ -74,3 +74,9 @@ it.effect("changes only the queue's own block, not the settings edited in the fi
   expect(written).toContain("enforced = true");
   expect(written).toContain('id = "gpu"');
 }));
+
+it.effect("says when a block is for a provider that nobody added, and whom there is", () => Effect.gen(function* () {
+  const { deps, messages } = yield* open("[[providers]]", 'id = "claude"', "reserve_floor_pct = 20", "[[providers]]", 'id = "cluade"', "reserve_floor_pct = 20");
+  yield* deps.providerCredentials.ensureDefaults();
+  expect(yield* messages()).toEqual([expect.stringMatching(/^5: providers\.id = "cluade" does nothing: there is no such provider\. There are .*claude.*\.$/)]);
+}));

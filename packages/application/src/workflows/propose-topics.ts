@@ -1,5 +1,6 @@
 /** Queueing topics: a run for each one that its factory has not had, in any case or spacing. */
 import { Effect, Option, type Schema } from "effect";
+import { pacingOf } from "@factorify/config";
 import { currentPacing, runArms } from "@domains/bandit-arms";
 import { hashRunConfig } from "@domains/factories";
 import { computeTopicHash, factoryRefusal, inputMisfit, insertQueuedRootRun, topicFinder, topicTitle } from "@domains/factory-runs";
@@ -61,7 +62,7 @@ export const proposeUniqueTopics = (
       // Only here, because a refusal that is returned keeps what was written before it.
       const createdAt = new Date().toISOString();
       ensureIntakeQueue(tx, { id: queueId, updatedAt: createdAt });
-      const nextArm = runArms(tx, factoryId, armRef, currentPacing(tx, configStore.getConfig().providerPacing));
+      const nextArm = runArms(tx, factoryId, armRef, currentPacing(tx, pacingOf(configStore.getConfig())));
       const accepted = fresh.map(({ title, topicHash, payload }) => {
         const runId = newId("run");
         const { armId, config, why } = nextArm();

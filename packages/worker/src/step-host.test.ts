@@ -42,7 +42,7 @@ const sha256Hex = (content: string | Buffer) => createHash("sha256").update(cont
 let runs = 0;
 
 /** A run that worker w1 holds, and its steps' tools. */
-const claimed = (options: { readonly arm?: OpenRun["arm"]; readonly artifactsRoot?: true; readonly r2?: true; readonly attempts?: number; readonly spendLimits?: ClaimSpendLimits; readonly reserveFloorPct?: number; readonly agents?: ReadonlyArray<string>; readonly queues?: WorkerQueueSettings; readonly retryBaseMs?: number; readonly onOwed?: Parameters<typeof makeSpendLedger>[0]; readonly on?: Awaited<ReturnType<typeof boot>> } = {}) => Effect.gen(function* () {
+const claimed = (options: { readonly arm?: OpenRun["arm"]; readonly artifactsRoot?: true; readonly r2?: true; readonly attempts?: number; readonly spendLimits?: ClaimSpendLimits; readonly agents?: ReadonlyArray<string>; readonly queues?: WorkerQueueSettings; readonly retryBaseMs?: number; readonly onOwed?: Parameters<typeof makeSpendLedger>[0]; readonly on?: Awaited<ReturnType<typeof boot>> } = {}) => Effect.gen(function* () {
   const { attempts = 2 } = options;
   const plane = options.on ?? (yield* Effect.promise(() => boot()));
   const { srv, base, dir } = plane;
@@ -66,7 +66,6 @@ const claimed = (options: { readonly arm?: OpenRun["arm"]; readonly artifactsRoo
     queues,
     signal: abort.signal,
     spendLimits: options.spendLimits,
-    reserveFloorPct: options.reserveFloorPct,
     ledger,
     onPlaced: () => undefined,
     retryBaseMs: options.retryBaseMs ?? 1000,
@@ -865,10 +864,15 @@ describe("carrying on a conversation", { timeout: 30_000 }, () => {
   }));
 
   // @spec INV-WF-169
-  it.effect("passes over a provider down to its reserve for a fallback with room, without starting it", () => Effect.gen(function* () {
+  it.effect.each([{ isOn: true }, { isOn: false }])("passes over a provider down to its own reserve for a fallback with room, without starting it, while pacing is on: $isOn", ({ isOn }) => Effect.gen(function* () {
     const claudeCalls = fakeClaude();
     const calls = callsOfAgy();
-    const { host, client } = yield* claimed({ agents: ["agent:claude", "agent:agy"], reserveFloorPct: 20 });
+    const { host, client, base } = yield* claimed({ agents: ["agent:claude", "agent:agy"] });
+    // Claude has a reserve of its own. By the one for all, 6% would be enough to go on with.
+    const put = (path: string, body: object) =>
+      Effect.promise(async () => expect((await fetch(`${base}${path}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).status).toBe(200));
+    yield* put("/v1/bandits/pacing", { enabled: isOn, reserveFloorPct: 5 });
+    yield* put("/v1/providers/claude", { reserveFloorPct: 20 });
     yield* client.updateOAuthFlow({
       workerId: "w1",
       providerLimits: [
@@ -885,6 +889,10 @@ describe("carrying on a conversation", { timeout: 30_000 }, () => {
     const memory = memoryRun({ workflow: flow, input: null });
     const standsInFor = { instanceId: "claude", model: "opus", because: "provider_reserve_claude" };
     expect(yield* runWorkflow(flow, { journal: memory.claim(), host })).toMatchObject({ status: "completed" });
+    if (!isOn) {
+      expect(memory.outcome()).toMatchObject({ ok: true, value: { instanceId: "claude" } });
+      return expect(existsSync(claudeCalls)).toBe(true);
+    }
     expect(memory.outcome()).toMatchObject({ ok: true, value: { instanceId: "agy", standsInFor } });
     expect(existsSync(claudeCalls)).toBe(false);
     expect(calls()).toEqual(["is new"]);

@@ -147,6 +147,18 @@ describe("the settings of one provider", () => {
     open(claude({ authMode: "api_key" })).expect(button("Remove key")).toBeAbsent();
   });
 
+  it("keep back a part of its limits, where it has any or that was set", () => {
+    const field = label("Reserve in percent");
+    const reserve = { floorPct: 5, isOwn: false, isKept: false };
+    open(claude({ reserve })).expect(field).toBeAbsent();
+    open(claude({ reserve: { ...reserve, isOwn: true } })).expect(field).toHaveValue("5");
+    open(claude({ reserve, remaining: limitsLeft([WEEKLY]) }))
+      .expect(Locator.text("It counts once pacing is turned on")).toExist()
+      .type(field, "20")
+      .click(button("Save"))
+      .expectHas(updates({ reserveFloorPct: 20 }));
+  });
+
   it("say what is left of its limits, where it has any", () => {
     const limits = label("Limits of Claude Code");
     open(claude()).expect(limits).toBeAbsent();

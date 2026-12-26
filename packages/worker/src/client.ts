@@ -100,7 +100,7 @@ const listLimits = {
   ...providers.listProviders,
   output: Schema.Struct({
     providers: Schema.Array(
-      providers.listProviders.output.fields.providers.value.mapFields(Struct.pick(["providerId", "defaultModel", "offered", "remaining"])),
+      providers.listProviders.output.fields.providers.value.mapFields(Struct.pick(["providerId", "defaultModel", "offered", "remaining", "reserve"])),
     ),
   }),
 };

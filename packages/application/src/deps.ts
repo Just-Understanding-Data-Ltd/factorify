@@ -1,3 +1,4 @@
+import { pacingOf } from "@factorify/config";
 import { makeServiceAccounts } from "@domains/auth";
 import { makeAgentSessions, makeAgentTranscripts, makeProviderCredentials } from "@domains/agents";
 import { makeAnnotations, makeReviewSettings } from "@domains/annotations";
@@ -58,7 +59,7 @@ export const makeControlPlaneDeps = (resources: ControlPlaneResources): ControlP
   const dispatch = makeDispatch(db);
   const auditLog = makeAuditLog(db.orm);
   const instrumentation = makeInstrumentation(db, bus);
-  const pacingSettings = () => configStore.getConfig().providerPacing;
+  const pacingSettings = () => pacingOf(configStore.getConfig());
   const notifier = makeResendNotifier(resources.resendApiKey);
   const queueAndon = makeQueueAndonService({
     db,

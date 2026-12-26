@@ -84,6 +84,9 @@ export const makeTomlReader = (document: TomlDocument, gone: ReadonlyMap<string,
 
     return {
       number: (key: string, fallback: number, fit?: (value: number) => number): number => take(key, fallback, "a number", asNumber, fit),
+      /** A number that something else says when it is not set, which `otherwise` names. */
+      own: (key: string, otherwise: string, fit?: (value: number) => number): number | null =>
+        take<number | null>(key, null, "a number", asNumber, (value) => (value === null || fit === undefined ? value : fit(value)), { value: null, so: `so what ${otherwise} says is used` }),
       /** A limit on what is spent. Null is no limit, which one that cannot be read must not turn into. */
       limit: (key: string, fallback: number | null): number | null =>
         take(key, fallback, "a number", (value) => (value === null ? null : (asNumber(value) ?? asQuotedNumber(value))), (most) => (most === null ? null : wholeBetween(0)(most)), { value: 0, so: "so it counts as 0: nothing may be bought" }),

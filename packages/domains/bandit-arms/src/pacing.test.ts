@@ -8,7 +8,7 @@ import { armMultiplier, providerPaces } from "./pacing";
 
 const NOW = Date.parse("2026-06-03T12:00:00.000Z");
 const HOUR_MS = 60 * 60_000;
-const settings = { enabled: true, reserveFloorPct: 5, maxBoostMultiplier: 1.8, minThrottleMultiplier: 0.25 };
+const settings = { enabled: true, reserveFloorOf: () => 5, maxBoostMultiplier: 1.8, minThrottleMultiplier: 0.25 };
 const moment = { settings, nowMs: NOW };
 
 const inHours = (hours: number) => new Date(NOW + hours * HOUR_MS).toISOString();
@@ -93,6 +93,13 @@ describe("what an arm's draw is multiplied by", () => {
     // Of one whose limits nobody knows nothing can be said.
     expect(multiplier({ agents: { writer: { instanceId: "pi" } } })).toBeCloseTo(1.5);
     expect(multiplier({ provider: "pi" }, [])).toBe(1);
+  });
+
+  it("goes by the reserve of each provider", () => {
+    const settings = { ...moment.settings, reserveFloorOf: (id: string) => (id === "claude" ? 20 : 5) };
+    const left = (id: string) => armMultiplier({ provider: id }, [], [provider("claude", [weekly(15)]), provider("codex", [weekly(15)])], { ...moment, settings });
+    expect(left("claude")).toBe(0);
+    expect(left("codex")).toBeGreaterThan(0);
   });
 
   it("is 1 for an arm that only sounds like an agent, and for one whose settings cannot be read", () => {

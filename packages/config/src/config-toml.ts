@@ -4,6 +4,7 @@ import {
   type FactorifyConfig,
   type ConfigWarning,
   type FactorifyMachine,
+  type FactorifyProviderConfig,
   type FactorifyQueueConfig,
 } from "./factorify-config.ts";
 import { GONE_SETTINGS } from "./gone-settings.ts";
@@ -37,6 +38,10 @@ const renderMachineBlock = ({ name, ssh, folder, verticals }: FactorifyMachine):
   ].join("\n");
 
 const PACING_TABLE = "provider_pacing";
+const PROVIDER_TABLE = "providers";
+
+/** At 100 nothing would be left to use. A high one keeps most of a limit for work outside Factorify. */
+const RESERVE_RANGE = between(0, 95);
 
 const renderPacingTable = ({ enabled, reserveFloorPct, maxBoostMultiplier, minThrottleMultiplier }: FactorifyConfig["providerPacing"]): string =>
   [
@@ -45,12 +50,21 @@ const renderPacingTable = ({ enabled, reserveFloorPct, maxBoostMultiplier, minTh
     "# limits, and less often to arms whose agents would run out before their limits start again. Workers ask Claude Code,",
     "# Codex and Antigravity what is left. The switch on the Bandits page writes `enabled` here, and counts at once.",
     `enabled = ${enabled}`,
-    "# Once this percentage is left of a limit, the arms that use it up are left out while another can be chosen.",
+    "# Once this percentage is left of a limit, the arms that use it up are left out while another can be chosen, and an",
+    "# agent with fallbacks hands over to one of them. It holds for each provider without one of its own in [[providers]].",
     `reserve_floor_pct = ${reserveFloorPct}`,
     "# The most and the least that the chance of an arm is multiplied by.",
     `max_boost_multiplier = ${maxBoostMultiplier}`,
     `min_throttle_multiplier = ${minThrottleMultiplier}`,
   ].join("\n");
+
+/** Stands where a provider's own reserve would. */
+const NO_OWN_RESERVE = "# reserve_floor_pct = 20  # as [provider_pacing] says, unless it is set here";
+
+const renderProviderBlock = ({ id, reserveFloorPct }: FactorifyProviderConfig): string =>
+  ["[[providers]]", `id = ${quoteToml(id)}`, reserveFloorPct === null ? NO_OWN_RESERVE : `reserve_floor_pct = ${reserveFloorPct}`].join("\n");
+
+const EXAMPLE_PROVIDER = renderProviderBlock({ id: "claude", reserveFloorPct: 20 }).replace(/^/gm, "# ");
 
 const EXAMPLE_MACHINE = renderMachineBlock({ name: "builder", ssh: "me@builder", folder: "~/factorify", verticals: ["my-work"] }).replace(/^/gm, "# ");
 
@@ -123,6 +137,10 @@ export const renderDocumentedConfigToml = (
     "",
     renderPacingTable(cfg.providerPacing),
     "",
+    "# Providers: what holds for one alone. One that you add on the Providers page or through the API gets its block here",
+    "# by itself, and a change of its reserve there is written to it. id is the one that the Providers page shows.",
+    cfg.providers.length > 0 ? cfg.providers.map(renderProviderBlock).join("\n\n") : EXAMPLE_PROVIDER,
+    "",
     "[adaptive_queues]",
     "# Opt-in: each queue finds how many runs at once it can take, up to its max_concurrency. It goes up by one after",
     "# grow_after_runs good runs while full, and is multiplied by shrink_factor when a run meets a rate limit, an overload",
@@ -193,6 +211,8 @@ export interface ReadConfig {
   readonly warnings: ReadonlyArray<ConfigWarning>;
   /** What the [[queues]] blocks set, as it is used. */
   readonly queueSettings: ReadonlyArray<QueueSetting>;
+  /** Whom the [[providers]] blocks are about. */
+  readonly providerBlocks: ReadonlyArray<{ readonly id: string; readonly line: number }>;
 }
 
 /** In the list of who may be paid, a name that no provider has. */
@@ -260,6 +280,16 @@ export const readFactorifyConfigToml = (tomlText: string): ReadConfig => {
     return [{ name, ssh, folder, verticals: machine.texts("verticals", []) }];
   });
 
+  const providers = new Map<string, FactorifyProviderConfig>();
+  const providerLines = new Map<string, number>();
+  for (const block of toml.list(PROVIDER_TABLE)) {
+    const id = block.needed("id");
+    if (id === undefined) continue;
+    if (providers.delete(id)) block.warn("id", `= "${id}" is there already, further up. Only this block counts.`);
+    providers.set(id, { id, reserveFloorPct: block.own("reserve_floor_pct", `[${PACING_TABLE}]`, RESERVE_RANGE) });
+    providerLines.set(id, block.lineOf("id") ?? 1);
+  }
+
   // 0 s makes a requeued run claimable at once.
   const retryInitialSec = ry.number("initial_interval_sec", base.retry.initialIntervalSec, between(0, 86_400));
 
@@ -300,8 +330,7 @@ export const readFactorifyConfigToml = (tomlText: string): ReadConfig => {
     },
     providerPacing: {
       enabled: pp.flag("enabled", base.providerPacing.enabled),
-      // At 100 nothing would be left to use. A high one keeps most of a limit for work outside Factorify.
-      reserveFloorPct: pp.number("reserve_floor_pct", base.providerPacing.reserveFloorPct, between(0, 95)),
+      reserveFloorPct: pp.number("reserve_floor_pct", base.providerPacing.reserveFloorPct, RESERVE_RANGE),
       // Each on its own side of 1, and never 0: only the reserve leaves an arm out.
       maxBoostMultiplier: pp.number("max_boost_multiplier", base.providerPacing.maxBoostMultiplier, between(1, 10)),
       minThrottleMultiplier: pp.number("min_throttle_multiplier", base.providerPacing.minThrottleMultiplier, between(0.01, 1)),
@@ -347,8 +376,9 @@ export const readFactorifyConfigToml = (tomlText: string): ReadConfig => {
       maxAttempts: ry.number("max_attempts", base.retry.maxAttempts, wholeBetween(1, 100)),
     },
     machines,
+    providers: [...providers.values()],
   };
-  return { config, warnings: toml.warnings(), queueSettings };
+  return { config, warnings: toml.warnings(), queueSettings, providerBlocks: [...providerLines].map(([id, line]) => ({ id, line })) };
 };
 
 /** Only the settings, for who has nobody to warn. */
@@ -384,7 +414,7 @@ export const setProviderPacingInConfigToml = (
   reserveFloorPct?: number,
 ): { readonly toml: string } & ReadConfig => {
   const eol = eolOf(existingToml);
-  const reserve = reserveFloorPct === undefined ? undefined : Math.min(95, Math.max(0, reserveFloorPct));
+  const reserve = reserveFloorPct === undefined ? undefined : RESERVE_RANGE(reserveFloorPct);
   const hasTable = scanToml(existingToml).tables.some(({ name, isListed }) => name === PACING_TABLE && !isListed);
   if (!hasTable) {
     const toml = withTables(
@@ -399,7 +429,7 @@ export const setProviderPacingInConfigToml = (
   return { toml, ...readFactorifyConfigToml(toml) };
 };
 
-const queueIdOf = ({ settings }: TomlTable): string | undefined => {
+const idOf = ({ settings }: TomlTable): string | undefined => {
   const id = settings.filter(({ key }) => key === "id").at(-1)?.value;
   return typeof id === "string" ? id.trim() : undefined;
 };
@@ -414,7 +444,7 @@ export const upsertQueueInConfigToml = (
 ): { readonly toml: string } & ReadConfig => {
   const eol = eolOf(existingToml);
   const queues = scanToml(existingToml).tables.filter(({ name, isListed }) => name === "queues" && isListed);
-  const match = queues.find((block) => queueIdOf(block) === queue.id);
+  const match = queues.find((block) => idOf(block) === queue.id);
   let toml: string;
   if (match) {
     const lines = existingToml.split(/\r?\n/);
@@ -430,4 +460,47 @@ export const upsertQueueInConfigToml = (
     toml = withTables(existingToml, [...implicit, queue].map(renderQueueBlock).join("\n\n"), eol);
   }
   return { toml, ...readFactorifyConfigToml(toml) };
+};
+
+/** The block that counts for a provider. */
+const providerBlockIn = (toml: string, id: string): TomlTable | undefined =>
+  scanToml(toml).tables.filter((table) => table.name === PROVIDER_TABLE && table.isListed && idOf(table) === id).at(-1);
+
+const reading = (toml: string): { readonly toml: string } & ReadConfig => ({ toml, ...readFactorifyConfigToml(toml) });
+
+/** Adds the [[providers]] block of a provider that was registered, unless it has one. */
+export const addProviderToConfigToml = (existingToml: string, id: string): { readonly toml: string } & ReadConfig =>
+  reading(providerBlockIn(existingToml, id) ? existingToml : withTables(existingToml, renderProviderBlock({ id, reserveFloorPct: null }), eolOf(existingToml)));
+
+/** Sets the reserve of one provider, or with null leaves it to [provider_pacing] again. Only that line changes, or its block is added. */
+export const setProviderReserveInConfigToml = (existingToml: string, id: string, reserveFloorPct: number | null): { readonly toml: string } & ReadConfig => {
+  const eol = eolOf(existingToml);
+  const reserve = reserveFloorPct === null ? null : RESERVE_RANGE(reserveFloorPct);
+  const block = providerBlockIn(existingToml, id);
+  if (!block) return reading(reserve === null ? existingToml : withTables(existingToml, renderProviderBlock({ id, reserveFloorPct: reserve }), eol));
+  const lines = existingToml.split(/\r?\n/);
+  // Of a setting that is written more than once, the last one counts.
+  const written = block.settings.filter(({ key }) => key === "reserve_floor_pct");
+  const counts = written.at(-1);
+  if (reserve === null) {
+    const gone = new Set(written.map(({ line }) => line - 1));
+    return reading(lines.flatMap((line, at) => (!gone.has(at) ? [line] : at + 1 === counts?.line ? [NO_OWN_RESERVE] : [])).join(eol));
+  }
+  if (counts) lines.splice(counts.line - 1, 1, withValue(lines[counts.line - 1] ?? "", String(reserve)));
+  else lines.splice(block.lastLine, lines[block.lastLine] === NO_OWN_RESERVE ? 1 : 0, `reserve_floor_pct = ${reserve}`);
+  return reading(lines.join(eol));
+};
+
+/** Takes out the block of a provider that was removed. */
+export const removeProviderFromConfigToml = (existingToml: string, id: string): { readonly toml: string } & ReadConfig => {
+  const block = providerBlockIn(existingToml, id);
+  if (!block) return reading(existingToml);
+  const lines = existingToml.split(/\r?\n/);
+  const rest = lines.slice(block.lastLine);
+  if (rest[0] === NO_OWN_RESERVE) rest.shift();
+  if (rest.length > 1 && rest[0] === "") rest.shift();
+  const before = lines.slice(0, block.line - 1);
+  // It stood last, so the empty line above it goes as well.
+  if (rest.every((line) => line === "")) while (before.at(-1) === "") before.pop();
+  return reading([...before, ...rest].join(eolOf(existingToml)));
 };

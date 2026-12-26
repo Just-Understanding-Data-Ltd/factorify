@@ -134,5 +134,11 @@ describe("the switch of pacing", () => {
   it("says how much of each limit is kept back, if any is", () => {
     card({ reserveFloorPct: 12 }).expect(text("The last 12% of each is kept back.")).toExist();
     card({ reserveFloorPct: 0 }).expect(text("is kept back")).toBeAbsent();
+    const own = (floorPct: number) => ({ ...claude, reserve: { floorPct, isOwn: true, isKept: true } });
+    card({}, [own(20), codex])
+      .expect(text("The last 5% of each is kept back, unless something else is set for it.")).toExist()
+      .expect(agent("claude")).toHaveText(/Its last 20% is kept back\./)
+      .expect(agent("codex")).toHaveText(/^(?!.*kept back)/s);
+    card({}, [own(0)]).expect(agent("claude")).toHaveText(/Nothing of it is kept back\./);
   });
 });

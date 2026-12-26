@@ -59,9 +59,12 @@ export const addQueue = ({ db }: { readonly db: SqliteDb }, id: string, maxConcu
 export const fixedConfigStore = (config: FactorifyConfig = defaultFactorifyConfig): ConfigStore => ({
   configPath: ":memory:",
   getConfig: () => config,
-  getReading: () => ({ config, warnings: [], queueSettings: [] }),
+  getReading: () => ({ config, warnings: [], queueSettings: [], providerBlocks: [] }),
   isOutdated: () => false,
   syncQueueToToml: () => Effect.void,
+  addProviderToToml: () => Effect.void,
+  removeProviderFromToml: () => Effect.void,
+  setProviderReserve: () => Effect.void,
   setProviderPacing: () => Effect.void,
 });
 

@@ -92,7 +92,7 @@ it.effect("lists what config.toml says to no effect, and that it was changed sin
   const store = fixedConfigStore();
   const deps: ControlPlaneDeps = {
     ...t.deps,
-    configStore: { ...store, getReading: () => ({ config: defaultFactorifyConfig, warnings, queueSettings: [] }), isOutdated: () => true },
+    configStore: { ...store, getReading: () => ({ config: defaultFactorifyConfig, warnings, queueSettings: [], providerBlocks: [] }), isOutdated: () => true },
   };
   expect(yield* checks(["settings", "settings_changed"], deps)).toEqual([
     {
