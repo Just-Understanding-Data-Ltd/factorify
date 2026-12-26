@@ -279,12 +279,12 @@ describe("the program of a sign-in", () => {
 
 describe("who is signed in", () => {
   /** A machine with a `claude` that says that this account is signed in, and nothing else. */
-  const machine = () => {
+  const machine = ({ takesSeconds = 0 } = {}) => {
     const dir = tempDir();
     const calls = join(dir, "calls");
     const signIn = (email: string) => writeFileSync(join(dir, "account"), JSON.stringify({ loggedIn: true, email }));
     signIn("first@example.com");
-    fakeProgram(dir, "claude", [`echo "$*" >> '${calls}'`, `cat '${join(dir, "account")}'`]);
+    fakeProgram(dir, "claude", [`echo "$*" >> '${calls}'`, `sleep ${takesSeconds}`, `cat '${join(dir, "account")}'`]);
     vi.stubEnv("PATH", `${dir}:/usr/bin:/bin`);
     vi.stubEnv("HOME", dir);
     return { signIn, calls: () => linesOf(calls) };
@@ -295,24 +295,30 @@ describe("who is signed in", () => {
     told.flatMap(({ providerStatuses = [] }) => providerStatuses.map(({ providerId, oauthStatus, oauthAccount }) => `${providerId}: ${oauthAccount ?? oauthStatus}`));
 
   // A sign-in done in a terminal was seen only once the worker was started again.
+  // The program takes longer here than the time between two polls. A poll that comes during a look starts no other.
   it("is told at first, and again when that or the provider's settings have changed", async () => {
-    const { signIn, calls } = machine();
-    const again = { instances: [instance("claude")] };
-    const { poll, told } = workerWith([again, again, again, { instances: [instance("claude", "claude-agent-rpc", "2")] }], { limits: { lookAgainMs: 0 } });
-    const look = async (times: number) => {
-      await Effect.runPromise(poll());
-      await vi.waitFor(() => expect(calls().filter((call) => call === "auth status")).toHaveLength(times), { timeout: 10_000 });
-      // The look is over once its program has been read and the control plane was told.
-      await new Promise((resolve) => setTimeout(resolve, 300));
-    };
+    const { signIn, calls } = machine({ takesSeconds: 0.5 });
+    let revision = "1";
+    const answer = { get instances() { return [instance("claude", "claude-agent-rpc", revision)]; } };
+    const { poll, told } = workerWith(Array.from({ length: 1000 }, () => answer), { limits: { lookAgainMs: 0 } });
+    /** Polls until this many looks have begun, so that every one before the last is over. */
+    const look = (times: number) =>
+      vi.waitFor(async () => {
+        const begun = () => calls().filter((call) => call === "auth status");
+        if (begun().length < times) await Effect.runPromise(poll());
+        expect(begun()).toHaveLength(times);
+      }, { timeout: 10_000 });
     await look(1);
     await look(2);
+    await look(3);
     expect(accounts(told)).toEqual(["claude: first@example.com"]);
     signIn("second@example.com");
-    await look(3);
-    await look(4);
-    expect(accounts(told)).toEqual(["claude: first@example.com", "claude: second@example.com", "claude: second@example.com"]);
-  });
+    await look(5);
+    expect(accounts(told)).toEqual(["claude: first@example.com", "claude: second@example.com"]);
+    revision = "2";
+    await look(6);
+    await vi.waitFor(() => expect(accounts(told)).toEqual(["claude: first@example.com", "claude: second@example.com", "claude: second@example.com"]), { timeout: 10_000 });
+  }, 40_000);
 
   it.live("is not asked at every poll", () => Effect.gen(function* () {
     const { calls } = machine();
