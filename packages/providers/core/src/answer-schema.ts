@@ -44,6 +44,17 @@ const isReadable = (schema: Schema.Json | undefined): boolean =>
     return word === "$defs" && isObject(value) && Object.values(value).every(isReadable);
   });
 
-/** The same schema, or undefined when the prompt alone has to do. Both programs have the answer given to a tool, whose input is an object. */
-export const schemaToHoldTo = (schema: Schema.JsonObject | undefined): Schema.JsonObject | undefined =>
-  schema !== undefined && schema["type"] === "object" && schema["anyOf"] === undefined && schema["allOf"] === undefined && isReadable(schema) ? schema : undefined;
+/** A schema with a name is only a reference to what it says. */
+const opened = (schema: Schema.JsonObject): Schema.JsonObject => {
+  const { $ref, $defs, ...besides } = schema;
+  const name = typeof $ref === "string" ? /^#\/\$defs\/([^/~%]+)$/.exec($ref)?.[1] : undefined;
+  const named = name !== undefined && isObject($defs) ? $defs[name] : undefined;
+  return isObject(named) && $defs !== undefined ? { ...named, ...besides, $defs } : schema;
+};
+
+/** The schema to give, or undefined when the prompt alone has to do. Both programs have the answer given to a tool, whose input is an object. */
+export const schemaToHoldTo = (schema: Schema.JsonObject | undefined): Schema.JsonObject | undefined => {
+  if (schema === undefined) return undefined;
+  const whole = opened(schema);
+  return whole["type"] === "object" && whole["anyOf"] === undefined && whole["allOf"] === undefined && isReadable(whole) ? whole : undefined;
+};

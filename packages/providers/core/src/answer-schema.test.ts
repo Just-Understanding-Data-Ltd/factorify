@@ -20,9 +20,14 @@ describe("the schema an agent's program is held to", () => {
     }
   });
 
+  it("is what a schema with a name says, and not only a reference to it", () => {
+    const Tree = object({ of: { type: "array", items: { $ref: "#/$defs/Tree" } } });
+    expect(schemaToHoldTo({ $ref: "#/$defs/Tree", $defs: { Tree } })).toEqual({ ...Tree, $defs: { Tree } });
+  });
+
   it("is none when the answer is no object, which a tool's input has to be", () => {
     const one = object({ a: text });
-    for (const schema of [text, { type: "array", items: text }, { anyOf: [one, one] }, { ...one, anyOf: [one] }, { $ref: "#/$defs/One", $defs: { One: one } }]) {
+    for (const schema of [text, { type: "array", items: text }, { anyOf: [one, one] }, { ...one, anyOf: [one] }, { $ref: "#/$defs/Text", $defs: { Text: text } }, { $ref: "#/$defs/Gone", $defs: { One: one } }]) {
       expect(schemaToHoldTo(schema), JSON.stringify(schema)).toBeUndefined();
     }
     expect(schemaToHoldTo(undefined)).toBeUndefined();
