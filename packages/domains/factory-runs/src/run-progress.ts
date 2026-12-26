@@ -150,6 +150,7 @@ const WorkflowRunRows = Schema.Array(
     factory_id: Schema.String,
     queue_id: Schema.String,
     arm_id: Schema.String,
+    counted_arm_id: Schema.NullOr(Schema.String),
     title: Schema.String,
     current_stage: Schema.String,
     attempts: Schema.Number,
@@ -170,7 +171,7 @@ export type WorkflowRun = (typeof WorkflowRunRows.Type)[number];
  */
 export const findWorkflowRun = (db: ControlPlaneSqlite, runId: string): WorkflowRun | undefined =>
   Schema.decodeUnknownSync(WorkflowRunRows)(
-    db.all(sql`SELECT factory_id, queue_id, arm_id, title, current_stage, attempts, cost_millicents, manifest_json,
+    db.all(sql`SELECT factory_id, queue_id, arm_id, counted_arm_id, title, current_stage, attempts, cost_millicents, manifest_json,
         f.output_type, COALESCE(f.chosen_approval_mode, f.approval_mode) AS approval_mode,
         IIF(f.chosen_approval_mode IS NULL, f.auto_approve_min_score, f.chosen_auto_approve_min_score) AS auto_approve_min_score,
         ${sql.raw(RUN_PASS_THRESHOLD_SQL)} AS pass_threshold,

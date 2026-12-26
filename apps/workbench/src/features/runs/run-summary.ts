@@ -1,5 +1,5 @@
 /** What the top of a run's page says of the run, in words. */
-import { counted, isTerminalRunStatus, readJsonPath, runAnswers, type WorkflowDetailViewConfig } from "@factorify/application/control-plane/schemas";
+import { counted, isTerminalRunStatus, plannedAgentsIn, readJsonPath, runAnswers, type WorkflowDetailViewConfig } from "@factorify/application/control-plane/schemas";
 import { PROVIDER_CATALOG } from "@factorify/provider-registry/catalog";
 import { isNote, passes } from "@factorify/sdk/protocol";
 import { Schema } from "effect";
@@ -70,7 +70,20 @@ const fallbackOf = ({ answered_by_json }: WorkflowHierarchyData["run"]): RunFact
     why: `${answererName(requested)} ${whyNot(because)}`,
   }));
   const each = (words: ReadonlyArray<string>) => [...new Set(words)].join(", ");
-  return { label: "Fallback", value: each(said.map(({ who }) => who)), more: each(said.map(({ why }) => why)), hint: "Another model than the one meant to answered, so this run does not count for its arm" };
+  return { label: "Fallback", value: each(said.map(({ who }) => who)), more: each(said.map(({ why }) => why)), hint: "Another model than the one meant to answered, so this run counts for an arm of its own" };
+};
+
+/** Which model each agent was set up with. Who did answer is another matter: see `fallbackOf`. */
+const modelsOf = ({ manifest_json }: WorkflowHierarchyData["run"]): RunFact | null => {
+  const agents = plannedAgentsIn(manifest_json);
+  if (agents.length === 0) return null;
+  const others = [...new Set(agents.flatMap(({ fallbacks = [] }) => fallbacks.map(answererName)))];
+  return {
+    label: agents.length === 1 ? "Model" : "Models",
+    value: agents.map((choice) => `${choice.agent === undefined ? "" : `${choice.agent}: `}${answererName(choice)}`).join(", "),
+    ...(others.length === 0 ? {} : { more: `When there is no room left: ${others.join(", ")}` }),
+    hint: "What the run was set up with when it was made",
+  };
 };
 
 /** What a person wants to know of a run, the first things first, and then the fields of its input that its factory's page names. */
@@ -82,7 +95,7 @@ export const runFacts = (
   // The worker that has a run says so again and again, and the last time that it did is all that is known here.
   const worked = workedMs(work, Date.parse(run.updated_at));
   const began = work.began ?? (run.attempts > 0 ? run.created_at : null);
-  const arm = armSlug ?? (run.arm_id === "default" ? null : run.arm_id);
+  const arm = armSlug ?? run.counted_arm_id ?? (run.arm_id === "default" ? null : run.arm_id);
   const manifest = parseJsonSafe(Schema.Json, run.manifest_json, null);
   const facts: ReadonlyArray<RunFact | null> = [
     worked === null
@@ -91,6 +104,7 @@ export const runFacts = (
     costOf(run.cost_millicents, unpricedProviders),
     scoreOf(run),
     arm === null ? null : { label: "Arm", value: arm, ...(run.arm_reward == null ? {} : { more: `Earned it ${run.arm_reward.toFixed(2)} of 1` }) },
+    modelsOf(run),
     fallbackOf(run),
     { label: "Factory", value: factoryName ?? run.factory_id },
     began === null ? { label: "Queued", value: fmtDateTime(run.created_at) } : { label: "Started", value: fmtDateTime(began) },

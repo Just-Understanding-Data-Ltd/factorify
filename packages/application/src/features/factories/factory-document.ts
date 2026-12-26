@@ -1,8 +1,8 @@
 /** One factory as one typed document, made of what its vertical said when it was loaded and of what people changed since. */
 import { Array as Arr, Result, Struct } from "effect";
-import { armMisfit, type BanditArmRow, declaredAgents, toBanditState } from "@domains/bandit-arms";
+import { armMisfit, type BanditArmRow, toBanditState } from "@domains/bandit-arms";
 import { approvalOf, type FactoryRow, type FactoryStop, improveOf, rewardOf, supervisorOf } from "@domains/factories";
-import { declaredSchemas } from "@domains/factory-runs";
+import { declaredAgents, declaredSchemas } from "@domains/factory-runs";
 import { criteriaOf, type RubricRow } from "@domains/rubrics";
 import { parseJsonObject } from "@factorify/runtime";
 import { ARM_WORDS, resultTypes } from "@factorify/sdk/factory-settings";

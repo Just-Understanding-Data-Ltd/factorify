@@ -355,6 +355,8 @@ export const factoryRuns = sqliteTable(
     history_pruned_at: text("history_pruned_at"),
     /** JSON: who was to answer the run's agents, who did, and why it was somebody else (RunAnswerSchema). Null when it asked none. */
     answered_by_json: text("answered_by_json"),
+    /** The arm that the run counts for when a fallback answered in it. Null when that is the one that was chosen, `arm_id`. */
+    counted_arm_id: text("counted_arm_id"),
   },
   (t) => [
     index("idx_runs_queue_status").on(t.queue_id, t.status),
@@ -366,6 +368,7 @@ export const factoryRuns = sqliteTable(
     index("idx_runs_status_keyset").on(t.status, t.created_at, t.id),
     index("idx_runs_fac_keyset").on(t.factory_id, t.created_at, t.id),
     index("idx_runs_arm").on(t.factory_id, t.arm_id, t.created_at, t.id),
+    index("idx_runs_counted_arm").on(t.factory_id, t.counted_arm_id, t.created_at, t.id),
     index("idx_runs_parent").on(t.parent_run_id, t.created_at),
     index("idx_runs_root").on(t.root_run_id, t.depth, t.created_at),
     // The DDL has COLLATE NOCASE here, which a Drizzle baseline migration would have to add.

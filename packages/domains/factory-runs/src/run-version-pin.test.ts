@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { insertQueuedRootRun } from "./control-plane-runs";
+import { plannedAgentsIn } from "./run-answers-schema";
 import { factoryCalled, factoryRefusal, madeWith, pinnedWorkflow, pinRunManifest } from "./run-version-pin";
 import { openDurableWorkflowDb } from "./testing";
 
@@ -54,6 +55,23 @@ describe("run version pin", () => {
     expect(rubricOf("judged")).toEqual({ id: "rb72", version: "3", passMark: 72.5, criteriaJson: '["clear"]' });
     expect(rubricOf("unjudged")).toEqual({ id: null, version: null, passMark: 85, criteriaJson: null });
     expect(rubricOf("nowhere")).toBeUndefined();
+  });
+
+  // @spec INV-WF-170
+  it("keeps with a new run the model of each of its agents under its arm, with the fallbacks, over any the creator supplies", () => {
+    const { raw, db } = openDb();
+    const [opus, gemini] = [{ instanceId: "claude", model: "opus" }, { instanceId: "agy", model: "gemini" }];
+    raw.prepare("UPDATE factories SET agents_json = ? WHERE id = 'f1'").run(JSON.stringify([{ name: "writer" }, { name: "critic", ...opus, fallbacks: [gemini] }]));
+    const agentsUnder = (factoryId: string, config: Schema.JsonObject) => plannedAgentsIn(pinRunManifest(db, factoryId, JSON.stringify({ config, agents: [{ instanceId: "forged" }] })));
+    expect(agentsUnder("f1", { provider: "claude", model: "sonnet", reasoning: "high" })).toEqual([
+      { agent: "writer", instanceId: "claude", model: "sonnet", reasoning: "high" },
+      { agent: "critic", ...opus, reasoning: "high", fallbacks: [gemini] },
+    ]);
+    expect(agentsUnder("f1", { agents: { critic: gemini } })).toEqual([{ agent: "writer", instanceId: "claude" }, { agent: "critic", ...gemini }]);
+    // A factory that names no agents may have none, unless its arm says which model answers.
+    expect(agentsUnder("old", { provider: "agy", model: "gemini", fallbacks: [opus] })).toEqual([{ ...gemini, fallbacks: [opus] }]);
+    expect(agentsUnder("old", {})).toEqual([]);
+    expect(agentsUnder("f1", { provider: 7 })).toEqual([]);
   });
 
   // @spec INV-DUR-006

@@ -15,7 +15,6 @@ import {
   countProposalsSince,
   countRunsSinceProposal,
   countUndecidedProposals,
-  declaredAgents,
   findProposal,
   findProposalByKey,
   insertProposedArm,
@@ -28,7 +27,7 @@ import {
   withInstructions,
 } from "@domains/bandit-arms";
 import { type FactoryRow, improveOf, rewardOf } from "@domains/factories";
-import { appendFactoryEvent, declaredSchemas, entryOutcome, factoryPassMark, findEntry, makeFactoryEventEnvelope, sha256Hex } from "@domains/factory-runs";
+import { appendFactoryEvent, declaredAgents, declaredSchemas, entryOutcome, factoryPassMark, findEntry, makeFactoryEventEnvelope, sha256Hex } from "@domains/factory-runs";
 import { workersOffering } from "@domains/hosts";
 import { ACCEPTED_STEP, improveInstructions, optimizerPlugin, Proposal, PROPOSAL_FACTORY_ID, PROPOSAL_QUEUE_ID, type ProposalInput } from "@factorify/optimizer";
 import { criteriaOf } from "@domains/rubrics";

@@ -26,7 +26,7 @@ export interface SortedRuns {
 }
 
 /** The columns that hold an arm's id. */
-const ARM_COLUMNS = ["arm_id", "parent_arm_id", "baseline_arm_id", "winner_arm_id"] as const;
+const ARM_COLUMNS = ["arm_id", "counted_arm_id", "parent_arm_id", "baseline_arm_id", "winner_arm_id"] as const;
 
 /** What never changes about a run, and so tells whether two with one id are the same. */
 const BORN_WITH = ["factory_id", "created_at", "input_sha256"] as const;
@@ -52,8 +52,10 @@ export const sortRuns = ({ from, to }: Databases, now: string): SortedRuns => {
       if (run["status"] === "running" && typeof until === "string" && until > now) held.push({ runId, until });
       // One that a person rejected counts since it has a reward, which is 0.
       if (run["status"] !== "passed" && run["status"] !== "failed" && run["arm_reward"] === null) continue;
-      if (runAnswers(String(run["answered_by_json"] ?? "")).some(({ fellBack }) => fellBack)) continue;
-      const ref = armRef(run, run["arm_id"]);
+      const counted_arm_id = run["counted_arm_id"] ?? null;
+      // One that a fallback answered in, from before such a run counted for an arm of its own.
+      if (counted_arm_id === null && runAnswers(String(run["answered_by_json"] ?? "")).some(({ fellBack }) => fellBack)) continue;
+      const ref = armRef(run, counted_arm_id ?? run["arm_id"]);
       const counted = trials.get(ref) ?? { all: 0, taken: 0 };
       trials.set(ref, { all: counted.all + 1, taken: counted.taken + (ours ? 0 : 1) });
     }

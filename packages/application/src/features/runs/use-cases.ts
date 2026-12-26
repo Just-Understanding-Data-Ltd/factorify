@@ -4,7 +4,7 @@
  * activities; an operator spawns children, uploads attachments and resumes.
  */
 import { Effect } from "effect";
-import { artifactUrl, firstDivergence } from "@domains/factory-runs";
+import { artifactUrl, countedArm, firstDivergence } from "@domains/factory-runs";
 import { unpricedProviders } from "@domains/spend";
 import { attempt, newHexId } from "@factorify/runtime";
 import type { ReviewSubject } from "@factorify/sdk/protocol";
@@ -63,7 +63,7 @@ export const getRunHierarchy = useCase({
       const limit = Math.max(10, Math.min(1000, eventLimit));
       const filter = { sessionId };
       const factory = yield* deps.factoryDefinitions.find(run.factory_id);
-      const arm = yield* deps.arms.find(run.factory_id, run.arm_id);
+      const arm = yield* deps.arms.find(run.factory_id, countedArm(run));
       const unpriced = yield* attempt("all", () => unpricedProviders(deps.db.orm, { runId }));
       const breadcrumb = yield* deps.runHierarchy.breadcrumb(runId);
       const childrenTree = yield* deps.runHierarchy.childrenTree(runId);

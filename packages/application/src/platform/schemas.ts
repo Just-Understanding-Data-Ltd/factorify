@@ -5,7 +5,7 @@ import { LEASE_TTL_MAX_SEC } from "@factorify/config/schema";
 import { ArmStatusSchema } from "@factorify/sdk/factory-settings";
 
 export { ARM_MARKS } from "@domains/bandit-arms/api";
-export { artifactUrl, ATTACHMENT_ENDINGS, CLOSING_EVENTS, isHumanApprovalSignal, isTerminalRunStatus, RUN_STATUSES, runAnswers } from "@domains/factory-runs/api";
+export { artifactUrl, ATTACHMENT_ENDINGS, CLOSING_EVENTS, isHumanApprovalSignal, isTerminalRunStatus, plannedAgentsIn, RUN_STATUSES, runAnswers } from "@domains/factory-runs/api";
 export { ControlPlaneError } from "@factorify/runtime";
 
 export {

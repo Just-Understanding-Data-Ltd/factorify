@@ -11,7 +11,6 @@ import {
   computeParetoFrontier,
   currentPaces,
   currentPacing,
-  declaredAgents,
   judgeArms,
   measureArms,
   settingNames,
@@ -20,7 +19,7 @@ import {
   toBanditState,
 } from "@domains/bandit-arms";
 import { pacingOf } from "@factorify/config";
-import { declaredSchemas } from "@domains/factory-runs";
+import { declaredAgents, declaredSchemas } from "@domains/factory-runs";
 import { announceArmStatus } from "../../workflows/announce-arm-status";
 import { checkArmAgents } from "../../workflows/arm-agents";
 import { HOW_TO_ENABLE_GEPA, improvedAgents, lastProposalFor, proposalOf, toldNow } from "../../workflows/gepa";

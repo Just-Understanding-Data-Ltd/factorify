@@ -25,6 +25,7 @@ import {
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite, parseStrings } from "@factorify/runtime";
 import { isNote, stepOfEntry } from "@factorify/sdk/protocol";
 import { eventTypeInRun } from "./factory-event-log";
+import { countedArmSql } from "./fallback-arms";
 import type { FactoryEventType } from "./instrumentation-schema";
 import { entryKey } from "./run-entries";
 import { billedOfRuns } from "./run-spend";
@@ -34,7 +35,7 @@ import { approvalGates, factoryRuns, runClosings } from "./schema";
 const MEMBER = {
   id: factoryRuns.id,
   factory_id: factoryRuns.factory_id,
-  arm_id: factoryRuns.arm_id,
+  arm_id: countedArmSql,
   status: factoryRuns.status,
   human_verdict: factoryRuns.human_verdict,
   parent_run_id: factoryRuns.parent_run_id,
@@ -306,7 +307,7 @@ export const readEconomics = (
             eq(factoryRuns.factory_id, factoryId),
             from === undefined ? undefined : gte(factoryRuns.created_at, from),
             until === undefined ? undefined : lt(factoryRuns.created_at, until),
-            armRefs === undefined ? undefined : inArray(factoryRuns.arm_id, [...armRefs]),
+            armRefs === undefined ? undefined : inArray(countedArmSql, [...armRefs]),
           ),
         )
         .all(),

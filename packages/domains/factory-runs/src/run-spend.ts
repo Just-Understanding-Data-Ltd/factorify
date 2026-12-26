@@ -2,6 +2,7 @@
 import { and, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import { spendEntries } from "@domains/spend/schema";
 import type { ControlPlaneSqlite } from "@factorify/runtime";
+import { addToArm, countedArmSql } from "./fallback-arms";
 import { factoryRuns } from "./schema";
 
 interface RunSpend {
@@ -48,7 +49,7 @@ export const billedOfFactory = (
         until === undefined ? undefined : lt(spendEntries.created_at, until),
         armRefs === undefined
           ? undefined
-          : inArray(spendEntries.run_id, db.select({ id: factoryRuns.id }).from(factoryRuns).where(and(eq(factoryRuns.factory_id, factoryId), inArray(factoryRuns.arm_id, [...armRefs])))),
+          : inArray(spendEntries.run_id, db.select({ id: factoryRuns.id }).from(factoryRuns).where(and(eq(factoryRuns.factory_id, factoryId), inArray(countedArmSql, [...armRefs])))),
       ),
     )
     .get()?.total ?? 0;
@@ -80,23 +81,11 @@ const recordSpendEntry = (db: ControlPlaneSqlite, spend: RunSpend, at: string): 
     .onConflictDoNothing()
     .run().changes > 0;
 
-/** Add to what the arm of a run (by id or slug) has. The domain of arms depends on this one, so its table is written here as SQL text. */
-export const addToArm = (
-  db: ControlPlaneSqlite,
-  { factory_id, arm_id }: Pick<typeof factoryRuns.$inferSelect, "factory_id" | "arm_id">,
-  column: "trials" | "total_cost_millicents",
-  more: number,
-  at: string,
-): void => {
-  const figure = sql.identifier(column);
-  db.run(sql`UPDATE bandit_arms SET ${figure} = ${figure} + ${more}, updated_at = ${at} WHERE factory_id = ${factory_id} AND (id = ${arm_id} OR slug = ${arm_id})`);
-};
-
 /**
  * Record what a stage cost in the ledger, on the run and on its arm. Answers whether this report was
  * new. Joins the caller's transaction.
  */
-export const recordRunSpend = (db: ControlPlaneSqlite, spend: RunSpend & { readonly arm_id: string }, at: string): boolean => {
+export const recordRunSpend = (db: ControlPlaneSqlite, spend: RunSpend & { readonly arm_id: string; readonly counted_arm_id: string | null }, at: string): boolean => {
   if (!recordSpendEntry(db, spend, at)) return false;
   const cost = spend.costMillicents ?? 0;
   db.update(factoryRuns)

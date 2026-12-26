@@ -536,6 +536,20 @@ it.effect("adds what an arm counted there also when a person rejected all that w
   expect(yield* bring()).toMatchObject({ evidence: [{ armId: "arm-1", evidence: { trials: 1, successes: 0, rewardSum: 0 } }] });
 }));
 
+// @spec INV-WF-167
+it.effect("credits what a fallback made there to the arm that it counted for, and nothing of it to the one that was chosen", () => Effect.gen(function* () {
+  const { input, bring } = yield* twoControlPlanes();
+  const extra = (id: string, trials: number) => `INSERT INTO bandit_arms (id, factory_id, slug, status, parent_arm_id, optimizer, config_json, trials, successes, reward_sum, updated_at)
+    SELECT '${id}', factory_id, 'one+agy/gemini', 'candidate', id, 'fallback', '{}', ${trials}, ${trials}, ${trials}, 'then' FROM bandit_arms WHERE id = 'arm-1'`;
+  change(input.dbPath, extra("arm-ours", 5));
+  change(input.from, `${extra("arm-theirs", 1)}; UPDATE factory_runs SET counted_arm_id = 'arm-theirs' WHERE status = 'passed'`);
+  yield* bring();
+  const trials = Object.fromEntries(rows(input.dbPath, "bandit_arms").map(({ id, trials: counted }) => [String(id), counted]));
+  expect(trials).toMatchObject({ "arm-ours": 6 });
+  expect(trials).not.toHaveProperty("arm-theirs");
+  expect(rows(input.dbPath, "factory_runs").filter(({ id, status }) => String(id).startsWith("theirs") && status === "passed").map(({ arm_id, counted_arm_id }) => [arm_id, counted_arm_id])).toEqual([["arm-1", "arm-ours"]]);
+}));
+
 describe("an arm that both have under two ids", () => {
   it.effect("is one arm here, and what was run with the other's is credited to ours", () => Effect.gen(function* () {
     const { input, bring, start } = yield* twoControlPlanes();

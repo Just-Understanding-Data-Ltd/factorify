@@ -5,8 +5,8 @@ import { type RewardFormula, RewardFormulaSchema, SCORE_METRIC } from "@factorif
 import type { ControlPlaneSqlite } from "@factorify/runtime";
 import { eventTypeInRun } from "./factory-event-log";
 import { type KnownOfRun, rewardOf, type StrictReward, strictRewardOf } from "./metrics";
-import { didRunOnFallback, ranAsMeant } from "./run-answers";
-import { addToArm } from "./run-spend";
+import { addToArm } from "./fallback-arms";
+import { ranAsMeant } from "./run-answers";
 import { factoryEvents, factoryRuns, runMetrics } from "./schema";
 
 const FormulaRows = Schema.Array(Schema.Struct({ reward_json: Schema.NullOr(Schema.String) }));
@@ -59,11 +59,10 @@ const rewardBy = (db: ControlPlaneSqlite, formula: RewardFormula | undefined, ru
 export const rewardForPassing = (db: ControlPlaneSqlite, run: PassedRun & { readonly factoryId: string }): number =>
   rewardBy(db, formulaOf(db, run.factoryId), run);
 
-/** Count a run that a person rejects at its review as a trial of its arm that earned nothing, whatever its factory's formula. One that a fallback answered in is no trial. */
+/** Count a run that a person rejects at its review as a trial of its arm that earned nothing, whatever its factory's formula. */
 export const countRejection = (db: ControlPlaneSqlite, { runId, at }: { readonly runId: string; readonly at: string }): void => {
-  if (didRunOnFallback(db, runId)) return;
-  const { factory_id, arm_id } = factoryRuns;
-  const run = db.update(factoryRuns).set({ arm_reward: 0 }).where(eq(factoryRuns.id, runId)).returning({ factory_id, arm_id }).get();
+  const { factory_id, arm_id, counted_arm_id } = factoryRuns;
+  const run = db.update(factoryRuns).set({ arm_reward: 0 }).where(eq(factoryRuns.id, runId)).returning({ factory_id, arm_id, counted_arm_id }).get();
   addToArm(db, run, "trials", 1, at);
 };
 

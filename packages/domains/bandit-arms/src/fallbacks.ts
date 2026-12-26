@@ -16,7 +16,7 @@ const taken = (instance: "provider" | "instanceId", stored: Schema.JsonObject, c
 
 /**
  * A stored arm's settings with the fallbacks that its code gives it now. Results were counted for the rest, which stays as
- * it is. A run in which a fallback answers is no trial, so who that is changes nothing that was counted (INV-WF-167).
+ * it is. A run in which a fallback answers counts for another arm, so who that is changes nothing that was counted here (INV-WF-167).
  */
 export const withFallbacksOf = (stored: Schema.JsonObject, code: Schema.JsonObject): Schema.JsonObject => {
   const { agents: _, ...own } = taken("provider", stored, code);

@@ -90,7 +90,7 @@ it.effect("has another SCHEMA_VERSION when the tables have other columns", () =>
     .prepare(`SELECT t.name || '.' || c.name AS col FROM sqlite_master t, pragma_table_info(t.name) c WHERE t.type = 'table' ORDER BY col`)
     .all()
     .map((row) => String(row["col"]));
-  expect([SCHEMA_VERSION, createHash("sha256").update(columns.join()).digest("hex").slice(0, 12)]).toEqual([4, "931ddf5060e0"]);
+  expect([SCHEMA_VERSION, createHash("sha256").update(columns.join()).digest("hex").slice(0, 12)]).toEqual([5, "99ea84b8caf3"]);
 }));
 
 // @spec INV-WF-041

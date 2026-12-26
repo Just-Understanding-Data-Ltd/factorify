@@ -53,6 +53,15 @@ describe("the top of a run's page", () => {
     answered(own).expect(inside(facts, text("Fallback"))).toBeAbsent();
   });
 
+  // @spec INV-WF-170
+  it("says which models a run was set up with, and nothing of a run that has none", () => {
+    const [opus, gemini] = [{ instanceId: "claude", model: "opus" }, { instanceId: "agy", model: "gemini" }];
+    const setUpWith = (...agents: ReadonlyArray<object>) => open(workflowRunData([], { run: { manifest_json: JSON.stringify({ agents }) } })).expect(facts);
+    setUpWith({ agent: "writer", ...gemini }, { agent: "critic", ...opus, fallbacks: [gemini] }).toHaveText(/Models\s*writer: agy gemini, critic: claude opus\s*When there is no room left: agy gemini/);
+    setUpWith(opus).toHaveText(/Model\s*claude opus\s*Factory/);
+    open(workflowRunData([], { run: { manifest_json: "{}" } })).expect(inside(facts, text("Model"))).toBeAbsent();
+  });
+
   it("says what a score lacks to pass", () => {
     const scored = (rubric_score: number, blocker_count: number) => open(workflowRunData([], { run: { rubric_score, blocker_count } }));
     scored(72, 0).expect(facts).toHaveText(/Score\s*72 out of 100\s*85 to pass/);

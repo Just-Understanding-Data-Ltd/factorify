@@ -16,7 +16,7 @@ export const WorkflowInputResultsPanel = <Msg>(
   const resultPayload = JSON.stringify(
     {
       status: run.status,
-      armId: run.arm_id,
+      armId: run.counted_arm_id ?? run.arm_id,
       ...(run.rubric_score !== null ? { rubricScore: run.rubric_score } : {}),
       ...(run.human_verdict ? { humanVerdict: run.human_verdict } : {}),
       ...(run.final_artifact_uri ? { finalArtifactUri: run.final_artifact_uri } : {}),

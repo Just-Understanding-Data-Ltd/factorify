@@ -4,7 +4,7 @@
  * page and who approves its work, and stop it or start it again.
  */
 import { Effect, Struct } from "effect";
-import { declaredAgents } from "@domains/bandit-arms";
+import { declaredAgents } from "@domains/factory-runs";
 import { approvalOf, type ApprovalRule, chooseApproval, FactorySchema, inputFieldsOf, openStop, payloadFieldsOf, stopOf, stoppedFactories } from "@domains/factories";
 import { declaredSchemas } from "@domains/factory-runs";
 import { optimizerPlugin } from "@factorify/optimizer";
