@@ -19,7 +19,7 @@ import {
   toBanditState,
 } from "@domains/bandit-arms";
 import { pacingOf } from "@factorify/config";
-import { declaredAgents, declaredSchemas } from "@domains/factory-runs";
+import { compareArmScores, declaredAgents, declaredSchemas } from "@domains/factory-runs";
 import { announceArmStatus } from "../../workflows/announce-arm-status";
 import { checkArmAgents } from "../../workflows/arm-agents";
 import { HOW_TO_ENABLE_GEPA, improvedAgents, lastProposalFor, proposalOf, toldNow } from "../../workflows/gepa";
@@ -65,6 +65,13 @@ export const listBandits = useCase({
         });
       return { arms, gepa: { enabled, howToEnable: enabled ? null : HOW_TO_ENABLE_GEPA, factories: improved } };
     }),
+});
+
+/** What the arms made of the same items, whether or not a person has decided about it. */
+export const compareBandits = useCase({
+  ...contract.compareBandits,
+  deps: ["db"],
+  run: ({ db }, { factoryId }) => compareArmScores(db.orm, factoryId).pipe(Effect.map((comparisons) => ({ comparisons }))),
 });
 
 /**
@@ -223,6 +230,7 @@ export const setPacing = useCase({
 
 export const banditUseCases = [
   listBandits,
+  compareBandits,
   createBanditArm,
   selectBanditArm,
   decayBandits,

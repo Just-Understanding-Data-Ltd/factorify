@@ -21315,6 +21315,70 @@
         ],
         "additionalProperties": true
       },
+      "BanditsCompareOutput": {
+        "type": "object",
+        "properties": {
+          "comparisons": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "factoryId": {
+                  "type": "string"
+                },
+                "one": {
+                  "type": "string"
+                },
+                "other": {
+                  "type": "string"
+                },
+                "items": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "oneBetter": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "otherBetter": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "same": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "meanDifference": {
+                  "type": "number"
+                },
+                "chance": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "factoryId",
+                "one",
+                "other",
+                "items",
+                "oneBetter",
+                "otherBetter",
+                "same",
+                "meanDifference",
+                "chance"
+              ],
+              "additionalProperties": true
+            }
+          }
+        },
+        "required": [
+          "comparisons"
+        ],
+        "additionalProperties": true
+      },
       "BanditsCreateArmInput": {
         "type": "object",
         "properties": {
@@ -31231,6 +31295,56 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/BanditsListOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          }
+        }
+      }
+    },
+    "/v1/bandits/compare": {
+      "get": {
+        "tags": [
+          "Sessions, Bandits & Admin"
+        ],
+        "summary": "Compare the measured scores of each two arms on the items that both have made, and how likely chance alone is to give that.",
+        "description": "An item is a title with its input: push it once for each arm, with `armId`. Its scores count when the same version of the factory and of its rubric gave them, also while the run waits for a person, and when it failed or was rejected. An arm that made an item several times counts by its mean. Nothing here changes what an arm has earned. For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "factoryId",
+            "in": "query",
+            "required": false,
+            "description": "Only the arms of this factory.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BanditsCompareOutput"
                 }
               }
             }

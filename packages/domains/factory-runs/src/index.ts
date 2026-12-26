@@ -26,6 +26,7 @@ export * from "./run-economics";
 export * from "./run-progress";
 export * from "./run-reviews";
 export * from "./run-comparisons";
+export * from "./arm-scores";
 export * from "./run-closings";
 export * from "./run-agents";
 export * from "./run-answers";
