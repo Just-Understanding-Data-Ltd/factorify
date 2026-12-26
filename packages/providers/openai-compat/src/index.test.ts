@@ -118,6 +118,12 @@ describe("an OpenAI-compatible service", () => {
     expect(yield* short.run()).toMatchObject({ failure: { costMillicents: 2_000 } });
   }));
 
+  // A gateway before a model says so while its machine has other work.
+  it.live("has no room now when it says that it is unavailable", () => Effect.gen(function* () {
+    const { run } = yield* tryTurn(openAiCompatProvider, () => serve((response) => refuse(response, 503, "Paused: 0 active, limit 0")), "answers");
+    expect(yield* run()).toMatchObject({ failure: { reason: "rate_limited", retryable: true } });
+  }));
+
   it.live("does not take part of an answer for the whole of it", () => Effect.gen(function* () {
     const endOf = (text: string) => Effect.flatMap(tryTurn(openAiCompatProvider, () => serve((response) => response.end(text)), "answers"), ({ run }) => run());
     expect(yield* endOf(data(said(ANSWER), ended("length")) + DONE)).toMatchObject({ failure: { reason: "failed", retryable: false, said: ANSWER } });
