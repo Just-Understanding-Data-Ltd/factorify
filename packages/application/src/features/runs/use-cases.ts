@@ -4,7 +4,7 @@
  * activities; an operator spawns children, uploads attachments and resumes.
  */
 import { Effect } from "effect";
-import { artifactUrl, countedArm, firstDivergence } from "@domains/factory-runs";
+import { artifactUrl, countedArm, type FactoryRunRow, firstDivergence, plannedAgentsIn, runAnswers } from "@domains/factory-runs";
 import { unpricedProviders } from "@domains/spend";
 import { attempt, newHexId } from "@factorify/runtime";
 import type { ReviewSubject } from "@factorify/sdk/protocol";
@@ -14,6 +14,12 @@ import type { ControlPlaneError } from "../../platform/schemas";
 import { type ControlPlaneDeps, refuse, useCase } from "../../platform/use-case";
 import { resumeRunFromStage } from "../../workflows/workflow-engine";
 import * as contract from "./contract";
+
+/** Which models a run was set up with, and which answered. */
+const modelsOf = ({ manifest_json, answered_by_json }: Pick<FactoryRunRow, "manifest_json" | "answered_by_json">) => ({
+  agents: plannedAgentsIn(manifest_json),
+  answers: runAnswers(answered_by_json),
+});
 
 export const getRun = useCase({
   ...contract.getRun,
@@ -38,7 +44,7 @@ export const getRun = useCase({
       const childCount = yield* deps.runHierarchy.countDirectChildren(runId);
       const activities = yield* deps.runHierarchy.listActivities(runId);
       const messages = yield* deps.agentTranscripts.listMessages(runId);
-      return { run, childCount, artifacts, metrics, sessions, spans, events, activities, messages };
+      return { run, ...modelsOf(run), childCount, artifacts, metrics, sessions, spans, events, activities, messages };
     }),
 });
 
@@ -79,6 +85,7 @@ export const getRunHierarchy = useCase({
       const pendingApprovals = yield* deps.workflow.listPendingApprovals(runId);
       return {
         run,
+        ...modelsOf(run),
         ...(factory ? { factoryName: factory.name } : {}),
         ...(arm ? { armSlug: arm.slug } : {}),
         ...(unpriced.length > 0 ? { unpricedProviders: unpriced } : {}),

@@ -7,9 +7,9 @@
  * The domain of arms depends on this one, so its table is read and written here as SQL text. Everything here joins the caller's transaction.
  */
 import { type ControlPlaneSqlite, newId, parseJsonObject } from "@factorify/runtime";
-import { ARM_MARKS } from "@factorify/sdk/factory-settings";
+import { ARM_WORDS } from "@factorify/sdk/factory-settings";
 import type { Answerer } from "@factorify/sdk/protocol";
-import { choose, type NamedAgent, readArm } from "@factorify/sdk/settings";
+import { type AgentSettings, type ArmAgents, choose, encodeArmAgents, type NamedAgent, readArm } from "@factorify/sdk/settings";
 import { eq, type SQL, sql } from "drizzle-orm";
 import { Result, Schema } from "effect";
 import { agentsOf } from "./run-agents";
@@ -36,22 +36,24 @@ const nameOf = ({ instanceId, model = "default", reasoning, options = {} }: Answ
  * the arm and the models alone, whichever of its agents a model stood in for first.
  */
 const settingsWith = (parent: Schema.JsonObject, agents: ReadonlyArray<NamedAgent>, standIns: ReadonlySet<string>): string => {
-  const own = Object.fromEntries(Object.entries(parent).filter(([name]) => !ARM_MARKS.some((mark) => mark === name)));
+  const own = Object.fromEntries(Object.entries(parent).filter(([name]) => !ARM_WORDS.some((word) => word === name)));
   const marks = { role: "explore", createdBy: MADE_BY };
   const standInFor = (agent?: NamedAgent): Answerer | undefined =>
     Result.getOrUndefined(choose(parent, agent ? { agent } : {}))?.fallbacks?.find((each) => standIns.has(nameOf(each)));
-  if (agents.length === 0) {
-    const { instanceId, model, reasoning } = standInFor() ?? {};
-    const { provider: _, model: __, reasoning: ___, fallbacks: ____, ...rest } = own;
-    return JSON.stringify(instanceId === undefined ? { ...own, ...marks } : { ...rest, provider: instanceId, model, reasoning, ...marks });
-  }
-  const set = Result.getOrUndefined(readArm(parent))?.agents ?? {};
-  const changed = agents.flatMap((agent) => {
-    const standIn = standInFor(agent);
-    const instructions = set[agent.name]?.instructions;
-    return standIn ? [[agent.name, { ...standIn, ...(instructions === undefined ? {} : { instructions }) }] as const] : [];
-  });
-  return JSON.stringify({ ...own, ...(changed.length === 0 ? {} : { agents: { ...set, ...Object.fromEntries(changed) } }), ...marks });
+  const set = Result.getOrElse(readArm(parent), (): ArmAgents => ({}));
+  const withStandIns = (): ArmAgents => {
+    if (agents.length === 0) {
+      const { instanceId, model, reasoning } = standInFor() ?? {};
+      return instanceId === undefined ? set : { provider: instanceId, ...(model === undefined ? {} : { model }), ...(reasoning === undefined ? {} : { reasoning }) };
+    }
+    const changed = agents.flatMap((agent): ReadonlyArray<readonly [string, AgentSettings]> => {
+      const standIn = standInFor(agent);
+      const instructions = set.agents?.[agent.name]?.instructions;
+      return standIn ? [[agent.name, { ...standIn, ...(instructions === undefined ? {} : { instructions }) }]] : [];
+    });
+    return changed.length === 0 ? set : { ...set, agents: { ...set.agents, ...Object.fromEntries(changed) } };
+  };
+  return JSON.stringify({ ...own, ...encodeArmAgents(withStandIns()), ...marks });
 };
 
 const ArmRows = Schema.Array(Schema.Struct({ id: Schema.String, slug: Schema.String, config_json: Schema.String }));
