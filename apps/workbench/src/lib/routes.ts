@@ -5,8 +5,8 @@ import { RANGE_URL_SEARCH_FIELDS } from "@wb/lib/date-range";
 import { optStr } from "@wb/lib/field-schemas";
 import { filled, TABLE_URL_SEARCH_FIELDS, type TableChange } from "@wb/lib/table-url-state";
 
-/** The list a reviewer goes through: `waiting` for a person, or `unjudged`. */
-const reviewSearch = { factory: optStr, queue: optStr };
+/** The list a reviewer goes through: `waiting` for a person, or `unjudged`. Its newest run comes first, or with `order` its `best`. */
+const reviewSearch = { factory: optStr, queue: optStr, order: optStr };
 
 export const WorkbenchRoute = Route.union({
   Dashboard: Route.make("/", { search: RANGE_URL_SEARCH_FIELDS }),

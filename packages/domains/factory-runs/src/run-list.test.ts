@@ -75,6 +75,24 @@ describe("a page of runs", () => {
     expect(yield* page({ createdAt: old, id: "a" })).toEqual([[], 4]);
   }));
 
+  it.effect("has the best score first when that is asked for, the newer of two as good, and at the end those without a score", () => Effect.gen(function* () {
+    const [old, late] = ["2026-01-01T00:00:00.000Z", "2026-01-02T00:00:00.000Z"];
+    const { list } = setup(
+      { id: "none", created_at: late },
+      { id: "good", created_at: old, rubric_score: 91.5 },
+      { id: "as-good", created_at: late, rubric_score: 91.5 },
+      { id: "zero", created_at: old, rubric_score: 0 },
+      { id: "best", created_at: old, rubric_score: 94 },
+      { id: "none-older", created_at: old },
+    );
+    const page = (after?: { readonly createdAt: string; readonly id: string }) =>
+      Effect.map(list.page({ after, order: "best", limit: 2 }), ({ runs, totalCount }) => [runs.map(({ id }) => id), totalCount]);
+    expect(yield* page()).toEqual([["best", "as-good", "good"], 6]);
+    expect(yield* page({ createdAt: late, id: "as-good" })).toEqual([["good", "zero", "none"], 6]);
+    expect(yield* page({ createdAt: old, id: "zero" })).toEqual([["none", "none-older"], 6]);
+    expect(yield* page({ createdAt: old, id: "none-older" })).toEqual([[], 6]);
+  }));
+
   it.effect("counts the runs that each one started", () => Effect.gen(function* () {
     const { list } = setup({ id: "parent" }, { id: "one", parent_run_id: "parent" }, { id: "two", parent_run_id: "parent" }, { id: "below", parent_run_id: "one" });
     const { runs } = yield* list.page({ limit: 50 });

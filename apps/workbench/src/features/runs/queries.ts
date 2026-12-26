@@ -16,6 +16,7 @@ export class RunsListQuery extends Query.Service<RunsListQuery>()("workbench/Run
     bucket: optStr,
     stage: optStr,
     search: optStr,
+    order: optStr,
     cursor: optStr,
     rootsOnly: optBool,
     limit: Schema.Number,

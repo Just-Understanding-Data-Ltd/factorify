@@ -26779,7 +26779,7 @@
         "tags": [
           "Runs & DAG"
         ],
-        "summary": "Page through runs, newest first, filtered by factory, status, bucket, step, parent or text.",
+        "summary": "Page through runs, the newest or the best first, filtered by factory, status, bucket, step, parent or text.",
         "description": "For operators: needs the operator token when the control plane has one.",
         "security": [
           {
@@ -26832,6 +26832,15 @@
             "in": "query",
             "required": false,
             "description": "Text in the title, the id or the step.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "description": "What comes first: newest, unless you say best, which begins with the highest score and ends with the runs that have none.",
             "schema": {
               "type": "string"
             }
