@@ -379,7 +379,7 @@ Small differences are easier to see side by side. `review: { mode: "blind-compar
 
 - **A pair** is two results of the same title that wait at the same point, or that have both finished and nobody has judged. One without a partner is reviewed by itself. **Compare with...** puts any two runs of the factory side by side. When one of them goes on or is sent back before you have answered, compare the two again.
 - **The answer** is A, B or no difference, with a note and tags for each. It decides nothing by itself: the page then says which was which, and one more click keeps the better one and rejects the other.
-- **To compare settings,** push the same items twice, each time with another `--armId`. The Annotations page counts how often each arm, and each version of the factory, was preferred over the other, and how often chance alone gives such a count.
+- **To compare settings,** push the same items twice, each time with another `--armId`. The Annotations page counts how often each arm, and each version of the factory, was preferred over the other, and how often chance alone gives such a count. For the scores that the factory gave, whoever approves its work, run `pnpm factorify cp bandits.compare`: it sets what two arms made of the same items side by side, also while it waits for a person. Take at least six items for each two arms. With fewer, one arm that wins every time may still be chance.
 
 A page of your own for it goes in the same file as the review page:
 

@@ -219,6 +219,7 @@ Each call about a run names it and the `attempt`, which is the `attempts` of the
 | `POST /v1/workers/{workerId}/supervision/tell` | worker | Put a message of a supervisor into the list of notifications |
 | `GET /v1/factories/{factoryId}/economics` | operator | Read what the work of a factory cost, split into making, rework, scrap and stopped runs, and what one good unit of it did |
 | `GET /v1/bandits` | operator | List the arms with how well each does, how sure that is, and which to retire, factory by factory |
+| `GET /v1/bandits/compare` | operator | Compare the measured scores of each two arms on the items that both have made, and how likely chance alone is to give that |
 | `POST /v1/bandits/arms` | operator | Create a bandit arm from an operator-typed config, stamped with its role and config hash |
 | `POST /v1/bandits/select` | operator | Select an active arm for a factory, as for a run that names none |
 | `POST /v1/bandits/decay` | operator | Decay the evidence of active arms (default factor 0.95), for one factory or all |

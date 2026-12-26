@@ -8,6 +8,7 @@ import {
   ProviderPaceSchema,
   TwoLevelArmStateSchema,
 } from "@domains/bandit-arms/api";
+import { ArmScoresSchema } from "@domains/factory-runs/api";
 import {
   BanditArmStatusInputSchema,
   BanditDecayInputSchema,
@@ -61,6 +62,17 @@ export const listBandits = contract({
     arms: Schema.Array(ListedArm),
     gepa: GepaState,
   }),
+});
+
+export const compareBandits = contract({
+  id: "bandits.compare",
+  summary: "Compare the measured scores of each two arms on the items that both have made, and how likely chance alone is to give that.",
+  details:
+    "An item is a title with its input: push it once for each arm, with `armId`. Its scores count when the same version of the factory and of its rubric gave them, also while the run waits for a person, and when it failed or was rejected. An arm that made an item several times counts by its mean. Nothing here changes what an arm has earned.",
+  auth: "tailscale-operator",
+  http: { method: "GET", path: "/v1/bandits/compare" },
+  input: Schema.Struct({ factoryId: QueryText("Only the arms of this factory.") }),
+  output: Schema.Struct({ comparisons: Schema.Array(ArmScoresSchema) }),
 });
 
 export const createBanditArm = contract({
@@ -151,4 +163,4 @@ export const setPacing = contract({
   effects: WRITE_IDEMPOTENT,
 });
 
-export const contracts = [listBandits, createBanditArm, selectBanditArm, decayBandits, setBanditArmStatus, getPacing, setPacing] as const;
+export const contracts = [listBandits, compareBandits, createBanditArm, selectBanditArm, decayBandits, setBanditArmStatus, getPacing, setPacing] as const;
