@@ -170,14 +170,77 @@ export const checkScripts = (text: string): ReadonlyArray<string> => {
     .map(([name, command]) => `package.json: "${name}" must be \`${command}\`, so that CI checks everything.`);
 };
 
-/** CI runs each part of `pnpm check`, as a step that nothing else is said about. */
+/** Splits a workflow's `jobs:` section into `{ name, body }` blocks by 2-space YAML indentation. */
+const workflowJobs = (text: string): ReadonlyArray<{ readonly name: string; readonly body: string }> => {
+  const jobsStart = text.search(/^jobs:\s*$/m);
+  if (jobsStart === -1) return [];
+  const lines = text.slice(jobsStart).split("\n").slice(1);
+  const jobs: Array<{ name: string; lines: Array<string> }> = [];
+  for (const line of lines) {
+    if (/^\S/.test(line) && !line.startsWith("#")) break;
+    const match = /^  ([a-zA-Z0-9_-]+):\s*$/.exec(line);
+    if (match?.[1] !== undefined) {
+      jobs.push({ name: match[1], lines: [] });
+    } else if (jobs.length > 0) {
+      jobs[jobs.length - 1]?.lines.push(line);
+    }
+  }
+  return jobs.map(({ name, lines: bodyLines }) => ({ name, body: bodyLines.join("\n") }));
+};
+
+/** Extracts each `- ...` step block within a single job body, stopping at the next step or less-indented key. */
+const jobSteps = (body: string): ReadonlyArray<string> => {
+  const stepsStart = body.search(/^    steps:\s*$/m);
+  if (stepsStart === -1) return [];
+  const lines = body.slice(stepsStart).split("\n").slice(1);
+  const steps: Array<Array<string>> = [];
+  for (const line of lines) {
+    if (/^ *#/.test(line)) continue;
+    if (/^ {0,4}\S/.test(line)) break;
+    if (line.startsWith("      - ")) {
+      steps.push([line.slice("      - ".length)]);
+    } else if (steps.length > 0) {
+      steps[steps.length - 1]?.push(line);
+    }
+  }
+  return steps.map((stepLines) => stepLines.join("\n").trim());
+};
+
+/** True when a job runs `pnpm test --shard=${{ matrix.shard }}/N` and its matrix covers every shard 1..N. */
+const hasCompleteTestShards = (body: string, steps: ReadonlyArray<string>): boolean => {
+  const shardStep = steps.find((step) => /^run: pnpm test --shard=\$\{\{\s*matrix\.shard\s*\}\}\/(\d+)$/.test(step));
+  if (shardStep === undefined) return false;
+  const total = Number(/\/(\d+)$/.exec(shardStep)?.[1] ?? "0");
+  if (!Number.isInteger(total) || total < 2) return false;
+  const matrixMatch = /shard:\s*\[([^\]]+)\]/.exec(body);
+  if (matrixMatch?.[1] === undefined) return false;
+  const shards = matrixMatch[1]
+    .split(",")
+    .map((entry) => Number(entry.trim()))
+    .filter((entry) => Number.isInteger(entry));
+  return shards.length === total && Array.from({ length: total }, (_, index) => index + 1).every((n) => shards.includes(n));
+};
+
+/** CI runs each part of `pnpm check`, as a step that nothing else is said about (or complete test shards). */
 export const checkCi = (path: string, text: string): ReadonlyArray<string> => {
-  const steps = text.split(/^ *- /m).map((step) => step.trim());
-  return [
-    ...SCRIPTS.check
-      .split(" && ")
-      .filter((command) => !steps.includes(`run: ${command}`))
-      .map((command) => `${path}: one of its steps must be \`${command}\`, with nothing beside it.`),
-    ...(text.includes("continue-on-error") ? [`${path}: with continue-on-error a failure goes unseen. Remove it.`] : []),
-  ];
+  const jobs = workflowJobs(text);
+  const selfHosted = jobs.filter(({ name }) => name.includes("self-hosted"));
+  const hosted = jobs.filter(({ name }) => !name.includes("self-hosted"));
+  const paths = selfHosted.length > 0 && hosted.length > 0 ? [selfHosted, hosted] : [jobs];
+  const failures = new Set<string>();
+  for (const group of paths) {
+    const groupSteps = group.flatMap(({ body }) => jobSteps(body));
+    for (const command of SCRIPTS.check.split(" && ")) {
+      const covered =
+        groupSteps.includes(`run: ${command}`) ||
+        (command === "pnpm test" && group.some(({ body }) => hasCompleteTestShards(body, jobSteps(body))));
+      if (!covered) {
+        failures.add(`${path}: one of its steps must be \`${command}\`, with nothing beside it.`);
+      }
+    }
+  }
+  if (text.includes("continue-on-error")) {
+    failures.add(`${path}: with continue-on-error a failure goes unseen. Remove it.`);
+  }
+  return [...failures];
 };
