@@ -25,5 +25,9 @@ export const CleanupEndedSchema = Schema.Struct({
   kept: Schema.String,
   /** The rules that were only planned, as they were new. */
   firstLook: Schema.String,
+  /** The new rules that it could not look with yet, as its plan or the rule was refused. */
+  firstLookOwed: Schema.String,
+  /** The fingerprints of the rules that it looked with, with a space between each two. */
+  looked: Schema.String,
 });
 export type CleanupEnded = typeof CleanupEndedSchema.Type;

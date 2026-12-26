@@ -20999,6 +20999,12 @@
                         },
                         "firstLook": {
                           "type": "string"
+                        },
+                        "firstLookOwed": {
+                          "type": "string"
+                        },
+                        "looked": {
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -21018,7 +21024,9 @@
                         "freeBytesBefore",
                         "freeBytesAfter",
                         "kept",
-                        "firstLook"
+                        "firstLook",
+                        "firstLookOwed",
+                        "looked"
                       ],
                       "additionalProperties": true
                     },
@@ -21116,6 +21124,12 @@
                         },
                         "firstLook": {
                           "type": "string"
+                        },
+                        "firstLookOwed": {
+                          "type": "string"
+                        },
+                        "looked": {
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -21135,7 +21149,9 @@
                         "freeBytesBefore",
                         "freeBytesAfter",
                         "kept",
-                        "firstLook"
+                        "firstLook",
+                        "firstLookOwed",
+                        "looked"
                       ],
                       "additionalProperties": true
                     },

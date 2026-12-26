@@ -1,7 +1,24 @@
 /** What keeps a clean-up's record short, and what it chooses to remove when space is low. */
 import { describe, expect, it } from "@effect/vitest";
-import { batchesOf, choosePlaces, diskPlanOf, worktreePlanOf } from "./bounds";
-import { bytesToFree, CLEANUP_LIMITS, isLow, KeptReason, type Place, type RuleLook, shortPath, type Tally, tallyKept, type Worktree } from "./plan";
+import { batchesOf, choosePlaces, diskPlanOf, endOfDisk, endOfWorktrees, worktreePlanOf } from "./bounds";
+import {
+  bytesToFree,
+  CLEANUP_LIMITS,
+  type DiskCleanupInput,
+  type DiskPlan,
+  isLow,
+  KeptReason,
+  type PathRule,
+  type Place,
+  type Refusal,
+  type RuleLook,
+  shortPath,
+  type Tally,
+  tallyKept,
+  type Worktree,
+  type WorktreeCleanupInput,
+  type WorktreePlan,
+} from "./plan";
 
 const GB = 1024 ** 3;
 const space = { minFreeGb: 50, minFreePct: 10, targetFreeGb: 100, targetFreePct: 20 };
@@ -93,6 +110,32 @@ describe("the record of a clean-up", () => {
     expect(worktreePlan.worktrees).toEqual(worktrees.slice(0, worktreePlan.worktrees.length));
     expect(counted("odd_name", worktreePlan)).toBe(1 + 1);
     expect(counted("over_limit", worktreePlan)).toBe(1 + 600 - worktreePlan.worktrees.length);
+  });
+
+  // @spec INV-CLEAN-017
+  it("says which rules it looked with, and which new ones it could not look with yet, as its plan or the rule was refused", () => {
+    const none = { count: 0, bytes: 0 };
+    const rule = (name: string, firstLook: boolean): PathRule => ({ name, root: `/srv/${name}`, unitDepth: 1, names: ["*"], unchangedDays: 7, unchangedDaysWhenLow: null, keepMarkers: [], fingerprint: `f-${name}`, firstLook });
+    const looked = (name: string, refused?: Refusal): RuleLook => ({ rule: name, root: `/srv/${name}`, firstLook: false, ...(refused ? { refused } : {}), seen: none, removable: none });
+    const missing = { code: "missing", message: "It is not there" };
+    const input: DiskCleanupInput = {
+      host: "builder",
+      trigger: "schedule",
+      apply: true,
+      pass: 1,
+      space,
+      runFolders: { unchangedDays: 7, unchangedDaysWhenLow: 1, fingerprint: "f-runs" },
+      paths: [rule("renders", true), rule("caches", true), rule("logs", false)],
+      planMinutes: 15,
+      entriesPerPlace: 1000,
+    };
+    const plan: DiskPlan = { machineId: "m-1", at: "2026-12-26T10:00:00.000Z", disk: null, low: false, rules: [looked("run-folders"), looked("renders"), looked("caches", missing), looked("logs")], kept: [], places: [], removable: none };
+    expect(endOfDisk(input, plan, [])).toMatchObject({ looked: ["f-renders", "f-logs"], firstLook: ["renders"], firstLookOwed: ["caches"] });
+    expect(endOfDisk(input, { ...plan, refused: { code: "open_files_unknown", message: "lsof is not installed" } }, [])).toMatchObject({ looked: [], firstLook: [], firstLookOwed: ["renders", "caches"] });
+
+    const repos: WorktreeCleanupInput["repos"] = ["/srv/app", "/srv/gone"].map((repo) => ({ repo, remote: "origin", defaultBranch: "", mergedBy: ["tip"], fetch: false, minAgeHours: 24, unchangedDays: 3, ignoredMayGo: [], inside: [], fingerprint: `f-${repo}`, firstLook: true }));
+    const worktreePlan: WorktreePlan = { machineId: "m-1", at: plan.at, rules: [looked("/srv/app"), looked("/srv/gone", missing)], kept: [], worktrees: [], removable: none };
+    expect(endOfWorktrees({ host: "builder", trigger: "schedule", apply: true, repos, planMinutes: 15 }, worktreePlan, [])).toMatchObject({ looked: ["f-/srv/app"], firstLook: ["/srv/app"], firstLookOwed: ["/srv/gone"] });
   });
 
   // @spec INV-CLEAN-020

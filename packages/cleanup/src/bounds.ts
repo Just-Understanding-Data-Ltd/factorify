@@ -126,8 +126,22 @@ const sumOf = (batches: ReadonlyArray<Batch>): Counted => ({
   bytes: batches.reduce((sum, { removed }) => sum + removed.bytes, 0),
 });
 
+/**
+ * Which rules a clean-up looked with, by their fingerprints, and of the new ones those that it only planned with and
+ * those that it could not look with, because its plan or the rule was refused.
+ */
+const looksOf = (rules: ReadonlyArray<{ readonly name: string; readonly fingerprint: string; readonly firstLook: boolean }>, plan: { readonly rules: ReadonlyArray<RuleLook>; readonly refused?: Refusal }) => {
+  const lookedWith = new Set(plan.refused ? [] : plan.rules.flatMap(({ rule, refused }) => (refused === undefined ? [rule] : [])));
+  const isNew = rules.filter(({ firstLook }) => firstLook);
+  return {
+    firstLook: isNew.filter(({ name }) => lookedWith.has(name)).map(({ name }) => name),
+    firstLookOwed: isNew.filter(({ name }) => !lookedWith.has(name)).map(({ name }) => name),
+    looked: rules.filter(({ name }) => lookedWith.has(name)).map(({ fingerprint }) => fingerprint),
+  };
+};
+
 /** What a clean-up of a disk came to. */
-export const endOfDisk = ({ host, trigger, apply }: DiskCleanupInput, plan: DiskPlan, batches: ReadonlyArray<Batch>): CleanupEnd => {
+export const endOfDisk = ({ host, trigger, apply, paths }: DiskCleanupInput, plan: DiskPlan, batches: ReadonlyArray<Batch>): CleanupEnd => {
   const before = plan.disk?.freeBytes ?? null;
   return {
     host,
@@ -140,12 +154,12 @@ export const endOfDisk = ({ host, trigger, apply }: DiskCleanupInput, plan: Disk
     ...(plan.refused ? { refused: plan.refused } : {}),
     freeBytesBefore: before,
     freeBytesAfter: batches.at(-1)?.freeBytesAfter ?? before,
-    firstLook: plan.rules.filter(({ firstLook }) => firstLook).map(({ rule }) => rule),
+    ...looksOf(paths, plan),
   };
 };
 
 /** What a clean-up of worktrees came to. Their size is not measured, so its bytes are 0. */
-export const endOfWorktrees = ({ host, trigger, apply }: WorktreeCleanupInput, plan: WorktreePlan, batches: ReadonlyArray<Batch>): CleanupEnd => ({
+export const endOfWorktrees = ({ host, trigger, apply, repos }: WorktreeCleanupInput, plan: WorktreePlan, batches: ReadonlyArray<Batch>): CleanupEnd => ({
   host,
   trigger,
   applied: apply && plan.refused === undefined,
@@ -156,5 +170,8 @@ export const endOfWorktrees = ({ host, trigger, apply }: WorktreeCleanupInput, p
   ...(plan.refused ? { refused: plan.refused } : {}),
   freeBytesBefore: null,
   freeBytesAfter: null,
-  firstLook: plan.rules.filter(({ firstLook }) => firstLook).map(({ rule }) => rule),
+  ...looksOf(
+    repos.map(({ repo, fingerprint, firstLook }) => ({ name: repo, fingerprint, firstLook })),
+    plan,
+  ),
 });

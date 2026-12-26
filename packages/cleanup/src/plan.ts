@@ -244,8 +244,12 @@ export const CleanupEnd = Schema.Struct({
   refused: Schema.optionalKey(Refusal),
   freeBytesBefore: Schema.NullOr(Schema.Finite),
   freeBytesAfter: Schema.NullOr(Schema.Finite),
-  /** The rules that were only planned this time. */
+  /** The new rules that were only planned this time. */
   firstLook: Schema.Array(Schema.String),
+  /** The new rules that it could not look with, as its plan or the rule was refused: they stay new. */
+  firstLookOwed: Schema.Array(Schema.String),
+  /** The fingerprints of the rules that it looked with. A rule is new to a machine until a clean-up that passed did. */
+  looked: Schema.Array(Schema.String),
 });
 export type CleanupEnd = typeof CleanupEnd.Type;
 

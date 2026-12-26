@@ -134,6 +134,8 @@ describe("a clean-up that ended", () => {
         freeBytesAfter: 23 * GB,
         kept: "recent 2",
         firstLook: "",
+        firstLookOwed: "",
+        looked: "",
       },
     ]);
     expect(yield* told()).toEqual([]);

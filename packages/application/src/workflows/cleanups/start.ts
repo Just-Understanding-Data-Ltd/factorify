@@ -96,7 +96,7 @@ export const startCleanup = (deps: StartDeps, kind: CleanupKind, start: Start & 
     const made = yield* inTransaction(deps.db.orm, (tx) => {
       const underWay = openCleanup(tx, host);
       if (underWay) return { underWay };
-      const seen = fingerprintsSeen(tx, { factoryId: FACTORY_OF[kind], host, field: kind === "disk" ? "paths" : "repos" });
+      const seen = fingerprintsSeen(tx, { factoryId: FACTORY_OF[kind], host });
       const input = kind === "disk" ? diskInputOf(config, seen, start) : worktreeInputOf(config, seen, start);
       const title = kind === "disk" ? `Clean up the disk of ${host}` : `Clean up the worktrees of ${host}`;
       return { apply: input.apply, ...insertBuiltInRun(deps.db, builtIn, { title, input, requiredCapabilities: [machineCapability(host)], now }) };

@@ -133,17 +133,24 @@ export const isCleanupSettled = (db: ControlPlaneSqlite, runId: string): boolean
     .all().length > 0;
 
 /**
- * What the rules of passed clean-ups of this machine were, each as its fingerprint: a rule that none of them had is new
- * to it. `field` is where the rules are in the payload.
+ * The rules that clean-ups of this kind of a machine that passed looked with, each as its fingerprint: a rule that none
+ * of them looked with is new to it. One whose plan or rule was refused did not look with it.
  */
-export const fingerprintsSeen = (db: ControlPlaneSqlite, { factoryId, host, field }: { readonly factoryId: CleanupFactory; readonly host: string; readonly field: "paths" | "repos" }): ReadonlySet<string> =>
+export const fingerprintsSeen = (db: ControlPlaneSqlite, { factoryId, host }: { readonly factoryId: CleanupFactory; readonly host: string }): ReadonlySet<string> =>
   new Set(
-    Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ fingerprint: Schema.String })))(
-      db.all(sql`SELECT DISTINCT json_extract(rule.value, '$.fingerprint') AS fingerprint
-        FROM factory_runs, json_each(json_extract(factory_runs.manifest_json, ${`$.payload.${field}`})) AS rule
-        WHERE factory_runs.factory_id = ${factoryId} AND factory_runs.status = 'passed' AND ${ofHost(host)}
-          AND json_extract(rule.value, '$.fingerprint') IS NOT NULL`),
-    ).map(({ fingerprint }) => fingerprint),
+    db
+      .selectDistinct({ looked: sql`json_extract(${factoryEvents.payload_json}, '$.looked')`.mapWith(String) })
+      .from(factoryEvents)
+      .where(
+        and(
+          eq(factoryEvents.event_type, CLEANUP_ENDED[factoryId]),
+          sql`json_extract(${factoryEvents.payload_json}, '$.host') = ${host}`,
+          sql`json_extract(${factoryEvents.payload_json}, '$.status') = 'passed'`,
+          sql`json_extract(${factoryEvents.payload_json}, '$.looked') <> ''`,
+        ),
+      )
+      .all()
+      .flatMap(({ looked }) => looked.split(" ")),
   );
 
 /**

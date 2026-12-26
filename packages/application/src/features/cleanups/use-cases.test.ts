@@ -9,7 +9,8 @@ import { Effect, Schema } from "effect";
 import { createConfigStore } from "../../platform/config-store";
 import { failureCode, fixedConfigStore, openUseCaseTestDeps } from "../../platform/testing";
 import { cancelRun } from "../runs/run-control";
-import { carryOut, disks, HOUR, settings, sweep, builder } from "../../workflows/cleanups/testing";
+import { listAlerts } from "../studio/use-cases";
+import { carryOut, disks, HOUR, REMOVED_THREE, settings, sweep, builder } from "../../workflows/cleanups/testing";
 import { later, reopen, t, useWorkflowTest } from "../../workflows/run-workflow/testing";
 import { checkRemoval, checkRuns, getCleanups, putCleanupPath, putCleanupWorktrees, removeCleanupPath, removeCleanupWorktrees, setCleanupSettings, startCleanup } from "./use-cases";
 
@@ -70,6 +71,23 @@ describe("a clean-up that is asked for", () => {
     yield* builder(500);
     const { runId } = yield* start({ apply: true });
     expect(pathsOf(runId)).toMatchObject({ payload: { paths: [{ name: "render scratch", firstLook: false }] } });
+  }));
+
+  // @spec INV-CLEAN-017
+  it.effect("keeps a rule new after a clean-up that could not look with it, and says so", () => Effect.gen(function* () {
+    yield* reopen(settings({}, { cleanupPaths: [{ ...RULE, unitDepth: 1, names: ["*"], unchangedDaysWhenLow: null, keepMarkers: [] }] }));
+    yield* builder(500);
+    yield* sweep();
+    const message = "Which files are open cannot be told on this machine, so nothing was removed.";
+    const refused = yield* carryOut({ ...REMOVED_THREE, removed: { count: 0, bytes: 0 }, refused: { code: "open_files_unknown", message }, firstLookOwed: ["render scratch"] });
+    yield* sweep();
+    const { alerts } = yield* listAlerts.run(t.deps, {});
+    expect(alerts.map(({ detail }) => detail)).toEqual([
+      `${message} It could not look with the new rules render scratch yet, so the next clean-up that starts by itself only plans with them. See what it planned: pnpm factorify cp runs.entries --runId ${refused}`,
+    ]);
+    later(6 * HOUR);
+    yield* sweep();
+    expect(pathsOf(yield* carryOut())).toMatchObject({ payload: { paths: [{ name: "render scratch", firstLook: true }] } });
   }));
 });
 

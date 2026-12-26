@@ -85,6 +85,8 @@ const endedOf = (run: CleanupRun, end: CleanupEnd | undefined): CleanupEnded => 
   freeBytesAfter: end?.freeBytesAfter ?? null,
   kept: shortPath((end?.kept ?? []).map(({ reason, count }) => `${reason} ${count}`).join(", "), 1000),
   firstLook: (end?.firstLook ?? []).join(", "),
+  firstLookOwed: (end?.firstLookOwed ?? []).join(", "),
+  looked: (end?.looked ?? []).join(" "),
 });
 
 const kindOf = (run: CleanupRun) => (run.factoryId === DISK_CLEANUP_FACTORY_ID ? "disk" : "worktrees");
@@ -94,17 +96,19 @@ const noticeOf = (run: CleanupRun, ended: CleanupEnded) => {
   const what = `The clean-up of the ${kindOf(run) === "disk" ? "disk" : "worktrees"} of ${run.host}`;
   const look = `See what it planned: pnpm factorify cp runs.entries --runId ${run.id}`;
   const why = shortPath(ended.why ?? "", 1000);
+  const owed = ended.firstLookOwed === "" ? "" : `It could not look with the new rules ${ended.firstLookOwed} yet, so the next clean-up that starts by itself only plans with them. `;
   if (run.status === "cancelled" || run.status === "terminated") return undefined;
   if (run.status !== "passed") return { title: `${what} did not finish`, detail: `${why} ${look}`, reason: "failed" };
-  if (ended.refused !== null) return { title: `${what} removed nothing`, detail: `${why} ${look}`, reason: ended.refused };
+  if (ended.refused !== null) return { title: `${what} removed nothing`, detail: `${why} ${owed}${look}`, reason: ended.refused };
   if (ended.failed > 0) return { title: `${what} could not remove everything`, detail: `${counted(ended.failed, "place")} could not be removed. ${look}`, reason: "failed_places" };
   if (ended.firstLook !== "") {
     return {
       title: `${what} has a new rule to look at`,
-      detail: `It only planned with the new rules ${ended.firstLook}, which remove from the next clean-up on. To keep them from that, change them in config.toml or set remove = "when_asked" under [cleanup]. ${look}`,
+      detail: `It only planned with the new rules ${ended.firstLook}, which remove from the next clean-up on. To keep them from that, change them in config.toml or set remove = "when_asked" under [cleanup]. ${owed}${look}`,
       reason: "first_look",
     };
   }
+  if (owed !== "") return { title: `${what} could not look at a new rule`, detail: `${owed}${look}`, reason: "first_look_owed" };
   return undefined;
 };
 

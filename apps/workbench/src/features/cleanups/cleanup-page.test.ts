@@ -56,6 +56,8 @@ const ended = (over: Partial<Ended> = {}): Ended => ({
   freeBytesAfter: 523 * GB,
   kept: "recent 2",
   firstLook: "",
+  firstLookOwed: "",
+  looked: "",
   ...over,
 });
 

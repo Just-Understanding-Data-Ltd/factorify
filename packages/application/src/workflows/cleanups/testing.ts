@@ -2,7 +2,7 @@
 import { DISK_CLEANUP_FACTORY_ID, lastCleanups, openCleanup, WORKTREE_CLEANUP_FACTORY_ID } from "@domains/factory-runs";
 import type { CleanupEnd } from "@factorify/cleanup";
 import { type CleanupWorktreesConfig, defaultFactorifyConfig, type FactorifyConfig, IGNORED_MAY_GO } from "@factorify/config";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { heartbeatWorker } from "../../features/workers/use-cases";
 import { ok, t } from "../run-workflow/testing";
 import { sweepCleanups } from "./sweep";
@@ -63,15 +63,27 @@ export const REMOVED_THREE: CleanupEnd = {
   freeBytesBefore: 20 * GB,
   freeBytesAfter: 23 * GB,
   firstLook: [],
+  firstLookOwed: [],
+  looked: [],
 };
 
-/** Carry out the clean-up of "builder" that is under way, as its worker does, to this end. */
-export const carryOut = (end: CleanupEnd = REMOVED_THREE) =>
+const Fingerprints = Schema.Array(Schema.Struct({ fingerprint: Schema.String }));
+const decodeRules = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ payload: Schema.Struct({ paths: Schema.optionalKey(Fingerprints), repos: Schema.optionalKey(Fingerprints) }) })));
+
+/** The fingerprints of the rules of config.toml that a clean-up was started with. */
+const rulesOf = (runId: string): ReadonlyArray<string> => {
+  const { payload } = decodeRules(t.runRow(runId).manifest_json);
+  return [...(payload.paths ?? []), ...(payload.repos ?? [])].map(({ fingerprint }) => fingerprint);
+};
+
+/** Carry out the clean-up of "builder" that is under way, as its worker does, to this end: by default it removed three places, and looked with all of its rules. */
+export const carryOut = (end?: CleanupEnd) =>
   Effect.gen(function* () {
     const runId = underWay();
+    const came = end ?? { ...REMOVED_THREE, looked: rulesOf(runId) };
     const attempt = yield* t.take(runId, "builder-1");
     yield* attempt.step("plan", { at: new Date().toISOString() });
-    yield* attempt.step("end", end);
-    yield* attempt.finish(ok(end));
+    yield* attempt.step("end", came);
+    yield* attempt.finish(ok(came));
     return runId;
   });
