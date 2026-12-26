@@ -82,6 +82,39 @@ export const workersOffering = (db: ControlPlaneSqlite, { workflow, capability }
     .all()
     .flatMap(({ id, capabilities, workflows }) => (parseStrings(capabilities).includes(capability) && parseStrings(workflows).includes(workflow) ? [id] : []));
 
+/** A machine whose worker is online, with what its disk held when a worker on it last said. */
+export interface MachineSpace {
+  readonly host: string;
+  /** Null when no worker on it measured its disk. */
+  readonly freeGb: number | null;
+  readonly totalGb: number | null;
+  readonly heardAt: string;
+}
+
+/**
+ * The machines that an online worker offers as a capability that begins with `prefix`, and that has this workflow, each
+ * once, with the disk that the worker on it that was heard last told of.
+ */
+export const machinesOffering = (db: ControlPlaneSqlite, { workflow, prefix }: { readonly workflow: string; readonly prefix: string }): ReadonlyArray<MachineSpace> => {
+  const byHost = new Map<string, MachineSpace>();
+  const rows = db
+    .select({ capabilities: workers.capabilities_json, workflows: workers.workflows_json, freeGb: workers.disk_free_gb, loadJson: workers.load_json, heardAt: workers.last_heartbeat_at })
+    .from(workers)
+    .where(eq(workers.status, "online"))
+    .all();
+  for (const { capabilities, workflows, freeGb, loadJson, heardAt } of rows) {
+    if (!parseStrings(workflows).includes(workflow)) continue;
+    const totalGb = Option.getOrUndefined(decodeLoad(loadJson ?? ""))?.diskTotalGb ?? null;
+    for (const capability of parseStrings(capabilities)) {
+      if (!capability.startsWith(prefix) || capability.length === prefix.length) continue;
+      const host = capability.slice(prefix.length);
+      const before = byHost.get(host);
+      if (before === undefined || before.heardAt < heardAt) byHost.set(host, { host, freeGb, totalGb, heardAt });
+    }
+  }
+  return [...byHost.values()].sort((one, other) => one.host.localeCompare(other.host));
+};
+
 /** Whether any registered worker lists this workflow, as `name@version`, also one that is away for now. */
 export const someWorkerHas = (db: ControlPlaneSqlite, workflow: string): boolean => workerProcesses(db).some(({ workflows }) => workflows.includes(workflow));
 

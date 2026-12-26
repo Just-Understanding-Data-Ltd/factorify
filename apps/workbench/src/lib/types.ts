@@ -35,6 +35,9 @@ export type GepaState = BanditsPageData["gepa"];
 /** Whether pacing is on, and what it does to the arms of each agent whose limits are known. */
 export type PacingState = AnswerOf<typeof cp.bandits.getPacing>;
 
+/** The clean-up settings of config.toml, and what the disk of each machine has free and what its last clean-ups came to. */
+export type CleanupStanding = AnswerOf<typeof cp.cleanups.getCleanups>;
+
 /** What came of the runs in a range of days, and in the days that it is compared with. */
 export type OutcomesData = AnswerOf<typeof cp.studio.getOutcomes>;
 

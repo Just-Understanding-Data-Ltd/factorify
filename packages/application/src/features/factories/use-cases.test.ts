@@ -4,6 +4,7 @@ import { defaultWorkflowDetailViewConfig } from "@domains/factories/api";
 import { factories, workflowViews } from "@domains/factories/schema";
 import { createWorkflowViewsFactory } from "@domains/factories/testing";
 import { BUILT_IN_FACTORIES } from "@domains/factory-runs/api";
+import { cleanupPlugin } from "@factorify/cleanup";
 import { optimizerPlugin } from "@factorify/optimizer";
 import { Agent, ArtifactSchema, defineFactory, definePlugin, FileOf, TextOf, workflow } from "@factorify/sdk";
 import { DEFAULT_REVIEW_SETTINGS } from "@factorify/sdk/protocol";
@@ -16,7 +17,7 @@ import { getFactory, getWorkflowView, listFactories, resetWorkflowView, saveWork
 /** A control plane that has made the factories of its own. */
 const withBuiltIn = Effect.gen(function* () {
   const test = yield* openWorkflowTest();
-  for (const plugin of [optimizerPlugin, supervisorPlugin]) yield* registerVerticalPlugin(test.db, plugin);
+  for (const plugin of [optimizerPlugin, supervisorPlugin, cleanupPlugin]) yield* registerVerticalPlugin(test.db, plugin);
   return test;
 });
 

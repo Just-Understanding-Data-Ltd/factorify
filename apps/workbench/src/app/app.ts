@@ -13,6 +13,7 @@ import { AnnotationsPage } from "@wb/features/review/annotations-page";
 import { ApprovalsPage } from "@wb/features/review/approvals-page";
 import { BanditsPage } from "@wb/features/bandits/bandits-page";
 import { BenchmarksPage } from "@wb/features/benchmarks/benchmarks-page";
+import { CleanupPage } from "@wb/features/cleanups/cleanup-page";
 import { ComparisonPage } from "@wb/features/review/comparison-page";
 import { DashboardPage } from "@wb/features/dashboard/dashboard-page";
 import { FactoryPage } from "@wb/features/factories/factory-page";
@@ -80,6 +81,8 @@ export const RouteContent = Html.component({
         return ApprovalsPage(h, { props: {} });
       case "Providers":
         return ProvidersPage(h, { props: filled(route.search) });
+      case "Cleanup":
+        return CleanupPage(h, { props: {} });
       case "Audit":
         return AuditPage(h, { props: filled(route.search) });
     }

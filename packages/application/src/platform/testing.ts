@@ -66,6 +66,7 @@ export const fixedConfigStore = (config: FactorifyConfig = defaultFactorifyConfi
   removeProviderFromToml: () => Effect.void,
   setProviderReserve: () => Effect.void,
   setProviderPacing: () => Effect.void,
+  changeCleanup: () => Effect.void,
 });
 
 /** Every control-plane service, built the way the server builds them, over a database in memory unless it is given a file. */

@@ -66,6 +66,7 @@ describe("control-plane catalog", () => {
       "factories.resetReviewSettings",
       "factories.resetApproval",
       "supervisors.stop",
+      "cleanups.start",
       "proposals.cancel",
       "approvals.resolve",
     ]);

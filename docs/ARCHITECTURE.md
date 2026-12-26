@@ -9,6 +9,7 @@ packages/domains/<name>   Tables (schema.ts), rules and queries for one part of 
 packages/sdk              Writing workflows and review pages, and the engine that runs the workflows
 packages/optimizer        The built-in workflow that proposes better instructions for an agent
 packages/supervisor       The built-in workflow that looks after a factory, and what its agent is told and can do
+packages/cleanup          The built-in workflows that clean up the disk and the git worktrees of a machine
 packages/media/core       What can be asked of a model that makes images, video or audio, and how a paid job is done once
 packages/media/<provider> One provider: its models as data, and the calls to its API
 packages/application      One use case per operation, the catalog that describes them, and start-up wiring
@@ -130,7 +131,7 @@ What a worker and the control plane say to each other is in `protocol.ts`, as sc
 3. The worker reads what the run has finished and calls the workflow from the top. Each finished step answers with its saved result. Each new one is done, and its result, cost, score and file are saved in one transaction.
 4. When every branch waits (for a person, a time, a signal or a child run), the worker lets the run go and takes other work. The answer puts the run back in its queue, and any worker with the workflow carries on from the journal.
 5. When the next step needs something this worker does not have, the whole run goes back to the queue for a worker that does.
-6. The run ends once, with what the workflow returned or why it failed. Finished files are kept with their hash, and working files are deleted once nothing has touched them for a week.
+6. The run ends once, with what the workflow returned or why it failed. Finished files are kept with their hash. Its working folder stays on the machine until [the clean-up of that machine](#cleaning-up-a-machine) removes it, once the run and every run of its tree are over and nothing in the folder changed for [`run_folders_unchanged_days`](SETTINGS.md#cleaning-up-the-disks-of-machines).
 
 Update the workers when you update the control plane. A worker that is so old that it cannot read an answer says so, takes no more runs, finishes those it has and ends.
 
@@ -168,6 +169,12 @@ A *comparison* (`run_comparisons`) puts two runs side by side. The control plane
 ## Files
 
 Finished files go [to a Cloudflare R2 bucket or a folder](SETTINGS.md#where-finished-files-go). A file in that folder is whole and written through to the disk before the journal names it. When the control plane has moved it to R2 (`local-files.ts`), the journal keeps the old `file://` address, so whoever reads one asks the control plane where the file is now.
+
+## Cleaning up a machine
+
+A clean-up is a run too, of one of the built-in workflows in `packages/cleanup`, which the control plane's sweep queues [on a schedule and while space is low](SETTINGS.md#cleaning-up-the-disks-of-machines). It needs `machine:<host>`, which only the main worker of that machine offers, so it is carried out there and nowhere else. Its step `plan` writes down what may go and why the rest stays, each step `apply-N` removes a batch of what the plan names, and the step `end` says what it came to. The sweep keeps that as an event, `disk_cleanup_ended` or `worktree_cleanup_ended`, which outlasts the journal of the run.
+
+The worker looks and removes in a program of its own (`packages/worker/src/cleanup/inspect.ts`), which it ends when it takes too long, so that a disk that hangs never holds up the worker. Before the folder of a run goes, it asks the control plane whether the run and its tree are over (`cleanups.checkRuns`). When it plans and before each batch it asks whether it may still remove, with which of its rules, and what the time is (`cleanups.checkRemoval`), so that a change of config.toml counts for a clean-up under way and a machine whose clock is off removes nothing. Both answer only the worker that holds the clean-up. The rules it keeps are [the clean-up invariants](tx/design/cleanup-invariants.md).
 
 ## Two control planes into one
 

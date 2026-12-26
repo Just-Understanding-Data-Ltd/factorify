@@ -13,6 +13,7 @@ import { queueRules } from "../queue-limit";
 import type { Finding, SystemDiagnosis } from "../../platform/schemas-diagnosis";
 import type { ControlPlaneDeps } from "../../platform/use-case";
 import { ago, BUILD_PAGE, counted, listed, loweredBy, oneLine, sentence, START_WORKER, whySlowed } from "../../platform/words";
+import { cleanupFindings } from "./cleanups";
 import { BRING_WORKFLOW, factoryStopped, isDraining, lastHeardFrom, layerFailed, nameOf, NAMED, reachedDailyCap, resumeQueue, spentQueue, WHY_THEY_FAIL, workflowsOf } from "./parts";
 
 type Deps = Pick<
@@ -243,6 +244,7 @@ export const diagnoseSystem = Effect.fnUntraced(function* (deps: Deps) {
       ...[...refusals].flatMap(([id, refusal]) => (refusal.reason === "spent" ? [spentQueue(`The queue "${id}"`, id, refusal, now)] : [])),
       openAlerts(yield* deps.alerts.list(), yield* deps.alerts.countWaiting(), now),
       lastBackup(backup, { hasR2: deps.r2Config !== undefined, everyHours: config.backups.everyHours, upMs: deps.runtimeMetrics.snapshot().uptimeSec * 1000 }, now),
+      ...(yield* cleanupFindings(deps, now)),
     ],
     workers: workers.map((worker) => ({
       workerId: worker.worker_id,

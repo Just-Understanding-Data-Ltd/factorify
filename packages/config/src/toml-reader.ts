@@ -118,6 +118,26 @@ export const makeTomlReader = (document: TomlDocument, gone: ReadonlyMap<string,
         for (const setting of settings) read.add(setting);
         return undefined;
       },
+      /** A list without which the whole [[table]] means nothing; `what` says what to write in it. */
+      neededList: (key: string, what: string): ReadonlyArray<string> | undefined => {
+        const list = asList(find(key)?.value ?? null);
+        if (list !== undefined && list.length > 0) return list;
+        const header = headerOf({ name: table, isListed: true });
+        warnings.push({ line: headerLine ?? 1, setting: table, message: `This ${header} does nothing without ${key} = ["..."]: ${what}.` });
+        for (const setting of settings) read.add(setting);
+        return undefined;
+      },
+      /** Say that the whole [[table]] does nothing, at its header, and why. */
+      ignore: (why: string): void => {
+        warnings.push({ line: headerLine ?? 1, setting: table, message: `This ${headerOf({ name: table, isListed: true })} does nothing: ${why}.` });
+        for (const setting of settings) read.add(setting);
+      },
+      /** Say at a setting's line that the whole [[table]] does nothing because of it. */
+      refuse: (key: string, what: string): void => {
+        const setting = find(key);
+        if (setting) warn(key, setting.line, what);
+        for (const each of settings) read.add(each);
+      },
       /** Where the setting is, when it is written at all. */
       lineOf: (key: string): number | undefined => find(key)?.line,
       /** Say of a setting that was read that it does nothing all the same. */
@@ -168,3 +188,8 @@ export const makeTomlReader = (document: TomlDocument, gone: ReadonlyMap<string,
       ].sort((one, other) => one.line - other.line),
   };
 };
+
+/** What `makeTomlReader` hands out. */
+export type TomlReader = ReturnType<typeof makeTomlReader>;
+/** The settings of one table, as a `TomlReader` hands them out. */
+export type TomlTableReader = ReturnType<TomlReader["table"]>;

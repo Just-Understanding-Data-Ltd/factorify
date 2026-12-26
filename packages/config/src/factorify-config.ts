@@ -37,6 +37,82 @@ const FactorifyMachineSchema = Schema.Struct({
 });
 export type FactorifyMachine = typeof FactorifyMachineSchema.Type;
 
+/** Whether a clean-up removes what it planned: also when it started by itself, only when a person asked, or never. */
+export const CleanupRemoveSchema = Schema.Literals(["always", "when_asked", "never"]);
+export type CleanupRemove = typeof CleanupRemoveSchema.Type;
+
+/** A folder whose contents may go, as [[cleanup_paths]] says. */
+export const CleanupPathConfigSchema = Schema.Struct({
+  /** What it is called in plans, events and the workbench. Unique. */
+  name: Schema.String,
+  /** As written: absolute, or `~/` for the home folder of the machine it is cleaned on. */
+  root: Schema.String,
+  /** The machines it holds for, by their host names, or `*` for every one. */
+  hosts: Schema.Array(Schema.String),
+  /** Each entry this many levels below the root is one place, which goes whole or not at all. */
+  unitDepth: Schema.Finite,
+  /** Patterns with `*` and `?` that a place's own name must match. */
+  names: Schema.Array(Schema.String),
+  /** A place goes once nothing in it changed for this many days. */
+  unchangedDays: Schema.Finite,
+  /** Sooner, while its disk is low. Null waits as long as ever. */
+  unchangedDaysWhenLow: Schema.NullOr(Schema.Finite),
+  /** File names that keep a place, besides KEEP. */
+  keepMarkers: Schema.Array(Schema.String),
+});
+export type CleanupPathConfig = typeof CleanupPathConfigSchema.Type;
+
+/** How a branch is shown to be in the default branch: its last commit is there, or all of its changes are. */
+export const MergedBySchema = Schema.Literals(["tip", "content"]);
+
+/** A git repository whose linked worktrees may go, as [[cleanup_worktrees]] says. */
+export const CleanupWorktreesConfigSchema = Schema.Struct({
+  /** As written: absolute, or `~/`. Unique. */
+  repo: Schema.String,
+  hosts: Schema.Array(Schema.String),
+  /** The remote that a branch must be pushed to and merged on. */
+  remote: Schema.String,
+  /** Empty: what the remote calls its default branch, else main, else master. */
+  defaultBranch: Schema.String,
+  mergedBy: Schema.Array(MergedBySchema),
+  /** Fetch from the remote before looking. Without it the refs it last fetched decide. */
+  fetch: Schema.Boolean,
+  /** A worktree goes once it is this old... */
+  minAgeHours: Schema.Finite,
+  /** ...and nothing in it changed for this many days. */
+  unchangedDays: Schema.Finite,
+  /** Ignored files and folders that may go with a worktree, by name or pattern. Any other ignored file keeps it. */
+  ignoredMayGo: Schema.Array(Schema.String),
+  /** Only worktrees in these folders, when there are any. */
+  inside: Schema.Array(Schema.String),
+});
+export type CleanupWorktreesConfig = typeof CleanupWorktreesConfigSchema.Type;
+
+export const CleanupSettingsSchema = Schema.Struct({
+  remove: CleanupRemoveSchema,
+  /** Hours from one clean-up of a machine to the next. 0: only when asked or when space is low. */
+  everyHours: Schema.Finite,
+  /** Space is low below the smaller of these two. 0 GB never looks at free space. */
+  minFreeGb: Schema.Finite,
+  minFreePct: Schema.Finite,
+  /** A clean-up because of low space goes on until the smaller of these is free. */
+  targetFreeGb: Schema.Finite,
+  targetFreePct: Schema.Finite,
+  /** The folder of a finished run goes once nothing in it changed for this long, or this long while its disk is low. */
+  runFoldersUnchangedDays: Schema.Finite,
+  runFoldersUnchangedDaysWhenLow: Schema.Finite,
+  /** Hours from one clean-up of a machine's worktrees to the next. 0: only when asked. */
+  worktreesEveryHours: Schema.Finite,
+  /** While space stays low, a clean-up starts at most this often, and at most this many follow each other. */
+  lowSpaceEveryMinutes: Schema.Finite,
+  lowSpacePasses: Schema.Finite,
+  /** How long a clean-up may look before it plans with what it saw. */
+  planMinutes: Schema.Finite,
+  /** A place with more files and folders than this is kept without being checked to the end. */
+  entriesPerPlace: Schema.Finite,
+});
+export type CleanupSettings = typeof CleanupSettingsSchema.Type;
+
 export const FactorifyConfigSchema = Schema.Struct({
   controlPlane: Schema.Struct({
     /** A file of environment variables where the CLI looks for the worker token. */
@@ -52,6 +128,10 @@ export const FactorifyConfigSchema = Schema.Struct({
     /** Below this much free disk, files of closed runs move whatever their age. 0 looks at age alone. */
     localFilesMinFreeGb: Schema.Finite,
   }),
+  /** Removing what is safe to remove on each machine with a worker. */
+  cleanup: CleanupSettingsSchema,
+  cleanupPaths: Schema.Array(CleanupPathConfigSchema),
+  cleanupWorktrees: Schema.Array(CleanupWorktreesConfigSchema),
   /** Copies of the database in R2. Needs R2. */
   backups: Schema.Struct({
     /** Hours from one copy to the next. 0 makes none by itself. */
@@ -193,6 +273,23 @@ export const defaultFactorifyConfig: FactorifyConfig = {
     localFilesMaxAgeDays: 30,
     localFilesMinFreeGb: 0,
   },
+  cleanup: {
+    remove: "always",
+    everyHours: 6,
+    minFreeGb: 50,
+    minFreePct: 10,
+    targetFreeGb: 100,
+    targetFreePct: 20,
+    runFoldersUnchangedDays: 7,
+    runFoldersUnchangedDaysWhenLow: 1,
+    worktreesEveryHours: 24,
+    lowSpaceEveryMinutes: 60,
+    lowSpacePasses: 20,
+    planMinutes: 15,
+    entriesPerPlace: 1_000_000,
+  },
+  cleanupPaths: [],
+  cleanupWorktrees: [],
   backups: {
     everyHours: 24,
     keepLatest: 3,

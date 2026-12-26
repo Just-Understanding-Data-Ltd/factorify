@@ -78,12 +78,18 @@ const completions = (cp: { readonly sent: (operation: string) => ReadonlyArray<S
 describe("createWorker", () => {
   it("registers what it can do and works until it is stopped", async () => {
     const { cp, started, stop } = await shift({ options: { capabilities: ["editor", "gpu"] } });
-    expect(started).toMatchObject({ workerId: "worker-desk-kitchen", workflows: ["tea@1"], queues: ["agent=1@provider", "gpu=1@gpu"], capabilities: ["editor"] });
+    expect(started).toMatchObject({ workerId: "worker-desk-kitchen", workflows: ["tea@1"], queues: ["agent=1@provider", "gpu=1@gpu"], capabilities: ["editor", "machine:desk.local"] });
     expect(cp.sent("register")).toMatchObject([
-      { workerId: "worker-desk-kitchen", name: "Kitchen", capabilities: ["agent", "gpu", "editor"], maxConcurrency: 2, workflows: ["tea@1", "factorify-gepa@1"] },
+      {
+        workerId: "worker-desk-kitchen",
+        name: "Kitchen",
+        capabilities: ["agent", "gpu", "editor", "machine:desk.local"],
+        maxConcurrency: 2,
+        workflows: ["tea@1", "factorify-gepa@1", "factorify-disk-cleanup@1", "factorify-worktree-cleanup@1"],
+      },
     ]);
     expect(cp.calls.every(({ auth }) => auth === "Bearer secret")).toBe(true);
-    await vi.waitFor(() => expect(cp.sent("claim")).toContainEqual(expect.objectContaining({ available: ["agent", "gpu", "editor"] })));
+    await vi.waitFor(() => expect(cp.sent("claim")).toContainEqual(expect.objectContaining({ available: ["agent", "gpu", "editor", "machine:desk.local"] })));
     expect(cp.sent("heartbeat")[0]).toMatchObject({
       load: {
         queues: [
@@ -161,12 +167,12 @@ describe("createWorker", () => {
 
   it("registers the providers of media it has a key for, and no others", async () => {
     const { cp, started, stop } = await shift({ options: { media: [...mediaFromEnv({ ELEVENLABS_API_KEY: "sk-secret" }), fakeMedia()] } });
-    expect(started?.capabilities).toEqual(["media:elevenlabs", "media:fake"]);
-    expect(cp.sent("register")).toMatchObject([{ capabilities: ["agent", "gpu", "media:elevenlabs", "media:fake"] }]);
+    expect(started?.capabilities).toEqual(["machine:desk.local", "media:elevenlabs", "media:fake"]);
+    expect(cp.sent("register")).toMatchObject([{ capabilities: ["agent", "gpu", "machine:desk.local", "media:elevenlabs", "media:fake"] }]);
     expect(JSON.stringify(cp.calls)).not.toContain("sk-secret");
     await stop();
     const without = await shift({});
-    expect(without.started?.capabilities).toEqual([]);
+    expect(without.started?.capabilities).toEqual(["machine:desk.local"]);
     await without.stop();
   });
 
@@ -185,7 +191,7 @@ describe("createWorker", () => {
     await until(() => expect(cp.sent("register")).toHaveLength(2));
     const [first, second] = cp.sent("register");
     expect(first).not.toHaveProperty("refresh");
-    expect(second).toMatchObject({ capabilities: ["agent", "gpu", "agent:router"], refresh: true, version: codeVersion() });
+    expect(second).toMatchObject({ capabilities: ["agent", "gpu", "machine:desk.local", "agent:router"], refresh: true, version: codeVersion() });
     await stop();
   });
 
@@ -194,7 +200,7 @@ describe("createWorker", () => {
     const answers = (operation: string) =>
       operation === "providers" ? { body: { providers: [{ providerId: "claude", protocol: "claude-agent-rpc", enabled: false, binaryPath: null, updatedAt: "1" }] } } : undefined;
     const queues = { agent: 1, "agent:claude": 1 };
-    for (const [capabilities, offered] of [[[], ["agent"]], [["agent:claude"], ["agent", "agent:claude"]]] as const) {
+    for (const [capabilities, offered] of [[[], ["agent", "machine:desk.local"]], [["agent:claude"], ["agent", "agent:claude", "machine:desk.local"]]] as const) {
       const { cp, stop, until } = await shift({ answers, options: { queues, capabilities } });
       expect(cp.sent("register")).toMatchObject([{ capabilities: offered }]);
       await until(() => expect(cp.sent("claim").at(-1)).toMatchObject({ available: offered }));
@@ -286,8 +292,8 @@ describe("a run of a typed workflow", () => {
     });
     await until(() => expect([...running]).toEqual(["run_a", "run_b"]));
     expect(cp.sent("claim").slice(0, 2)).toMatchObject([
-      { available: ["agent", "gpu"] },
-      { available: ["agent"] },
+      { available: ["agent", "gpu", "machine:desk.local"] },
+      { available: ["agent", "machine:desk.local"] },
     ]);
   });
 

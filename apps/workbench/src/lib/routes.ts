@@ -75,6 +75,7 @@ export const WorkbenchRoute = Route.union({
   }),
   Approvals: Route.make("/settings/approvals"),
   Providers: Route.make("/settings/providers", { search: { provider: optStr } }),
+  Cleanup: Route.make("/settings/cleanup"),
   Audit: Route.make("/audit", {
     search: {
       ...TABLE_URL_SEARCH_FIELDS,

@@ -204,6 +204,16 @@
                             }
                           ]
                         },
+                        "diskTotalGb": {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "unready": {
                           "anyOf": [
                             {
@@ -493,6 +503,16 @@
                     ]
                   },
                   "gpuMemoryTotalGb": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "diskTotalGb": {
                     "anyOf": [
                       {
                         "type": "number"
@@ -14281,7 +14301,9 @@
               "local_files_moved",
               "run_attempt_closed",
               "replay_diverged",
-              "run_stage_stopped"
+              "run_stage_stopped",
+              "disk_cleanup_ended",
+              "worktree_cleanup_ended"
             ]
           },
           "occurredAt": {
@@ -17298,6 +17320,197 @@
                 ],
                 "additionalProperties": true
               },
+              "cleanup": {
+                "type": "object",
+                "properties": {
+                  "remove": {
+                    "type": "string",
+                    "enum": [
+                      "always",
+                      "when_asked",
+                      "never"
+                    ]
+                  },
+                  "everyHours": {
+                    "type": "number"
+                  },
+                  "minFreeGb": {
+                    "type": "number"
+                  },
+                  "minFreePct": {
+                    "type": "number"
+                  },
+                  "targetFreeGb": {
+                    "type": "number"
+                  },
+                  "targetFreePct": {
+                    "type": "number"
+                  },
+                  "runFoldersUnchangedDays": {
+                    "type": "number"
+                  },
+                  "runFoldersUnchangedDaysWhenLow": {
+                    "type": "number"
+                  },
+                  "worktreesEveryHours": {
+                    "type": "number"
+                  },
+                  "lowSpaceEveryMinutes": {
+                    "type": "number"
+                  },
+                  "lowSpacePasses": {
+                    "type": "number"
+                  },
+                  "planMinutes": {
+                    "type": "number"
+                  },
+                  "entriesPerPlace": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "remove",
+                  "everyHours",
+                  "minFreeGb",
+                  "minFreePct",
+                  "targetFreeGb",
+                  "targetFreePct",
+                  "runFoldersUnchangedDays",
+                  "runFoldersUnchangedDaysWhenLow",
+                  "worktreesEveryHours",
+                  "lowSpaceEveryMinutes",
+                  "lowSpacePasses",
+                  "planMinutes",
+                  "entriesPerPlace"
+                ],
+                "additionalProperties": true
+              },
+              "cleanupPaths": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "root": {
+                      "type": "string"
+                    },
+                    "hosts": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "unitDepth": {
+                      "type": "number"
+                    },
+                    "names": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "unchangedDays": {
+                      "type": "number"
+                    },
+                    "unchangedDaysWhenLow": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "keepMarkers": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "root",
+                    "hosts",
+                    "unitDepth",
+                    "names",
+                    "unchangedDays",
+                    "unchangedDaysWhenLow",
+                    "keepMarkers"
+                  ],
+                  "additionalProperties": true
+                }
+              },
+              "cleanupWorktrees": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "repo": {
+                      "type": "string"
+                    },
+                    "hosts": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "remote": {
+                      "type": "string"
+                    },
+                    "defaultBranch": {
+                      "type": "string"
+                    },
+                    "mergedBy": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "tip",
+                          "content"
+                        ]
+                      }
+                    },
+                    "fetch": {
+                      "type": "boolean"
+                    },
+                    "minAgeHours": {
+                      "type": "number"
+                    },
+                    "unchangedDays": {
+                      "type": "number"
+                    },
+                    "ignoredMayGo": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "inside": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "repo",
+                    "hosts",
+                    "remote",
+                    "defaultBranch",
+                    "mergedBy",
+                    "fetch",
+                    "minAgeHours",
+                    "unchangedDays",
+                    "ignoredMayGo",
+                    "inside"
+                  ],
+                  "additionalProperties": true
+                }
+              },
               "backups": {
                 "type": "object",
                 "properties": {
@@ -17635,6 +17848,9 @@
             },
             "required": [
               "storage",
+              "cleanup",
+              "cleanupPaths",
+              "cleanupWorktrees",
               "backups",
               "spend",
               "alerts",
@@ -20435,6 +20651,1067 @@
         },
         "required": [
           "ok"
+        ],
+        "additionalProperties": true
+      },
+      "CleanupsGetOutput": {
+        "type": "object",
+        "properties": {
+          "settings": {
+            "type": "object",
+            "properties": {
+              "remove": {
+                "type": "string",
+                "enum": [
+                  "always",
+                  "when_asked",
+                  "never"
+                ]
+              },
+              "everyHours": {
+                "type": "number"
+              },
+              "minFreeGb": {
+                "type": "number"
+              },
+              "minFreePct": {
+                "type": "number"
+              },
+              "targetFreeGb": {
+                "type": "number"
+              },
+              "targetFreePct": {
+                "type": "number"
+              },
+              "runFoldersUnchangedDays": {
+                "type": "number"
+              },
+              "runFoldersUnchangedDaysWhenLow": {
+                "type": "number"
+              },
+              "worktreesEveryHours": {
+                "type": "number"
+              },
+              "lowSpaceEveryMinutes": {
+                "type": "number"
+              },
+              "lowSpacePasses": {
+                "type": "number"
+              },
+              "planMinutes": {
+                "type": "number"
+              },
+              "entriesPerPlace": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "remove",
+              "everyHours",
+              "minFreeGb",
+              "minFreePct",
+              "targetFreeGb",
+              "targetFreePct",
+              "runFoldersUnchangedDays",
+              "runFoldersUnchangedDaysWhenLow",
+              "worktreesEveryHours",
+              "lowSpaceEveryMinutes",
+              "lowSpacePasses",
+              "planMinutes",
+              "entriesPerPlace"
+            ],
+            "additionalProperties": true
+          },
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "root": {
+                  "type": "string"
+                },
+                "hosts": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "unitDepth": {
+                  "type": "number"
+                },
+                "names": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "unchangedDays": {
+                  "type": "number"
+                },
+                "unchangedDaysWhenLow": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "keepMarkers": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "name",
+                "root",
+                "hosts",
+                "unitDepth",
+                "names",
+                "unchangedDays",
+                "unchangedDaysWhenLow",
+                "keepMarkers"
+              ],
+              "additionalProperties": true
+            }
+          },
+          "worktrees": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "repo": {
+                  "type": "string"
+                },
+                "hosts": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "remote": {
+                  "type": "string"
+                },
+                "defaultBranch": {
+                  "type": "string"
+                },
+                "mergedBy": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "tip",
+                      "content"
+                    ]
+                  }
+                },
+                "fetch": {
+                  "type": "boolean"
+                },
+                "minAgeHours": {
+                  "type": "number"
+                },
+                "unchangedDays": {
+                  "type": "number"
+                },
+                "ignoredMayGo": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "inside": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "repo",
+                "hosts",
+                "remote",
+                "defaultBranch",
+                "mergedBy",
+                "fetch",
+                "minAgeHours",
+                "unchangedDays",
+                "ignoredMayGo",
+                "inside"
+              ],
+              "additionalProperties": true
+            }
+          },
+          "machines": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "host": {
+                  "type": "string"
+                },
+                "freeGb": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "What its disk had free when its worker last said. Null when that worker could not measure it."
+                },
+                "totalGb": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "isLow": {
+                  "type": "boolean",
+                  "description": "Whether space is low by min_free_gb and min_free_pct."
+                },
+                "underWay": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "runId": {
+                          "type": "string"
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "disk",
+                            "worktrees"
+                          ],
+                          "description": "What is cleaned up: the disk, by the folders of runs and [[cleanup_paths]], or the merged git worktrees of [[cleanup_worktrees]]."
+                        }
+                      },
+                      "required": [
+                        "runId",
+                        "kind"
+                      ],
+                      "additionalProperties": true
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The clean-up that works on it now."
+                },
+                "lastDisk": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "runId": {
+                          "type": "string"
+                        },
+                        "at": {
+                          "type": "string",
+                          "description": "When what it came to was written down."
+                        },
+                        "host": {
+                          "type": "string"
+                        },
+                        "trigger": {
+                          "type": "string",
+                          "enum": [
+                            "schedule",
+                            "low_space",
+                            "asked"
+                          ]
+                        },
+                        "status": {
+                          "type": "string"
+                        },
+                        "applied": {
+                          "type": "boolean"
+                        },
+                        "plannedCount": {
+                          "type": "number"
+                        },
+                        "plannedBytes": {
+                          "type": "number"
+                        },
+                        "removedCount": {
+                          "type": "number"
+                        },
+                        "removedBytes": {
+                          "type": "number"
+                        },
+                        "failed": {
+                          "type": "number"
+                        },
+                        "refused": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "why": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "freeBytesBefore": {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "freeBytesAfter": {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "kept": {
+                          "type": "string"
+                        },
+                        "firstLook": {
+                          "type": "string"
+                        },
+                        "firstLookOwed": {
+                          "type": "string"
+                        },
+                        "looked": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "runId",
+                        "at",
+                        "host",
+                        "trigger",
+                        "status",
+                        "applied",
+                        "plannedCount",
+                        "plannedBytes",
+                        "removedCount",
+                        "removedBytes",
+                        "failed",
+                        "refused",
+                        "why",
+                        "freeBytesBefore",
+                        "freeBytesAfter",
+                        "kept",
+                        "firstLook",
+                        "firstLookOwed",
+                        "looked"
+                      ],
+                      "additionalProperties": true
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "lastWorktrees": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "runId": {
+                          "type": "string"
+                        },
+                        "at": {
+                          "type": "string",
+                          "description": "When what it came to was written down."
+                        },
+                        "host": {
+                          "type": "string"
+                        },
+                        "trigger": {
+                          "type": "string",
+                          "enum": [
+                            "schedule",
+                            "low_space",
+                            "asked"
+                          ]
+                        },
+                        "status": {
+                          "type": "string"
+                        },
+                        "applied": {
+                          "type": "boolean"
+                        },
+                        "plannedCount": {
+                          "type": "number"
+                        },
+                        "plannedBytes": {
+                          "type": "number"
+                        },
+                        "removedCount": {
+                          "type": "number"
+                        },
+                        "removedBytes": {
+                          "type": "number"
+                        },
+                        "failed": {
+                          "type": "number"
+                        },
+                        "refused": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "why": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "freeBytesBefore": {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "freeBytesAfter": {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "kept": {
+                          "type": "string"
+                        },
+                        "firstLook": {
+                          "type": "string"
+                        },
+                        "firstLookOwed": {
+                          "type": "string"
+                        },
+                        "looked": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "runId",
+                        "at",
+                        "host",
+                        "trigger",
+                        "status",
+                        "applied",
+                        "plannedCount",
+                        "plannedBytes",
+                        "removedCount",
+                        "removedBytes",
+                        "failed",
+                        "refused",
+                        "why",
+                        "freeBytesBefore",
+                        "freeBytesAfter",
+                        "kept",
+                        "firstLook",
+                        "firstLookOwed",
+                        "looked"
+                      ],
+                      "additionalProperties": true
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "host",
+                "freeGb",
+                "totalGb",
+                "isLow",
+                "underWay",
+                "lastDisk",
+                "lastWorktrees"
+              ],
+              "additionalProperties": true
+            },
+            "description": "Every machine whose worker is online and can clean it up."
+          }
+        },
+        "required": [
+          "settings",
+          "paths",
+          "worktrees",
+          "machines"
+        ],
+        "additionalProperties": true
+      },
+      "CleanupsStartInput": {
+        "type": "object",
+        "properties": {
+          "host": {
+            "description": "The machine, by the host name its worker gives.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "kind": {
+            "description": "What is cleaned up: the disk, by the folders of runs and [[cleanup_paths]], or the merged git worktrees of [[cleanup_worktrees]].",
+            "type": "string",
+            "enum": [
+              "disk",
+              "worktrees"
+            ]
+          },
+          "apply": {
+            "description": "Remove what may go, and not only plan. Off unless given.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "host",
+          "kind"
+        ]
+      },
+      "CleanupsStartOutput": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string"
+          },
+          "host": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "disk",
+              "worktrees"
+            ],
+            "description": "What is cleaned up: the disk, by the folders of runs and [[cleanup_paths]], or the merged git worktrees of [[cleanup_worktrees]]."
+          },
+          "apply": {
+            "type": "boolean"
+          },
+          "notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it may wait."
+          }
+        },
+        "required": [
+          "runId",
+          "host",
+          "kind",
+          "apply",
+          "notice"
+        ],
+        "additionalProperties": true
+      },
+      "CleanupsSetSettingsInput": {
+        "type": "object",
+        "properties": {
+          "remove": {
+            "type": "string",
+            "enum": [
+              "always",
+              "when_asked",
+              "never"
+            ]
+          },
+          "everyHours": {
+            "type": "number"
+          },
+          "minFreeGb": {
+            "type": "number"
+          },
+          "minFreePct": {
+            "type": "number"
+          },
+          "targetFreeGb": {
+            "type": "number"
+          },
+          "targetFreePct": {
+            "type": "number"
+          },
+          "runFoldersUnchangedDays": {
+            "type": "number"
+          },
+          "runFoldersUnchangedDaysWhenLow": {
+            "type": "number"
+          },
+          "worktreesEveryHours": {
+            "type": "number"
+          },
+          "lowSpaceEveryMinutes": {
+            "type": "number"
+          },
+          "lowSpacePasses": {
+            "type": "number"
+          },
+          "planMinutes": {
+            "type": "number"
+          },
+          "entriesPerPlace": {
+            "type": "number"
+          }
+        },
+        "required": []
+      },
+      "CleanupsSetSettingsOutput": {
+        "type": "object",
+        "properties": {
+          "remove": {
+            "type": "string",
+            "enum": [
+              "always",
+              "when_asked",
+              "never"
+            ]
+          },
+          "everyHours": {
+            "type": "number"
+          },
+          "minFreeGb": {
+            "type": "number"
+          },
+          "minFreePct": {
+            "type": "number"
+          },
+          "targetFreeGb": {
+            "type": "number"
+          },
+          "targetFreePct": {
+            "type": "number"
+          },
+          "runFoldersUnchangedDays": {
+            "type": "number"
+          },
+          "runFoldersUnchangedDaysWhenLow": {
+            "type": "number"
+          },
+          "worktreesEveryHours": {
+            "type": "number"
+          },
+          "lowSpaceEveryMinutes": {
+            "type": "number"
+          },
+          "lowSpacePasses": {
+            "type": "number"
+          },
+          "planMinutes": {
+            "type": "number"
+          },
+          "entriesPerPlace": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "remove",
+          "everyHours",
+          "minFreeGb",
+          "minFreePct",
+          "targetFreeGb",
+          "targetFreePct",
+          "runFoldersUnchangedDays",
+          "runFoldersUnchangedDaysWhenLow",
+          "worktreesEveryHours",
+          "lowSpaceEveryMinutes",
+          "lowSpacePasses",
+          "planMinutes",
+          "entriesPerPlace"
+        ],
+        "additionalProperties": true
+      },
+      "CleanupsPutPathInput": {
+        "type": "object",
+        "properties": {
+          "root": {
+            "description": "Absolute, or in the home folder of the machine as ~/.",
+            "type": "string"
+          },
+          "hosts": {
+            "description": "The machines it holds for, by their host names, or [\"*\"] for every one.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "unitDepth": {
+            "description": "Each entry this many levels below the root is one place, which goes whole. 1 unless given.",
+            "type": "number"
+          },
+          "names": {
+            "description": "Patterns with * and ? that the name of a place must match. [\"*\"] unless given.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "unchangedDays": {
+            "description": "A place goes once nothing in it changed for this many days.",
+            "type": "number"
+          },
+          "unchangedDaysWhenLow": {
+            "description": "Sooner, while space is low. Null or left out waits as long as ever.",
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "keepMarkers": {
+            "description": "File names that keep a place, besides KEEP.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "root",
+          "hosts",
+          "unchangedDays"
+        ]
+      },
+      "CleanupsPutPathOutput": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "root": {
+            "type": "string"
+          },
+          "hosts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "unitDepth": {
+            "type": "number"
+          },
+          "names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "unchangedDays": {
+            "type": "number"
+          },
+          "unchangedDaysWhenLow": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "keepMarkers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "name",
+          "root",
+          "hosts",
+          "unitDepth",
+          "names",
+          "unchangedDays",
+          "unchangedDaysWhenLow",
+          "keepMarkers"
+        ],
+        "additionalProperties": true
+      },
+      "CleanupsRemovePathOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": true
+      },
+      "CleanupsPutWorktreesInput": {
+        "type": "object",
+        "properties": {
+          "repo": {
+            "description": "The repository's main checkout: absolute, or ~/.",
+            "type": "string"
+          },
+          "hosts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "remote": {
+            "description": "\"origin\" unless given.",
+            "type": "string"
+          },
+          "defaultBranch": {
+            "description": "What a branch must be merged into. Empty or left out asks the remote.",
+            "type": "string"
+          },
+          "mergedBy": {
+            "description": "\"tip\": its last commit is there; \"content\": all of its changes are, as after a squash merge. Both unless given.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "tip",
+                "content"
+              ]
+            }
+          },
+          "fetch": {
+            "description": "Fetch from the remote first. Off unless given.",
+            "type": "boolean"
+          },
+          "minAgeHours": {
+            "description": "24 unless given.",
+            "type": "number"
+          },
+          "unchangedDays": {
+            "description": "3 unless given.",
+            "type": "number"
+          },
+          "ignoredMayGo": {
+            "description": "Ignored files and folders that may go with a worktree. Those that are made again by a command, unless given.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "inside": {
+            "description": "Only worktrees in these folders, when given.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "repo",
+          "hosts"
+        ]
+      },
+      "CleanupsPutWorktreesOutput": {
+        "type": "object",
+        "properties": {
+          "repo": {
+            "type": "string"
+          },
+          "hosts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "remote": {
+            "type": "string"
+          },
+          "defaultBranch": {
+            "type": "string"
+          },
+          "mergedBy": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "tip",
+                "content"
+              ]
+            }
+          },
+          "fetch": {
+            "type": "boolean"
+          },
+          "minAgeHours": {
+            "type": "number"
+          },
+          "unchangedDays": {
+            "type": "number"
+          },
+          "ignoredMayGo": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "inside": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "repo",
+          "hosts",
+          "remote",
+          "defaultBranch",
+          "mergedBy",
+          "fetch",
+          "minAgeHours",
+          "unchangedDays",
+          "ignoredMayGo",
+          "inside"
+        ],
+        "additionalProperties": true
+      },
+      "CleanupsRemoveWorktreesOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": true
+      },
+      "CleanupsCheckRunsInput": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "description": "The clean-up that asks.",
+            "type": "string"
+          },
+          "attempt": {
+            "type": "number"
+          },
+          "runIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 2000
+          }
+        },
+        "required": [
+          "runId",
+          "attempt",
+          "runIds"
+        ]
+      },
+      "CleanupsCheckRunsOutput": {
+        "type": "object",
+        "properties": {
+          "settled": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "settled"
+        ],
+        "additionalProperties": true
+      },
+      "CleanupsCheckRemovalInput": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "description": "The clean-up that asks.",
+            "type": "string"
+          },
+          "attempt": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "runId",
+          "attempt"
+        ]
+      },
+      "CleanupsCheckRemovalOutput": {
+        "type": "object",
+        "properties": {
+          "mayRemove": {
+            "type": "boolean",
+            "description": "Whether remove under [cleanup] still lets it remove."
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The fingerprints of the rules that config.toml has for its machine now."
+          },
+          "at": {
+            "type": "string",
+            "description": "The time of the control plane."
+          }
+        },
+        "required": [
+          "mayRemove",
+          "rules",
+          "at"
         ],
         "additionalProperties": true
       },
@@ -31185,6 +32462,463 @@
           },
           "409": {
             "description": "The worker does not hold this launch, a person has ended it, or how the factory stands does not allow it"
+          }
+        }
+      }
+    },
+    "/v1/cleanups": {
+      "get": {
+        "tags": [
+          "Sessions, Bandits & Admin"
+        ],
+        "summary": "Read the clean-up settings of config.toml, and for each machine what its disk has free and what its last clean-ups came to.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CleanupsGetOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Sessions, Bandits & Admin"
+        ],
+        "summary": "Clean up a machine now: it plans first, and with apply also removes what may go.",
+        "description": "Without apply it only says what it would remove and why the rest stays. Apply is refused while remove = \"never\" under [cleanup]. One clean-up at a time works on a machine, so one that is under way is answered instead. It waits until a worker on the machine takes it. Follow it with `pnpm factorify cp runs.entries --runId <runId>`. For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CleanupsStartInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CleanupsStartOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          },
+          "409": {
+            "description": "A clean-up of that machine is under way; its run is named"
+          }
+        }
+      }
+    },
+    "/v1/cleanups/settings": {
+      "put": {
+        "tags": [
+          "Sessions, Bandits & Admin"
+        ],
+        "summary": "Change the [cleanup] settings in config.toml, for the next clean-up on.",
+        "description": "What is left out stays as it is. A value that config.toml would not take as it is, such as one beyond its range, is refused, and the answer says what config.toml would use instead. If the file cannot be written, nothing changes. For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CleanupsSetSettingsInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CleanupsSetSettingsOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          }
+        }
+      }
+    },
+    "/v1/cleanups/paths/{name}": {
+      "put": {
+        "tags": [
+          "Sessions, Bandits & Admin"
+        ],
+        "summary": "Add a folder whose contents may go to config.toml, as [[cleanup_paths]], or change the one of that name.",
+        "description": "Its first clean-up that starts by itself only plans, so that you can see what it would remove. What would make config.toml warn, such as a root that is the home folder, is refused. The worker checks again where the root really leads, and keeps away from system folders, home folders and Factorify's own. For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CleanupsPutPathInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CleanupsPutPathOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Sessions, Bandits & Admin"
+        ],
+        "summary": "Take a folder out of the clean-ups, by the name it has in config.toml.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CleanupsRemovePathOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "No [[cleanup_paths]] block has that name"
+          }
+        }
+      }
+    },
+    "/v1/cleanups/worktrees": {
+      "put": {
+        "tags": [
+          "Sessions, Bandits & Admin"
+        ],
+        "summary": "Add a git repository whose merged worktrees may go to config.toml, as [[cleanup_worktrees]], or change the one for it.",
+        "description": "A worktree goes only when git status is clean, every ignored file in it is one that ignoredMayGo names, all of its branch is on the remote, and the branch is merged by mergedBy. git itself removes it, without --force, and no branch is deleted. For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CleanupsPutWorktreesInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CleanupsPutWorktreesOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Sessions, Bandits & Admin"
+        ],
+        "summary": "Take a git repository out of the clean-ups of worktrees.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "repo",
+            "in": "query",
+            "required": true,
+            "description": "The repository's main checkout, as config.toml names it.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CleanupsRemoveWorktreesOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "No [[cleanup_worktrees]] block is for that repository"
+          }
+        }
+      }
+    },
+    "/v1/workers/{workerId}/cleanups/check-runs": {
+      "post": {
+        "tags": [
+          "Sessions, Bandits & Admin"
+        ],
+        "summary": "Of the runs whose folders a clean-up found, name those whose folders may go: over with all of their tree, or unknown to this control plane.",
+        "description": "For the worker that holds the clean-up. A run whose id differs from another's only in case shares its folder on some disks, and stays. Needs the worker Bearer token.",
+        "security": [
+          {
+            "workerBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CleanupsCheckRunsInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CleanupsCheckRunsOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          },
+          "409": {
+            "description": "The worker does not hold this clean-up, or a person has stopped it"
+          }
+        }
+      }
+    },
+    "/v1/workers/{workerId}/cleanups/check-removal": {
+      "post": {
+        "tags": [
+          "Sessions, Bandits & Admin"
+        ],
+        "summary": "Say whether the clean-up that a worker holds may still remove, which of its rules still stand, and the time of the control plane.",
+        "description": "For the worker that holds the clean-up, when it plans and before each batch. `rules` are the fingerprints of the rules that config.toml has for its machine now: what a rule that changed or went since the clean-up started planned stays. A worker whose clock is more than 10 minutes off `at` plans and removes nothing. Needs the worker Bearer token.",
+        "security": [
+          {
+            "workerBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CleanupsCheckRemovalInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CleanupsCheckRemovalOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          },
+          "409": {
+            "description": "The worker does not hold this clean-up, or a person has stopped it"
           }
         }
       }

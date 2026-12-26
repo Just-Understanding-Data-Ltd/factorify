@@ -1,6 +1,20 @@
 import {
+  CLEANUP_PATHS,
+  CLEANUP_TABLE,
+  CLEANUP_WORKTREES,
+  cleanupSettingLines,
+  readCleanupSettings,
+  renderCleanupPathBlock,
+  renderCleanupTable,
+  renderCleanupTables,
+  renderCleanupWorktreesBlock,
+} from "./cleanup-toml.ts";
+import {
   defaultFactorifyConfig,
   LEASE_TTL_MAX_SEC,
+  type CleanupPathConfig,
+  type CleanupSettings,
+  type CleanupWorktreesConfig,
   type FactorifyConfig,
   type ConfigWarning,
   type FactorifyMachine,
@@ -107,8 +121,11 @@ export const renderDocumentedConfigToml = (
     "# deleted only once R2 has given back the same bytes, and stays reachable at the same address.",
     `move_local_files_to_r2 = ${cfg.storage.moveLocalFilesToR2}`,
     `local_files_max_age_days = ${cfg.storage.localFilesMaxAgeDays}`,
-    "# Below this much free disk, files of closed runs move whatever their age. 0 looks at age alone.",
+    "# Below this much free disk, files of closed runs move whatever their age. 0 looks at age alone. What each machine",
+    "# removes when its own disk fills up is set in [cleanup], apart from this.",
     `local_files_min_free_gb = ${cfg.storage.localFilesMinFreeGb}`,
+    "",
+    renderCleanupTables(cfg),
     "",
     "[backups]",
     "# Needs R2: a checked copy of the database goes there this often, counted from the last one, from 1 hour to 168",
@@ -291,6 +308,8 @@ export const readFactorifyConfigToml = (tomlText: string): ReadConfig => {
     providerLines.set(id, block.lineOf("id") ?? 1);
   }
 
+  const cleanupSettings = readCleanupSettings(toml, base);
+
   // 0 s makes a requeued run claimable at once.
   const retryInitialSec = ry.number("initial_interval_sec", base.retry.initialIntervalSec, between(0, 86_400));
 
@@ -305,6 +324,7 @@ export const readFactorifyConfigToml = (tomlText: string): ReadConfig => {
       localFilesMaxAgeDays: st.number("local_files_max_age_days", base.storage.localFilesMaxAgeDays, between(1, 3650)),
       localFilesMinFreeGb: st.number("local_files_min_free_gb", base.storage.localFilesMinFreeGb, between(0)),
     },
+    ...cleanupSettings,
     backups: {
       // Each one copies and uploads the whole database, so an hour is the shortest wait.
       everyHours: bk.number("every_hours", base.backups.everyHours, (hours) => (hours > 0 ? wholeBetween(1, 168)(hours) : 0)),
@@ -394,8 +414,9 @@ const withTables = (toml: string, tables: string, eol: string): string => {
   return `${kept.length > 0 ? kept + eol + eol : ""}${tables.replaceAll("\n", eol)}${eol}`;
 };
 
-const setInPacingTable = (toml: string, key: string, value: string, eol: string): string => {
-  const tables = scanToml(toml).tables.filter(({ name, isListed }) => name === PACING_TABLE && !isListed);
+/** One setting of a [table] changed in its line, or added under the table's first header. */
+const setInTable = (toml: string, tableName: string, key: string, value: string, eol: string): string => {
+  const tables = scanToml(toml).tables.filter(({ name, isListed }) => name === tableName && !isListed);
   // Of a setting that is written more than once, the last one counts.
   const written = tables.flatMap(({ settings }) => settings.filter((setting) => setting.key === key)).at(-1);
   const [table] = tables;
@@ -425,15 +446,18 @@ export const setProviderPacingInConfigToml = (
     );
     return { toml, ...readFactorifyConfigToml(toml) };
   }
-  let toml = setInPacingTable(existingToml, "enabled", String(enabled), eol);
-  if (reserve !== undefined) toml = setInPacingTable(toml, "reserve_floor_pct", String(reserve), eol);
+  let toml = setInTable(existingToml, PACING_TABLE, "enabled", String(enabled), eol);
+  if (reserve !== undefined) toml = setInTable(toml, PACING_TABLE, "reserve_floor_pct", String(reserve), eol);
   return { toml, ...readFactorifyConfigToml(toml) };
 };
 
-const idOf = ({ settings }: TomlTable): string | undefined => {
-  const id = settings.filter(({ key }) => key === "id").at(-1)?.value;
-  return typeof id === "string" ? id.trim() : undefined;
+/** The text that counts for a setting of a block. */
+const textOf = ({ settings }: TomlTable, key: string): string | undefined => {
+  const value = settings.filter((setting) => setting.key === key).at(-1)?.value;
+  return typeof value === "string" ? value.trim() : undefined;
 };
+
+const idOf = (table: TomlTable): string | undefined => textOf(table, "id");
 
 /**
  * Adds or updates a [[queues]] entry in an existing config.toml. Only the matching [[queues]]
@@ -505,16 +529,82 @@ export const setStopAtReserveInConfigToml = (existingToml: string, id: string, s
   return reading(lines.join(eol));
 };
 
-/** Takes out the block of a provider that was removed. */
-export const removeProviderFromConfigToml = (existingToml: string, id: string): { readonly toml: string } & ReadConfig => {
-  const block = providerBlockIn(existingToml, id);
-  if (!block) return reading(existingToml);
-  const lines = existingToml.split(/\r?\n/);
+/** The text without a block, and without `below` when that is the line under it. */
+const withoutBlock = (toml: string, block: TomlTable, below?: string): string => {
+  const lines = toml.split(/\r?\n/);
   const rest = lines.slice(block.lastLine);
-  if (rest[0] === NO_OWN_RESERVE) rest.shift();
+  if (below !== undefined && rest[0] === below) rest.shift();
   if (rest.length > 1 && rest[0] === "") rest.shift();
   const before = lines.slice(0, block.line - 1);
   // It stood last, so the empty line above it goes as well.
   if (rest.every((line) => line === "")) while (before.at(-1) === "") before.pop();
-  return reading([...before, ...rest].join(eolOf(existingToml)));
+  return [...before, ...rest].join(eolOf(toml));
 };
+
+/** Takes out the block of a provider that was removed. */
+export const removeProviderFromConfigToml = (existingToml: string, id: string): { readonly toml: string } & ReadConfig => {
+  const block = providerBlockIn(existingToml, id);
+  return reading(block ? withoutBlock(existingToml, block, NO_OWN_RESERVE) : existingToml);
+};
+
+/**
+ * Changes the [cleanup] settings that are given, each within its range. Only their lines change, or [cleanup] is added
+ * with them, so comments, other settings and other tables are kept.
+ */
+export const setCleanupInConfigToml = (existingToml: string, change: Partial<CleanupSettings>): { readonly toml: string } & ReadConfig => {
+  const eol = eolOf(existingToml);
+  const lines = cleanupSettingLines(change);
+  if (!scanToml(existingToml).tables.some(({ name, isListed }) => name === CLEANUP_TABLE && !isListed)) {
+    const { config } = reading(`[${CLEANUP_TABLE}]\n${lines.map(([key, value]) => `${key} = ${value}`).join("\n")}`);
+    return reading(withTables(existingToml, renderCleanupTable(config.cleanup), eol));
+  }
+  return reading(lines.reduce((toml, [key, value]) => setInTable(toml, CLEANUP_TABLE, key, value, eol), existingToml));
+};
+
+/** The blocks of a list whose `key` says `value`, in the order of the file. */
+const blocksOf = (toml: string, header: string, key: string, value: string): ReadonlyArray<TomlTable> =>
+  scanToml(toml).tables.filter((table) => table.name === header && table.isListed && textOf(table, key) === value);
+
+/** Puts a block in place of the one that counts for its key, or under the last block of its list, or at the end. */
+const putBlock = (existingToml: string, { header, key, value, block }: { readonly header: string; readonly key: string; readonly value: string; readonly block: string }) => {
+  const eol = eolOf(existingToml);
+  const lines = existingToml.split(/\r?\n/);
+  const written = block.replaceAll("\n", eol);
+  const counts = blocksOf(existingToml, header, key, value).at(-1);
+  if (counts) return reading([...lines.slice(0, counts.line - 1), written, ...lines.slice(counts.lastLine)].join(eol));
+  const last = scanToml(existingToml).tables.filter((table) => table.name === header && table.isListed).at(-1);
+  if (last) return reading([...lines.slice(0, last.lastLine), "", written, ...lines.slice(last.lastLine)].join(eol));
+  return reading(withTables(existingToml, block, eol));
+};
+
+/** Takes out every block of a list whose `key` says `value`, so that none of them counts again. */
+const removeBlocks = (existingToml: string, header: string, key: string, value: string) =>
+  reading(blocksOf(existingToml, header, key, value).reduceRight((toml, block) => withoutBlock(toml, block), existingToml));
+
+/** Adds the [[cleanup_paths]] block of a path, or puts it in place of the one with its name. */
+export const putCleanupPathInConfigToml = (existingToml: string, rule: CleanupPathConfig): { readonly toml: string } & ReadConfig =>
+  putBlock(existingToml, { header: CLEANUP_PATHS, key: "name", value: rule.name, block: renderCleanupPathBlock(rule) });
+
+/** Takes out the [[cleanup_paths]] blocks with this name. */
+export const removeCleanupPathFromConfigToml = (existingToml: string, name: string): { readonly toml: string } & ReadConfig =>
+  removeBlocks(existingToml, CLEANUP_PATHS, "name", name);
+
+/** Adds the [[cleanup_worktrees]] block of a repository, or puts it in place of the one for that repository. */
+export const putCleanupWorktreesInConfigToml = (existingToml: string, rule: CleanupWorktreesConfig): { readonly toml: string } & ReadConfig =>
+  putBlock(existingToml, { header: CLEANUP_WORKTREES, key: "repo", value: rule.repo, block: renderCleanupWorktreesBlock(rule) });
+
+/** Takes out the [[cleanup_worktrees]] blocks of this repository. */
+export const removeCleanupWorktreesFromConfigToml = (existingToml: string, repo: string): { readonly toml: string } & ReadConfig =>
+  removeBlocks(existingToml, CLEANUP_WORKTREES, "repo", repo);
+
+/** What config.toml would say of clean-up settings written there alone: nothing when all of them count as written. */
+const warningsOf = (text: string): ReadonlyArray<string> => readFactorifyConfigToml(text).warnings.map(({ message }) => message);
+
+/** Why [cleanup] with these settings would not count as written, so that the API refuses what the file would warn of. */
+export const cleanupSettingsWarnings = (cleanup: CleanupSettings): ReadonlyArray<string> => warningsOf(renderCleanupTable(cleanup));
+
+/** Why this [[cleanup_paths]] block would not count as written. */
+export const cleanupPathWarnings = (rule: CleanupPathConfig): ReadonlyArray<string> => warningsOf(renderCleanupPathBlock(rule));
+
+/** Why this [[cleanup_worktrees]] block would not count as written. */
+export const cleanupWorktreesWarnings = (rule: CleanupWorktreesConfig): ReadonlyArray<string> => warningsOf(renderCleanupWorktreesBlock(rule));

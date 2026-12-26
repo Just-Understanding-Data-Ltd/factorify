@@ -1,6 +1,6 @@
 /** The tools of a workflow's steps against a real control plane, with small programs for commands and agents. */
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "@effect/vitest";
 import { type ClaimSpendLimits, readWorkerQueues, type WorkerQueueSettings } from "@factorify/application/control-plane/worker";
@@ -17,7 +17,6 @@ import { makeControlPlaneClient } from "./client";
 import { machineFolder } from "./machine-share";
 import { makeQueueKeeper } from "./queue-keeper";
 import { makeOwedSpendStore } from "./owed-spend";
-import { SCRATCH_MAX_AGE_MS, sweepStaleScratch } from "./scratch-sweep";
 import { makeSpendLedger } from "./spend-ledger";
 import { makeStepHost } from "./step-host";
 import { askAgent as askAgentOf } from "./step-work";
@@ -102,20 +101,15 @@ const fakeClaude = (script = `printf '{"type":"result","session_id":"native-%s",
 };
 
 // @spec INV-DISPATCH-017
-it.effect("keeps the folder of a run whose next step has begun, however long the run waited before it", () => Effect.gen(function* () {
+it.effect("finds the folder of a run again for its next step, however long the run waited, and counts that step as a change of it", () => Effect.gen(function* () {
   const { step } = yield* claimed();
   const { folder } = yield* step("draft");
-  const sweep = () => sweepStaleScratch([dirname(dirname(folder))], SCRATCH_MAX_AGE_MS, Date.now());
-  const waited = () => {
-    const eightDaysAgo = Date.now() / 1000 - 8 * 86_400;
-    for (const path of [folder, dirname(folder)]) utimesSync(path, eightDaysAgo, eightDaysAgo);
-  };
-  waited();
+  const eightDaysAgo = Date.now() / 1000 - 8 * 86_400;
+  utimesSync(folder, eightDaysAgo, eightDaysAgo);
+  const started = Date.now();
   expect((yield* step("publish")).folder).toBe(folder);
-  expect(sweep()).toEqual([]);
-  expect(existsSync(folder)).toBe(true);
-  waited();
-  expect(sweep()).toEqual([dirname(folder)]);
+  // The clean-up of the machine goes by when anything in the folder last changed. Some disks keep whole seconds.
+  expect(statSync(folder).mtimeMs).toBeGreaterThanOrEqual(started - 1000);
 }));
 
 describe("asking an agent", { timeout: 30_000 }, () => {

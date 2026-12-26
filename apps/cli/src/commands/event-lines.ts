@@ -1,5 +1,5 @@
 /** What an event is to a person who follows runs, in a line. */
-import { counted, dollars, duration, endedBy, errorText, loweredBy, oneLine } from "@factorify/application/control-plane/schemas";
+import { counted, dollars, duration, endedBy, errorText, gigabytes, loweredBy, oneLine } from "@factorify/application/control-plane/schemas";
 import { Option } from "effect";
 import type { PlaneEvent } from "./event-feed";
 import { decodeNames } from "./json-text";
@@ -132,6 +132,16 @@ const OF_A_RUN: Readonly<Record<string, Line>> = {
   run_timed_out: () => "ran out of time",
 };
 
+/** What a clean-up of a machine came to, as the end of a sentence. */
+const cleanedUp = (event: PlaneEvent, what: string, hasBytes: boolean): string => {
+  const why = textIn(event, "why");
+  if (textIn(event, "status") !== "passed") return `did not finish${why === undefined ? "." : `: ${oneLine(why)}`}`;
+  if (textIn(event, "refused") !== undefined) return `removed nothing: ${oneLine(why ?? "")}`;
+  const [count, bytes] = event.payload["applied"] === true ? [numberIn(event, "removedCount"), numberIn(event, "removedBytes")] : [numberIn(event, "plannedCount"), numberIn(event, "plannedBytes")];
+  const size = hasBytes ? ` (${gigabytes(bytes)})` : "";
+  return event.payload["applied"] === true ? `removed ${counted(count, what)}${size}.` : `only planned: ${counted(count, what)}${size} could go.`;
+};
+
 /** What happens besides, as a sentence. */
 const OF_THE_REST: Readonly<Record<string, Line>> = {
   andon_triggered: (event) => `The queue "${event.queueId}" runs one at a time until one passes or waits for a person: ${counted(numberIn(event, "failures"), "run")} in a row failed with ${textIn(event, "signature")}.`,
@@ -157,6 +167,8 @@ const OF_THE_REST: Readonly<Record<string, Line>> = {
     return gone > 0 ? `${counted(gone, "worker")} went away.` : undefined;
   },
   backup_completed: () => "A copy of the database was saved.",
+  disk_cleanup_ended: (event) => `The clean-up of the disk of ${textIn(event, "host")} ${cleanedUp(event, "place", true)}`,
+  worktree_cleanup_ended: (event) => `The clean-up of the worktrees of ${textIn(event, "host")} ${cleanedUp(event, "worktree", false)}`,
 };
 
 export const RUN_EVENTS: ReadonlyArray<string> = Object.keys(OF_A_RUN);

@@ -97,7 +97,9 @@
         "local_files_moved",
         "run_attempt_closed",
         "replay_diverged",
-        "run_stage_stopped"
+        "run_stage_stopped",
+        "disk_cleanup_ended",
+        "worktree_cleanup_ended"
       ]
     },
     "occurredAt": {

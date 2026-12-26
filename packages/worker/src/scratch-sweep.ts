@@ -18,9 +18,9 @@ const newestMtimeMs = (path: string, depth: number): number => {
 };
 
 /**
- * Remove the runs' folders under each root that nothing has touched for maxAgeMs; nothing else
- * removes them. Loose files and missing roots are left alone. Returns the removed paths; a folder
- * that cannot be read or removed is skipped.
+ * Remove the folders under each root that nothing has touched for maxAgeMs, as a supervisor does with the folder of
+ * its looks. The folders of runs are the clean-up's. Loose files and missing roots are left alone. Returns the removed
+ * paths; a folder that cannot be read or removed is skipped.
  */
 export const sweepStaleScratch = (
   roots: ReadonlyArray<string>,

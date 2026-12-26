@@ -217,6 +217,15 @@ Each call about a run names it and the `attempt`, which is the `attempts` of the
 | `POST /v1/workers/{workerId}/supervision/record-change` | worker | Count a change of the factory's code that its supervisor is about to use, and read how many more it may use for this problem |
 | `POST /v1/workers/{workerId}/supervision/make-again` | worker | Send one run of the factory back to a step, which is done again with all that follows, also while its supervisor keeps the factory stopped |
 | `POST /v1/workers/{workerId}/supervision/tell` | worker | Put a message of a supervisor into the list of notifications |
+| `GET /v1/cleanups` | operator | Read the clean-up settings of config.toml, and for each machine what its disk has free and what its last clean-ups came to |
+| `POST /v1/cleanups` | operator | Clean up a machine now: it plans first, and with apply also removes what may go |
+| `PUT /v1/cleanups/settings` | operator | Change the [cleanup] settings in config.toml, for the next clean-up on |
+| `PUT /v1/cleanups/paths/{name}` | operator | Add a folder whose contents may go to config.toml, as [[cleanup_paths]], or change the one of that name |
+| `DELETE /v1/cleanups/paths/{name}` | operator | Take a folder out of the clean-ups, by the name it has in config.toml |
+| `PUT /v1/cleanups/worktrees` | operator | Add a git repository whose merged worktrees may go to config.toml, as [[cleanup_worktrees]], or change the one for it |
+| `DELETE /v1/cleanups/worktrees` | operator | Take a git repository out of the clean-ups of worktrees |
+| `POST /v1/workers/{workerId}/cleanups/check-runs` | worker | Of the runs whose folders a clean-up found, name those whose folders may go: over with all of their tree, or unknown to this control plane |
+| `POST /v1/workers/{workerId}/cleanups/check-removal` | worker | Say whether the clean-up that a worker holds may still remove, which of its rules still stand, and the time of the control plane |
 | `GET /v1/factories/{factoryId}/economics` | operator | Read what the work of a factory cost, split into making, rework, scrap and stopped runs, and what one good unit of it did |
 | `GET /v1/bandits` | operator | List the arms with how well each does, how sure that is, and which to retire, factory by factory |
 | `GET /v1/bandits/compare` | operator | Compare the measured scores of each two arms on the items that both have made, and how likely chance alone is to give that |

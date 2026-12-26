@@ -233,6 +233,9 @@ importers:
       '@domains/spend':
         specifier: workspace:*
         version: link:../domains/spend
+      '@factorify/cleanup':
+        specifier: workspace:*
+        version: link:../cleanup
       '@factorify/config':
         specifier: workspace:*
         version: link:../config
@@ -264,6 +267,15 @@ importers:
       '@factorify/testing':
         specifier: workspace:*
         version: link:../testing
+
+  packages/cleanup:
+    dependencies:
+      '@factorify/sdk':
+        specifier: workspace:*
+        version: link:../sdk
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
 
   packages/config:
     dependencies:
@@ -424,6 +436,9 @@ importers:
       '@domains/spend':
         specifier: workspace:*
         version: link:../spend
+      '@factorify/cleanup':
+        specifier: workspace:*
+        version: link:../../cleanup
       '@factorify/optimizer':
         specifier: workspace:*
         version: link:../../optimizer
@@ -846,6 +861,9 @@ importers:
       '@factorify/application':
         specifier: workspace:*
         version: link:../application
+      '@factorify/cleanup':
+        specifier: workspace:*
+        version: link:../cleanup
       '@factorify/config':
         specifier: workspace:*
         version: link:../config

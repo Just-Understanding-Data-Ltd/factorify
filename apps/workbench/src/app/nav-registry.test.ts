@@ -20,6 +20,7 @@ it("leads to each page by its address", () => {
     ["OpenAPI 3.1 JSON", "/v1/openapi.json"],
     ["Approvals", "/settings/approvals"],
     ["Providers", "/settings/providers"],
+    ["Disk clean-up", "/settings/cleanup"],
     ["Events", "/events"],
     ["Audit log", "/audit"],
   ]);

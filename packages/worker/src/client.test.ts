@@ -137,6 +137,8 @@ describe("a worker's token, on a control plane that asks everybody for one", () 
     recordChange: (client) => client.recordChange({ ...held, changeId: "c1", changed: "Hotter water" }),
     makeRunAgain: (client) => client.makeRunAgain({ ...held, run: held.runId, fromStep: "draft", note: "Hotter" }),
     tellPerson: (client) => client.tellPerson({ ...held, title: "Cold tea", detail: "Twice", needsThem: false }),
+    settledRuns: (client) => client.settledRuns(held, [held.runId]),
+    checkRemoval: (client) => client.checkRemoval(held),
     upsertSession: (client) => client.upsertSession({ sessionId: "s1", nativeSessionId: "n1", providerId: "claude", protocol: "claude-agent-rpc" }),
     getConversations: (client) => client.getConversations(held.runId),
     postStreamEvent: (client) => client.postStreamEvent(held.runId, { ...said, itemType: "reasoning" }),
@@ -163,7 +165,7 @@ describe("a worker's token, on a control plane that asks everybody for one", () 
     const { srv, base } = await secured();
     await run(srv.queueAndon.pushBatch("default", { factoryId: "example-editorial", items: [{ runId: held.runId, title: "Tea", payloadJson: "{}" }] }));
     // Those that are refused are refused for what was sent: the token was good.
-    const noSupervisor = Object.fromEntries(["readNews", "readRun", "stopSupervised", "startSupervised", "recordChange", "makeRunAgain", "tellPerson"].map((name) => [name, 404]));
+    const noSupervisor = Object.fromEntries(["readNews", "readRun", "stopSupervised", "startSupervised", "recordChange", "makeRunAgain", "tellPerson", "settledRuns", "checkRemoval"].map((name) => [name, 404]));
     expect(await answersTo(base, WORKER)).toEqual({ ...Object.fromEntries(Object.keys(calls).map((name) => [name, "ok"])), uploadFile: 400, recordFile: 400, readPublishedFile: 400, finishRun: 409, complete: 409, ...noSupervisor });
   });
 

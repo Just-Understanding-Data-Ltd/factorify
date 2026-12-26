@@ -24,6 +24,8 @@ export const WorkerLoadSchema = Schema.Struct({
   /** Used share of the GPU's own memory, 0 to 1; absent when it shares the host's or cannot be read. */
   gpuMemoryFull: Schema.optional(Schema.Finite),
   gpuMemoryTotalGb: Schema.optional(Schema.Finite),
+  /** How large the disk is whose free space the heartbeat gives; absent when it cannot be read. */
+  diskTotalGb: Schema.optional(Schema.Finite),
   /** The workflows that it has and cannot carry out now, each as `name@version` with why: its layer could not be built. It tries that again. */
   unready: Schema.optional(Schema.Record(Schema.String, Schema.String)),
 });

@@ -15,6 +15,7 @@ import {
   ShieldAlertIcon,
   SparklesIcon,
   TerminalIcon,
+  Trash2Icon,
 } from "@wb/lib/icons";
 import { WorkbenchRoute, type WorkbenchRouteValue } from "@wb/lib/routes";
 
@@ -69,6 +70,7 @@ export const WORKBENCH_NAV: ReadonlyArray<{ readonly label: string; readonly ite
 export const WORKBENCH_SETTINGS: ReadonlyArray<PageItem> = [
   { label: "Approvals", icon: CircleCheckIcon, route: WorkbenchRoute.Approvals() },
   { label: "Providers", icon: LockKeyholeIcon, route: WorkbenchRoute.Providers({ search: {} }) },
+  { label: "Disk clean-up", icon: Trash2Icon, route: WorkbenchRoute.Cleanup() },
   { label: "Events", icon: TerminalIcon, route: WorkbenchRoute.Events({ search: {} }) },
   { label: "Audit log", icon: ShieldAlertIcon, route: WorkbenchRoute.Audit({ search: {} }) },
 ];
