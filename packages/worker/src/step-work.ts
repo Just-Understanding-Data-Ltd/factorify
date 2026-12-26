@@ -74,6 +74,7 @@ interface AgentQuestion extends WantedSettings {
   /** The question goes on with a conversation that outlasts the run, wherever that is by now. Nobody else writes in it. */
   readonly standing?: StandingConversation | undefined;
   readonly tools?: ReadonlyArray<TurnTool> | undefined;
+  readonly answerSchema?: Schema.JsonObject | undefined;
   readonly spendLimits: PaidCallLimits | undefined;
   /** The messages that the attempt's questions answer or carry on from, so that no two take the same one. */
   readonly answering: Set<string>;
@@ -232,6 +233,7 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
           model: sameAgent ? question.model : undefined,
           ...settings,
           tools: question.tools,
+          answerSchema: question.answerSchema,
           replay: isCopy && !(atHand && provider.capabilities.fork),
         },
       });

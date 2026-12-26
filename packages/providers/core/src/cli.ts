@@ -1,5 +1,6 @@
 /** Agents run as one program per turn: it is given the prompt and prints JSON lines, until it exits or says that the turn is over. */
-import { Effect } from "effect";
+import { Effect, type Schema } from "effect";
+import { schemaToHoldTo } from "./answer-schema";
 import type { AgentProcess, AgentProvider, ProviderCapabilities, ProviderInfo, ProviderInstance, TurnRequest, TurnResult } from "./contract";
 import { TurnFailure } from "./contract";
 import { type AgentVariables, agentEnvironment, configuredKey, type IsolatedHome, noOtherAddress, type ProgramSignIn, programSignIn } from "./environment";
@@ -27,6 +28,8 @@ export interface CliTurn {
   readonly tools?: Pick<ToolServer, "url" | "names"> | undefined;
   /** The file in an isolated home that connects the agent to them, when it needs one. */
   readonly toolConfig?: string | undefined;
+  /** The JSON Schema to hold the agent to, for a program that can do that. */
+  readonly answerSchema?: Schema.JsonObject | undefined;
 }
 
 /** What is known of a program, however it is talked to. */
@@ -95,6 +98,7 @@ export const turnProcess = (agent: AgentProgram, request: TurnRequest, settings:
     sessionDir: isolated?.sessionDir,
     tools,
     toolConfig: isolated?.toolConfig,
+    answerSchema: schemaToHoldTo(request.answerSchema),
   });
   const env = agentEnvironment(agent, setup, host.env, isolated);
   return { bin: setup.binaryPath || agent.bin, ...command, env: tools ? tools.within(env) : env, clear: isolated?.clear };

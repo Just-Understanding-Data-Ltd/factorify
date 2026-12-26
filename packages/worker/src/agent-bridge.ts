@@ -8,7 +8,7 @@ import { boundedTurn, makeTurnLog, type NormalizedStreamEvent, type TurnFailure,
 import { tokensInAll } from "@factorify/provider-core/model";
 import { providerForProtocol } from "@factorify/provider-registry";
 import type { StepUsage } from "@factorify/sdk/protocol";
-import { Duration, Effect, Exit } from "effect";
+import { Duration, Effect, Exit, type Schema } from "effect";
 import { conversationTotalOf, placeOf, providerIdOf, saidUpTo, withConversation, withoutFailedTurns } from "./agent-threads";
 import { type AgentMessage, type AgentSession, type ClaimedRun, type ControlPlaneClient, type Conversations, isTransient, outcomeRetries, patiently } from "./client";
 import type { ExecutionOutcome, Spend } from "./runtime-config";
@@ -75,6 +75,7 @@ interface AgentTurn {
     readonly timeoutMs: number;
     readonly model: string | undefined;
     readonly tools?: ReadonlyArray<TurnTool> | undefined;
+    readonly answerSchema?: Schema.JsonObject | undefined;
     /** The agent's own record of the conversation is not to be used: it is told what was said. */
     readonly replay?: boolean | undefined;
   };
@@ -267,6 +268,7 @@ export const runAgentTurn = (turn: AgentTurn): Effect.Effect<AgentTurnOutcome> =
         reasoning: stage.reasoning,
         options: stage.options,
         tools: stage.tools,
+        answerSchema: stage.answerSchema,
         // One that keeps its own conversations does not read `history`.
         prompt: conversation === undefined && provider.capabilities.resume ? withConversation(said, fullPrompt) : fullPrompt,
         ...(conversation ? { conversation } : {}),

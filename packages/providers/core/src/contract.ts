@@ -88,6 +88,11 @@ export interface TurnRequest extends ProviderInstance, WantedSettings {
   readonly history?: ReadonlyArray<ChatMessage> | undefined;
   /** What the agent may call besides, and nothing more than without them. */
   readonly tools?: ReadonlyArray<TurnTool> | undefined;
+  /**
+   * The JSON Schema that the answer has to fit, which the prompt says as well. A provider whose agent can be held to one
+   * does so (`schemaToHoldTo`); any other leaves it alone. Whoever asked checks the answer either way.
+   */
+  readonly answerSchema?: Schema.JsonObject | undefined;
   /** The folder the agent works in. It must exist. */
   readonly workspacePath: string;
   /** Told of each piece of output as it arrives, in order. */

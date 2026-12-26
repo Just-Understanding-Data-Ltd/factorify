@@ -7,6 +7,7 @@ import {
   type ProviderLimit,
   type ProviderModel,
   reasoningOption,
+  schemaToHoldTo,
   type SignInStatus,
   TurnFailure,
   turnFailure,
@@ -88,6 +89,7 @@ const turnOptions = (request: TurnRequest, settings: TurnSettings, tools: ToolSe
   const { model, conversation, workspacePath } = request;
   const effort = settings[EFFORT];
   const program = programOptions(request);
+  const schema = schemaToHoldTo(request.answerSchema);
   return {
     ...program,
     // It would otherwise go on without the answer of a tool that takes over two minutes.
@@ -98,6 +100,7 @@ const turnOptions = (request: TurnRequest, settings: TurnSettings, tools: ToolSe
     // The only servers whose tools the agent has. Any other tool that needs a permission is still turned down.
     mcpServers: tools ? { [TOOL_SERVER]: TOOLS } : {},
     allowedTools: tools?.names.map((name) => `mcp__${TOOL_SERVER}__${name}`) ?? [],
+    ...(schema ? { outputFormat: { type: "json_schema", schema } } : {}),
     ...(conversation ? { resume: conversation.nativeSessionId, forkSession: conversation.fork === true } : {}),
     // Not as the SDK's own option: the program says which levels there are, and may know newer ones.
     // It runs a level its model does not have as the next one below it, so there are no fallbackOptions.
@@ -152,6 +155,7 @@ const readTurn = ({ query, hasEnded, end }: Session, request: TurnRequest, bin: 
     // Not as a stream: that would end by waiting for a message which a stopped program never sends.
     const next = Effect.tryPromise({ try: () => query.next(), catch: sdkFailure });
     let isOver = false;
+    let neverFitted = false;
     while (!isOver) {
       const step = yield* Effect.result(next);
       if (step._tag === "Failure") {
@@ -162,12 +166,16 @@ const readTurn = ({ query, hasEnded, end }: Session, request: TurnRequest, bin: 
       const { done, value } = step.success;
       isOver = done === true;
       if (!value) continue;
+      if (value.type === "result") neverFitted = value.subtype === "error_max_structured_output_retries";
       // The SDK does not check what the program sends. One odd message is no reason to lose the turn.
       const output = yield* Effect.option(Effect.try({ try: () => read(value), catch: sdkFailure }));
       if (Option.isSome(output)) log.add(output.value);
     }
     const outcome = turnOutcome(displayName, bin, yield* end, log);
-    return outcome instanceof TurnFailure ? yield* outcome : outcome;
+    if (!(outcome instanceof TurnFailure)) return outcome;
+    const { reason, message, retryable, said, exitCode } = outcome;
+    // Asked anew it may well fit, as after any answer that does not.
+    return yield* turnFailure(reason, message, { ...log.facts(), said, exitCode, retryable: retryable || neverFitted });
   });
 
 const decodeAuthStatus = Schema.decodeUnknownOption(

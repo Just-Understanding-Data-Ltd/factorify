@@ -110,7 +110,7 @@ export const makeStepHost = (job: {
       addCost: ({ millicents, providerId }) => record({ costMillicents: millicents, providerId }),
       isAtReserve,
       stopsAtReserve,
-      askAgent: ({ agent, instanceId, model, reasoning, options, prompt, cutOff, thread, standing, timeoutSec, tools }) =>
+      askAgent: ({ agent, instanceId, model, reasoning, options, prompt, cutOff, thread, standing, timeoutSec, tools, answerSchema }) =>
         Effect.suspend(() => {
           const capability = agentCapability(instanceId);
           if (!queues.has(capability)) {
@@ -131,6 +131,7 @@ export const makeStepHost = (job: {
             standing,
             timeoutSec,
             tools,
+            answerSchema,
             sessionId,
             spendLimits: ledger.limits(spendLimits),
             onSpend: bill.keep,

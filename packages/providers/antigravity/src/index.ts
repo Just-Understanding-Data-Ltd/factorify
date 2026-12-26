@@ -27,7 +27,7 @@ export const antigravityAgent: CliAgent = {
     reasoningOption(EFFORT, "Effort", REASONING_LEVELS.flatMap((id) => (id === "minimal" ? [] : [{ id }]))),
   ],
   limits: { start: { args: ["usage", "--json"] }, read: readLimits },
-  turn: ({ model, settings, prompt, nativeSessionId, fork, toolConfig }) => ({
+  turn: ({ model, settings, prompt, nativeSessionId, fork, toolConfig, answerSchema }) => ({
     args: [
       "--output-format",
       "stream-json",
@@ -37,6 +37,7 @@ export const antigravityAgent: CliAgent = {
       // agy cannot copy a conversation, so a fork starts a new one.
       ...(nativeSessionId && !fork ? ["--conversation", nativeSessionId] : []),
       ...(toolConfig === undefined ? [] : ["--settings", toolConfig]),
+      ...(answerSchema === undefined ? [] : ["--json-schema", JSON.stringify(answerSchema)]),
       `--print=${prompt}`,
     ],
   }),

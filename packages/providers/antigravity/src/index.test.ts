@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { describe, expect, it } from "@effect/vitest";
 import { type ToolServer, turnProcess } from "@factorify/provider-core/node";
 import { ANSWER, cliStandIn, describeProvider, failureOf, GIVEN_TOOL, limitsOf, type Recording, SOMETHING_BROKE, tryTurn, turnRequest } from "@factorify/provider-testing";
-import { Effect, Result } from "effect";
+import { Effect, Result, type Schema } from "effect";
 import { antigravityAgent, antigravityProvider, readStatus } from "./index";
 import { readLine } from "./lines";
 
@@ -43,6 +43,13 @@ describe("Antigravity's command", () => {
     expect(flags()).toMatch(/--print=Go$/);
     expect(flags(false)).toContain("--conversation n-1");
     expect(flags(true)).not.toContain("n-1");
+  });
+
+  it("is held to the schema of the answer, when it can read that", () => {
+    const args = (answerSchema?: Schema.JsonObject) => turnProcess(antigravityAgent, turnRequest({ answerSchema })).args;
+    const schema = { type: "object", properties: { city: { type: "string" } }, required: ["city"] };
+    expect(args(schema)[args(schema).indexOf("--json-schema") + 1]).toBe(JSON.stringify(schema));
+    expect(args({ type: "string" })).toEqual(args());
   });
 
   it("never pays with a key found on the machine", () => {
@@ -169,6 +176,12 @@ describe("Antigravity's sign-in", () => {
 
 describe("Antigravity's output", () => {
   const read = (line: object) => readLine(JSON.stringify(line), "turn_1", 1);
+
+  it("has what fits the schema as its answer, and none of the tries before it", () => {
+    const tries = { ...result.result, response: '{"score":85}\n{"score":8}\n', structured_output: { score: 8 } };
+    expect(read({ ...result, result: tries }).finalAssistantText).toBe('{"score":8}');
+    expect(read({ ...result, result: { ...tries, structured_output: null } }).finalAssistantText).toBe(tries.response.trim());
+  });
 
   it("reads the conversation, each step and the result with its usage", () => {
     expect(read(init).nativeSessionId).toBe("agy-conv-99");
