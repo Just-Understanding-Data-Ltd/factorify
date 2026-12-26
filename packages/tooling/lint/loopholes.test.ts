@@ -138,4 +138,5 @@ it("reports a CI that checks less", () => {
   expect(loosened("      - run: pnpm type-check\n", "")).toEqual([expect.stringContaining("`pnpm type-check`")]);
   expect(loosened("run: pnpm lint", "run: pnpm lint\n        if: false")).toHaveLength(1);
   expect(loosened("    timeout-minutes: 20", "    continue-on-error: true")).toEqual([expect.stringContaining("continue-on-error")]);
+  expect(loosened("shard: [1, 2, 3, 4, 5, 6]", "shard: [1, 2, 3, 4, 5]")).toEqual([expect.stringContaining("`pnpm test`")]);
 });
