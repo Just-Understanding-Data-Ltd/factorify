@@ -111,12 +111,12 @@ invariants:
     subsystem: space
     test_ref: packages/cleanup/src/bounds.test.ts
   - id: INV-CLEAN-013
-    rule: "The control plane shall start a clean-up of the disk of each machine whose worker can clean it up every `every_hours`, and while space is low every `low_space_every_minutes`, at most `low_space_passes` in a row and never while `remove = \"never\"`. It shall clean up worktrees every `worktrees_every_hours` on a machine that a rule holds for. One clean-up at a time shall work on a machine, of either kind. A disk that could not be measured goes by the schedule alone, and a last clean-up dated later than now holds nothing back."
+    rule: "The control plane shall start a clean-up of the disk of each machine whose worker can clean it up every `every_hours`, and while space is low every `low_space_every_minutes`, at most `low_space_passes` in a row and only while `remove = \"always\"`. It shall clean up worktrees every `worktrees_every_hours` on a machine that a rule holds for. One clean-up at a time shall work on a machine, of either kind. A disk that could not be measured goes by the schedule alone, and a last clean-up dated later than now holds nothing back."
     enforcement: integration_test
     subsystem: schedule
     test_ref: packages/application/src/workflows/cleanups/sweep.test.ts
   - id: INV-CLEAN-014
-    rule: "What each clean-up that ended came to shall be written down once, as a `disk_cleanup_ended` or `worktree_cleanup_ended` event. A person shall be told when it did not finish, removed nothing because it was refused, could not remove everything, only planned with a new rule or could not look with one, at most once in 12 hours for the same trouble with a machine. One that a person stopped needs nobody."
+    rule: "What each clean-up that ended came to shall be written down once, as a `disk_cleanup_ended` or `worktree_cleanup_ended` event. A person shall be told when it did not finish, removed nothing because it was refused, could not remove everything, only planned with a new rule or could not look with one, or only planned while space was low and only a person may let it go, at most once in 12 hours for the same trouble with a machine. One that a person stopped needs nobody."
     enforcement: integration_test
     subsystem: records
     test_ref: packages/application/src/workflows/cleanups/sweep.test.ts

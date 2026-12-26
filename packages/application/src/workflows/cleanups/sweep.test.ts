@@ -53,14 +53,16 @@ describe("the clean-ups of a machine", () => {
     yield* sweep();
     expect(disks()[0]).toEqual({ trigger: "schedule", pass: 1, apply: true, status: "queued" });
 
-    yield* reopen(settings({ remove: "never" }));
-    yield* builder(20);
-    yield* sweep();
-    expect(disks()).toEqual([{ trigger: "schedule", pass: 1, apply: false, status: "queued" }]);
-    yield* carryOut();
-    later(HOUR);
-    yield* sweep();
-    expect(disks()).toHaveLength(1);
+    for (const remove of ["never", "when_asked"] as const) {
+      yield* reopen(settings({ remove }));
+      yield* builder(20);
+      yield* sweep();
+      expect(disks()).toEqual([{ trigger: "schedule", pass: 1, apply: false, status: "queued" }]);
+      yield* carryOut();
+      later(HOUR);
+      yield* sweep();
+      expect(disks()).toHaveLength(1);
+    }
   }));
 
   // @spec INV-CLEAN-013
@@ -170,6 +172,54 @@ describe("a clean-up that ended", () => {
       {
         title: "The clean-up of the disk of builder has a new rule to look at",
         detail: `It only planned with the new rules render scratch, which remove from the next clean-up on. To keep them from that, change them in config.toml or set remove = "when_asked" under [cleanup]. See what it planned: pnpm factorify cp runs.entries --runId ${looked}`,
+        needsYou: true,
+      },
+    ]);
+  }));
+
+  // @spec INV-CLEAN-014
+  it.effect("that might not remove while space is low asks a person to remove what could go, unless nothing may be removed at all", () => Effect.gen(function* () {
+    const planned = { ...REMOVED_THREE, applied: false, removed: { count: 0, bytes: 0 } };
+    yield* reopen(settings({ remove: "when_asked" }));
+    yield* builder(20);
+    yield* sweep();
+    const looked = yield* carryOut(planned);
+    yield* sweep();
+    expect(yield* told()).toEqual([
+      {
+        title: "The disk of builder is low on space",
+        detail: `Its clean-ups only plan while remove = "when_asked" under [cleanup]: 3 places (3.0 GB) could go. To remove them: pnpm factorify cp cleanups.start --host builder --kind disk --apply true. See what it planned: pnpm factorify cp runs.entries --runId ${looked}`,
+        needsYou: true,
+      },
+    ]);
+
+    yield* reopen(settings({ remove: "never" }));
+    yield* builder(20);
+    yield* sweep();
+    yield* carryOut(planned);
+    yield* sweep();
+    expect(yield* told()).toEqual([]);
+  }));
+
+  // @spec INV-CLEAN-014
+  it.effect("that might not remove tells nobody of the new rules that it planned with, but of one that it could not look with", () => Effect.gen(function* () {
+    yield* reopen(settings({ remove: "when_asked" }));
+    yield* builder(500);
+    yield* sweep();
+    expect(disks()).toEqual([{ trigger: "schedule", pass: 1, apply: false, status: "queued" }]);
+    const planned = { ...REMOVED_THREE, applied: false, removed: { count: 0, bytes: 0 } };
+    yield* carryOut({ ...planned, firstLook: ["render scratch"] });
+    yield* sweep();
+    expect(yield* told()).toEqual([]);
+
+    later(6 * HOUR);
+    yield* sweep();
+    const owed = yield* carryOut({ ...planned, firstLookOwed: ["render scratch"] });
+    yield* sweep();
+    expect(yield* told()).toEqual([
+      {
+        title: "The clean-up of the disk of builder could not look at a new rule",
+        detail: `It could not look with the new rules render scratch yet, so the next clean-up that starts by itself only plans with them. See what it planned: pnpm factorify cp runs.entries --runId ${owed}`,
         needsYou: true,
       },
     ]);

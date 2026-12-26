@@ -26,7 +26,7 @@ import type { ControlPlaneError } from "../../platform/schemas";
 import type { ControlPlaneDeps } from "../../platform/use-case";
 import { counted, gigabytes } from "../../platform/words";
 import { notify } from "../notify";
-import { holdsFor, startCleanup } from "./start";
+import { holdsFor, mayRemove, startCleanup } from "./start";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -91,8 +91,19 @@ const endedOf = (run: CleanupRun, end: CleanupEnd | undefined): CleanupEnded => 
 
 const kindOf = (run: CleanupRun) => (run.factoryId === DISK_CLEANUP_FACTORY_ID ? "disk" : "worktrees");
 
+/**
+ * Whether a person is to be asked to remove what a clean-up of a disk that started by itself only planned: space is
+ * low there, and while remove = "when_asked" only a person can let it go.
+ */
+const askToRemove = (deps: SweepDeps, run: CleanupRun, ended: CleanupEnded): boolean => {
+  const config = deps.configStore.getConfig();
+  if (config.cleanup.remove !== "when_asked" || kindOf(run) !== "disk" || ended.applied || ended.trigger === "asked" || ended.plannedCount === 0) return false;
+  const machine = cleanableMachines(deps.db).find(({ host }) => host === run.host);
+  return machine !== undefined && isLow(diskOf(machine), spaceOf(config));
+};
+
 /** What a person is told of a clean-up that needs them, or nothing. One that a person stopped needs nobody. */
-const noticeOf = (run: CleanupRun, ended: CleanupEnded) => {
+const noticeOf = (run: CleanupRun, ended: CleanupEnded, lowAndAsked: boolean) => {
   const what = `The clean-up of the ${kindOf(run) === "disk" ? "disk" : "worktrees"} of ${run.host}`;
   const look = `See what it planned: pnpm factorify cp runs.entries --runId ${run.id}`;
   const why = shortPath(ended.why ?? "", 1000);
@@ -101,11 +112,19 @@ const noticeOf = (run: CleanupRun, ended: CleanupEnded) => {
   if (run.status !== "passed") return { title: `${what} did not finish`, detail: `${why} ${look}`, reason: "failed" };
   if (ended.refused !== null) return { title: `${what} removed nothing`, detail: `${why} ${owed}${look}`, reason: ended.refused };
   if (ended.failed > 0) return { title: `${what} could not remove everything`, detail: `${counted(ended.failed, "place")} could not be removed. ${look}`, reason: "failed_places" };
-  if (ended.firstLook !== "") {
+  // One that might not remove anyway only planned with every rule, and so does the next.
+  if (ended.firstLook !== "" && ended.applied) {
     return {
       title: `${what} has a new rule to look at`,
       detail: `It only planned with the new rules ${ended.firstLook}, which remove from the next clean-up on. To keep them from that, change them in config.toml or set remove = "when_asked" under [cleanup]. ${owed}${look}`,
       reason: "first_look",
+    };
+  }
+  if (lowAndAsked) {
+    return {
+      title: `The disk of ${run.host} is low on space`,
+      detail: `Its clean-ups only plan while remove = "when_asked" under [cleanup]: ${counted(ended.plannedCount, "place")} (${gigabytes(ended.plannedBytes)}) could go. To remove them: pnpm factorify cp cleanups.start --host ${run.host} --kind disk --apply true. ${owed}${look}`,
+      reason: "low_space",
     };
   }
   if (owed !== "") return { title: `${what} could not look at a new rule`, detail: `${owed}${look}`, reason: "first_look_owed" };
@@ -125,7 +144,7 @@ const settleCleanups = (deps: SweepDeps, now: Date): Effect.Effect<void, Control
       );
       if (event === undefined) continue;
       deps.instrumentation.announce(event);
-      const notice = noticeOf(run, ended);
+      const notice = noticeOf(run, ended, askToRemove(deps, run, ended));
       if (notice === undefined) continue;
       yield* notify(deps, {
         factoryId: run.factoryId,
@@ -156,8 +175,8 @@ export const lowInARow = (runs: ReadonlyArray<CleanupRun>): number => {
 export const diskDue = (config: FactorifyConfig, machine: MachineSpace, runs: ReadonlyArray<CleanupRun>, now: Date): { readonly trigger: "schedule" | "low_space"; readonly pass: number } | undefined => {
   const { cleanup } = config;
   const ago = sinceLast(runs, now);
-  // Nothing is removed while remove = "never", so passes one after another would change nothing.
-  if (cleanup.remove !== "never" && isLow(diskOf(machine), spaceOf(config))) {
+  // One that starts because space is low removes nothing unless remove = "always", so passes one after another would change nothing.
+  if (mayRemove(config, "low_space") && isLow(diskOf(machine), spaceOf(config))) {
     const passes = lowInARow(runs);
     if (passes < cleanup.lowSpacePasses && ago >= cleanup.lowSpaceEveryMinutes * MINUTE) return { trigger: "low_space", pass: passes + 1 };
   }

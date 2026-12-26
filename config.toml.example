@@ -23,15 +23,18 @@ local_files_min_free_gb = 0
 # [[cleanup_paths]] and the merged git worktrees in [[cleanup_worktrees]]. It writes down what it will remove, and
 # why, before it removes anything, and checks each place again just before. Nothing that is open, holds a file named
 # KEEP, holds a repository or a worktree of its own, is tracked by git or sits on another disk is removed.
-# "always" lets clean-ups that start by themselves remove; "when_asked" removes only when you ask, with
-# factorify cp cleanups.start --host <host> --kind disk --apply true; "never" removes nothing, though every
-# clean-up still says what it would remove. A change counts from the next batch of a clean-up under way.
+# "always" lets clean-ups that start by themselves remove. "when_asked" removes only when you ask, with
+# factorify cp cleanups.start --host <host> --kind disk --apply true: the clean-ups that start by themselves only
+# say what they would remove, and ask you when space is low. "never" removes nothing, though every clean-up still
+# says what it would remove. A change counts from the next batch of a clean-up under way.
 remove = "always"
-# How often each machine is cleaned up, from 1 hour to 168 (a week). 0: only when asked, or when space is low.
+# How often each machine is cleaned up, from 1 hour to 168 (a week). 0: only when asked, or with remove = "always"
+# when space is low.
 every_hours = 6
-# Space is low on a disk with less free than the smaller of these two. Then a clean-up starts at once, places with
-# unchanged_days_when_low go sooner, and factorify diagnose warns. min_free_gb = 0 never looks at free space. The
-# control plane's own finished files go to R2 by [storage] local_files_min_free_gb instead, which is apart from this.
+# Space is low on a disk with less free than the smaller of these two. Then factorify diagnose warns, and with
+# remove = "always" a clean-up starts at once, in which places with unchanged_days_when_low go sooner.
+# min_free_gb = 0 never looks at free space. The control plane's own finished files go to R2 by [storage]
+# local_files_min_free_gb instead, which is apart from this.
 min_free_gb = 50
 min_free_pct = 10
 # A clean-up because of low space goes on until the smaller of these is free, or nothing more may go.

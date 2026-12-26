@@ -222,12 +222,12 @@ A file that cannot be moved, such as one over 5 GiB, stays where it is, and an a
 
 ## Cleaning up the disks of machines
 
-Each machine with a worker cleans up its own disk: the folders in which runs worked, once their runs are over, the folders that you list in `[[cleanup_paths]]`, and the git worktrees in `[[cleanup_worktrees]]` whose branches are merged. The control plane starts a clean-up of each machine every 6 hours, and sooner while space is low. These are the defaults:
+Each machine with a worker cleans up its own disk: the folders in which runs worked, once their runs are over, the folders that you list in `[[cleanup_paths]]`, and the git worktrees in `[[cleanup_worktrees]]` whose branches are merged. The control plane starts a clean-up of each machine every 6 hours, and sooner while space is low. With `remove = "when_asked"` they start only on the schedule and only say what they would remove, and when space is low on a machine an alert asks you to remove it with `pnpm factorify cp cleanups.start --host <host> --kind disk --apply true`. These are the defaults:
 
 ```toml
 [cleanup]
 remove = "always"            # "when_asked": only when you ask with --apply true. "never": only says what it would remove
-every_hours = 6              # 1 to 168. 0 cleans up only when asked, or when space is low
+every_hours = 6              # 1 to 168. 0 cleans up only when asked, or with "always" when space is low
 min_free_gb = 50             # space is low below the smaller of these two; 0 never looks
 min_free_pct = 10
 target_free_gb = 100         # a clean-up because of low space goes on until the smaller of these is free
@@ -282,7 +282,7 @@ These are never removed:
 - The folder of a run that is not over, or whose parent or child runs are not.
 - A worktree that git does not call clean, whose branch has commits that are not on the remote or is not merged, or that is locked or open. Git itself removes it, without `--force`, and no branch is ever deleted.
 
-A path or a repository that is new is only planned with by the clean-ups that start by themselves, until one has looked with it, and an alert tells you where to see what it would remove. It removes from the next clean-up on. A clean-up whose plan or rule was refused has not looked with it, and an alert says so too. One clean-up at a time works on a machine.
+With `remove = "always"`, a path or a repository that is new is only planned with by the clean-ups that start by themselves, until one has looked with it, and an alert tells you where to see what it would remove. It removes from the next clean-up on. A clean-up whose plan or rule was refused has not looked with it, and an alert says so too. One clean-up at a time works on a machine.
 
 A clean-up asks the control plane again before each batch. Once `remove` no longer lets it remove, it removes nothing more, and what a path or a repository that changed or went since it started planned stays. A machine whose clock is more than 10 minutes off the control plane's plans and removes nothing. A clean-up is never resumed: ask for a new one.
 

@@ -43,6 +43,15 @@ it.effect("says what to do of low space that clean-ups do not help", () => Effec
   yield* builder(20);
   expect(yield* disks()).toMatchObject([{ code: "disk_space", todo: 'Nothing is removed while remove = "never" under [cleanup]. See what could go: pnpm factorify cp cleanups.start --host builder --kind disk' }]);
 
+  yield* reopen(settings({ remove: "when_asked" }));
+  yield* builder(20);
+  expect(yield* disks()).toMatchObject([
+    {
+      code: "disk_space",
+      todo: 'Clean-ups that start by themselves only plan while remove = "when_asked" under [cleanup]. To remove what may go now: pnpm factorify cp cleanups.start --host builder --kind disk --apply true',
+    },
+  ]);
+
   yield* reopen(settings({ lowSpacePasses: 1 }));
   yield* builder(20);
   yield* sweep();

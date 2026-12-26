@@ -36,7 +36,7 @@ describe("a clean-up that is asked for", () => {
     yield* reopen(settings({ remove: "when_asked" }));
     yield* builder(20);
     yield* sweep();
-    expect(disks()).toEqual([{ trigger: "low_space", pass: 1, apply: false, status: "queued" }]);
+    expect(disks()).toEqual([{ trigger: "schedule", pass: 1, apply: false, status: "queued" }]);
     yield* carryOut();
     expect(yield* start({ apply: true })).toMatchObject({ host: "builder", kind: "disk", apply: true, notice: null });
     yield* carryOut();

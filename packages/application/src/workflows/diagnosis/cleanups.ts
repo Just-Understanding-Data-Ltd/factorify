@@ -32,6 +32,9 @@ const ofMachine = (deps: Deps, config: FactorifyConfig, machine: MachineSpace, n
     const passes = lowInARow(lastCleanups(deps.db.orm, { factoryId: DISK_CLEANUP_FACTORY_ID, host, limit: cleanup.lowSpacePasses }));
     const text = `${host} has ${spaceInWords(machine)}: space is low below ${cleanup.minFreeGb} GB or ${cleanup.minFreePct}%. ${lastText}`;
     if (cleanup.remove === "never") return { code: "disk_space", text, todo: `Nothing is removed while remove = "never" under [cleanup]. See what could go: ${start}` };
+    if (cleanup.remove === "when_asked") {
+      return { code: "disk_space", text, todo: `Clean-ups that start by themselves only plan while remove = "when_asked" under [cleanup]. To remove what may go now: ${start} --apply true` };
+    }
     if (passes >= cleanup.lowSpacePasses) {
       return { code: "disk_space", text, todo: `${counted(passes, "clean-up")} in a row freed too little, so the next waits for its time. Free space by hand, or add a folder whose contents may go to [[cleanup_paths]]` };
     }
