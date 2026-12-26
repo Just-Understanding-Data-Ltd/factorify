@@ -394,8 +394,9 @@ const withTables = (toml: string, tables: string, eol: string): string => {
   return `${kept.length > 0 ? kept + eol + eol : ""}${tables.replaceAll("\n", eol)}${eol}`;
 };
 
-const setInPacingTable = (toml: string, key: string, value: string, eol: string): string => {
-  const tables = scanToml(toml).tables.filter(({ name, isListed }) => name === PACING_TABLE && !isListed);
+/** One setting of a [table] changed in its line, or added under the table's first header. */
+const setInTable = (toml: string, tableName: string, key: string, value: string, eol: string): string => {
+  const tables = scanToml(toml).tables.filter(({ name, isListed }) => name === tableName && !isListed);
   // Of a setting that is written more than once, the last one counts.
   const written = tables.flatMap(({ settings }) => settings.filter((setting) => setting.key === key)).at(-1);
   const [table] = tables;
@@ -425,15 +426,18 @@ export const setProviderPacingInConfigToml = (
     );
     return { toml, ...readFactorifyConfigToml(toml) };
   }
-  let toml = setInPacingTable(existingToml, "enabled", String(enabled), eol);
-  if (reserve !== undefined) toml = setInPacingTable(toml, "reserve_floor_pct", String(reserve), eol);
+  let toml = setInTable(existingToml, PACING_TABLE, "enabled", String(enabled), eol);
+  if (reserve !== undefined) toml = setInTable(toml, PACING_TABLE, "reserve_floor_pct", String(reserve), eol);
   return { toml, ...readFactorifyConfigToml(toml) };
 };
 
-const idOf = ({ settings }: TomlTable): string | undefined => {
-  const id = settings.filter(({ key }) => key === "id").at(-1)?.value;
-  return typeof id === "string" ? id.trim() : undefined;
+/** The text that counts for a setting of a block. */
+const textOf = ({ settings }: TomlTable, key: string): string | undefined => {
+  const value = settings.filter((setting) => setting.key === key).at(-1)?.value;
+  return typeof value === "string" ? value.trim() : undefined;
 };
+
+const idOf = (table: TomlTable): string | undefined => textOf(table, "id");
 
 /**
  * Adds or updates a [[queues]] entry in an existing config.toml. Only the matching [[queues]]
@@ -505,16 +509,20 @@ export const setStopAtReserveInConfigToml = (existingToml: string, id: string, s
   return reading(lines.join(eol));
 };
 
-/** Takes out the block of a provider that was removed. */
-export const removeProviderFromConfigToml = (existingToml: string, id: string): { readonly toml: string } & ReadConfig => {
-  const block = providerBlockIn(existingToml, id);
-  if (!block) return reading(existingToml);
-  const lines = existingToml.split(/\r?\n/);
+/** The text without a block, and without `below` when that is the line under it. */
+const withoutBlock = (toml: string, block: TomlTable, below?: string): string => {
+  const lines = toml.split(/\r?\n/);
   const rest = lines.slice(block.lastLine);
-  if (rest[0] === NO_OWN_RESERVE) rest.shift();
+  if (below !== undefined && rest[0] === below) rest.shift();
   if (rest.length > 1 && rest[0] === "") rest.shift();
   const before = lines.slice(0, block.line - 1);
   // It stood last, so the empty line above it goes as well.
   if (rest.every((line) => line === "")) while (before.at(-1) === "") before.pop();
-  return reading([...before, ...rest].join(eolOf(existingToml)));
+  return [...before, ...rest].join(eolOf(toml));
+};
+
+/** Takes out the block of a provider that was removed. */
+export const removeProviderFromConfigToml = (existingToml: string, id: string): { readonly toml: string } & ReadConfig => {
+  const block = providerBlockIn(existingToml, id);
+  return reading(block ? withoutBlock(existingToml, block, NO_OWN_RESERVE) : existingToml);
 };
