@@ -112,9 +112,12 @@ export const worktreePlanOf = ({ worktrees, ...plan }: WorktreePlan): WorktreePl
   return { ...done.plan, worktrees: done.items };
 };
 
+/** Items in their order, `size` at a time. */
+export const chunksOf = <A>(items: ReadonlyArray<A>, size: number): ReadonlyArray<ReadonlyArray<A>> =>
+  Array.from({ length: Math.ceil(items.length / size) }, (_, at) => items.slice(at * size, (at + 1) * size));
+
 /** The places of a plan, a batch at a time. */
-export const batchesOf = <A>(items: ReadonlyArray<A>): ReadonlyArray<ReadonlyArray<A>> =>
-  Array.from({ length: Math.ceil(items.length / CLEANUP_LIMITS.placesPerBatch) }, (_, at) => items.slice(at * CLEANUP_LIMITS.placesPerBatch, (at + 1) * CLEANUP_LIMITS.placesPerBatch));
+export const batchesOf = <A>(items: ReadonlyArray<A>): ReadonlyArray<ReadonlyArray<A>> => chunksOf(items, CLEANUP_LIMITS.placesPerBatch);
 
 const counted = (places: ReadonlyArray<{ readonly bytes: number }>): Counted => ({ count: places.length, bytes: places.reduce((sum, { bytes }) => sum + bytes, 0) });
 

@@ -11,6 +11,7 @@ import {
   type Batch,
   bytesToFree,
   choosePlaces,
+  chunksOf,
   CLEANUP_LIMITS,
   type CleanupHost,
   type DiskCleanupInput,
@@ -209,12 +210,13 @@ const minutesMs = (minutes: number): number => minutes * 60_000;
 
 const sumOf = (items: ReadonlyArray<{ readonly bytes: number }>) => ({ count: items.length, bytes: items.reduce((sum, { bytes }) => sum + bytes, 0) });
 
-/** Of the folders of runs, those whose run is not over yet stay. */
+/** Of the folders of runs, those whose run is not over yet stay. The control plane is asked about a few thousand at a time. */
 const withoutOpenRuns = (options: CleanupHostOptions, candidates: ReadonlyArray<Candidate>) =>
   Effect.gen(function* () {
     const { runId, attempt } = yield* StepContext;
     const runIds = candidates.flatMap((candidate) => (candidate.runId === null ? [] : [candidate.runId]));
-    const settled = new Set(runIds.length === 0 ? [] : yield* options.settledRuns({ runId, attempt }, runIds));
+    const settled = new Set<string>();
+    for (const asked of chunksOf(runIds, CLEANUP_LIMITS.runsPerCheck)) for (const over of yield* options.settledRuns({ runId, attempt }, asked)) settled.add(over);
     const stay = candidates.filter((candidate) => candidate.runId !== null && !settled.has(candidate.runId));
     return { go: candidates.filter((candidate) => !stay.includes(candidate)), runOpen: stay.map(({ path, bytes }): KeptPlace => ({ reason: "run_open", bytes, path })) };
   });

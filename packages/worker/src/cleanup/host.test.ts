@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "@effect/vitest";
 import type { DiskCleanupInput, PathRule } from "@factorify/cleanup";
-import { StepContext } from "@factorify/sdk";
+import { StepContext, StepError } from "@factorify/sdk";
 import { tempDir, writeFiles } from "@factorify/testing/testing";
 import { Effect } from "effect";
 import { TestClock } from "effect/testing";
@@ -143,6 +143,32 @@ describe("the clean-up of a worker's machine", () => {
         expect(batch.removed.count).toBe(0);
         expect(keptFor(batch.kept)).toEqual({ run_open: 1 });
         expect(existsSync(join(machine.runFolders, "run_done/out.txt"))).toBe(true);
+      }),
+    60_000,
+  );
+
+  // @spec INV-CLEAN-011
+  it.effect(
+    "asks about the folders of runs no more than 2,000 at a time, as many as the control plane takes",
+    () =>
+      Effect.gen(function* () {
+        const machine = machineIn([], {
+          settledRuns: (_held, runIds) =>
+            runIds.length > 2000
+              ? Effect.fail(new StepError({ signature: "control_plane_unreachable", message: "runIds: Expected an array of at most 2000 items" }))
+              : Effect.sync(() => {
+                  machine.asked.push(runIds);
+                  return runIds;
+                }),
+        });
+        for (let at = 0; at <= 2000; at += 1) mkdirSync(join(machine.runFolders, `run_${at}`));
+        yield* tenDaysOn;
+
+        const plan = yield* machine.host.planDisk(inputOf([])).pipe(asStep);
+
+        expect(machine.asked.map((runIds) => runIds.length)).toEqual([2000, 1]);
+        expect(plan.places).toHaveLength(500);
+        expect(keptFor(plan.kept)).toMatchObject({ over_limit: 1501 });
       }),
     60_000,
   );

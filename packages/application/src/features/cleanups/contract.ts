@@ -1,10 +1,8 @@
 import { CleanupEndedSchema } from "@domains/factory-runs/api";
+import { CLEANUP_LIMITS } from "@factorify/cleanup/plan";
 import { CleanupPathConfigSchema, CleanupRemoveSchema, CleanupSettingsSchema, CleanupWorktreesConfigSchema, MergedBySchema } from "@factorify/config/schema";
 import { Schema } from "effect";
 import { contract, DELETE, Done, READ, WRITE, WRITE_IDEMPOTENT } from "../../platform/contract";
-
-/** How many folders of runs a worker may ask about at once. */
-const MOST_RUNS_ASKED = 2000;
 
 const Kind = Schema.Literals(["disk", "worktrees"]).annotate({ description: "What is cleaned up: the disk, by the folders of runs and [[cleanup_paths]], or the merged git worktrees of [[cleanup_worktrees]]." });
 
@@ -160,7 +158,7 @@ export const checkRuns = contract({
     workerId: Schema.String,
     runId: Schema.String.annotate({ description: "The clean-up that asks." }),
     attempt: Schema.Finite,
-    runIds: Schema.Array(Schema.String).pipe(Schema.check(Schema.isMaxLength(MOST_RUNS_ASKED))),
+    runIds: Schema.Array(Schema.String).pipe(Schema.check(Schema.isMaxLength(CLEANUP_LIMITS.runsPerCheck))),
   }),
   output: Schema.Struct({ settled: Schema.Array(Schema.String) }),
   effects: READ,

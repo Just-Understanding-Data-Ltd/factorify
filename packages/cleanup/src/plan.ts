@@ -28,6 +28,8 @@ export const CLEANUP_LIMITS = {
   placesPerBatch: 100,
   failuresPerBatch: 10,
   messageChars: 1000,
+  /** How many folders of runs the control plane is asked about at once. */
+  runsPerCheck: 2000,
 } as const;
 
 export const CleanupTrigger = Schema.Literals(["schedule", "low_space", "asked"]);
