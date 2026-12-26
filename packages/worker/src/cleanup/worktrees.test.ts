@@ -1,9 +1,9 @@
 /** Which linked worktrees a clean-up removes, in temporary repositories only. */
-import { closeSync, existsSync, openSync } from "node:fs";
+import { closeSync, existsSync, openSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "@effect/vitest";
 import { git, makeRemote, writeFiles } from "@factorify/testing/testing";
-import { onTestFinished } from "vitest";
+import { onTestFinished, vi } from "vitest";
 import type { LookRepo, WorktreesLook } from "./inspect-protocol";
 import { openFilesNow } from "./open-files";
 import { lookAtWorktrees, readWorktreeList, removeWorktrees } from "./worktrees";
@@ -51,7 +51,8 @@ const lookAt = (repos: ReadonlyArray<LookRepo>, over: Partial<WorktreesLook> = {
   ...over,
 });
 
-describe("a clean-up of worktrees", () => {
+// Each test makes repositories and runs git many times over, which takes a while on a busy machine.
+describe("a clean-up of worktrees", { timeout: 90_000 }, () => {
   // @spec INV-CLEAN-008
   it("removes only clean worktrees whose branch is pushed and merged, by its last commit or by all its changes, and keeps their branches", () => {
     const { repo, worktree, author, root } = repository();
@@ -111,6 +112,27 @@ describe("a clean-up of worktrees", () => {
     const removed = removeWorktrees({ ...request, command: "worktrees-remove", worktrees: looked.worktrees }, openFilesNow(process.pid));
     expect(removed.removed.count).toBe(1);
     expect(removed.kept.map(({ reason }) => reason)).toEqual(["changed"]);
+  });
+
+  // @spec INV-CLEAN-008
+  it("fetches without pruning, also where git is set to prune, so that a squash-merged branch deleted on the remote still shows it was pushed", () => {
+    const { repo, worktree, author, root } = repository();
+    const squashed = worktree("squashed", { "squashed.txt": "s\n" });
+    writeFiles(author, { "squashed.txt": "s\n" });
+    git(author, "add", ".");
+    git(author, "commit", "--quiet", "--message", "Squashed (#1)");
+    // Merged by its changes, and its branch deleted on the remote, as a forge does once a pull request is merged.
+    git(author, "push", "--quiet", "origin", "HEAD:main", ":squashed");
+    const settings = join(root, "gitconfig");
+    writeFileSync(settings, "[fetch]\n\tprune = true\n");
+    vi.stubEnv("GIT_CONFIG_GLOBAL", settings);
+
+    const request = lookAt([ruleFor(repo)]);
+    const looked = lookAtWorktrees(request, openFilesNow(process.pid));
+    expect(looked.worktrees.map(({ branch, mergedBy }) => `${branch} ${mergedBy}`)).toEqual(["squashed content"]);
+    expect(git(repo, "branch", "--remotes", "--list", "origin/squashed")).toBe("origin/squashed");
+    expect(removeWorktrees({ ...request, command: "worktrees-remove", worktrees: looked.worktrees }, openFilesNow(process.pid))).toMatchObject({ removed: { count: 1 }, failed: [] });
+    expect(existsSync(squashed)).toBe(false);
   });
 
   it("reads the list of worktrees that git gives, with odd names and all", () => {

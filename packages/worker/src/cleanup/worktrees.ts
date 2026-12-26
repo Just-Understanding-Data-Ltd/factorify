@@ -10,7 +10,7 @@ import { type KeptPlace, type KeptReason, type RuleLook, tallyKept, type Worktre
 import type { LookRepo, Removed, WorktreesLook, WorktreesLooked, WorktreesRemove } from "./inspect-protocol.ts";
 import { git } from "./git.ts";
 import { isOpenIn, type Inventory, type OpenFiles } from "./open-files.ts";
-import { expandHome, matchesName, resolveRoot } from "./places.ts";
+import { expandHome, matchesName, realPath, resolveRoot } from "./places.ts";
 
 const ZERO = { count: 0, bytes: 0 } as const;
 
@@ -110,7 +110,7 @@ interface Judged {
 const judge = (repo: string, rule: LookRepo, listed: Listed, { open, nowMs, inside }: { readonly open: OpenFiles; readonly nowMs: number; readonly inside: ReadonlyArray<string> }): Judged => {
   if (listed.prunable || !existsSync(listed.path)) return { reason: "gone" };
   if (listed.locked) return { reason: "locked" };
-  const path = realpathSync(listed.path);
+  const path = realpathSync.native(listed.path);
   if (inside.length > 0 && !inside.some((folder) => isInside(path, folder))) return { reason: "outside" };
   if (listed.branch === "") return { reason: "detached" };
   const target = defaultOf(repo, rule);
@@ -145,21 +145,16 @@ const openRepo = (rule: LookRepo, ownFolders: ReadonlyArray<string>) => {
   if ("refused" in found) return found;
   const repo = found.root;
   if (rule.fetch) {
-    // Without --prune, so that the branch of a squash-merged worktree still shows that it was pushed.
-    const fetched = git(repo, ["fetch", "--quiet", rule.remote], { timeoutMs: 180_000 });
+    // Never pruning, whatever fetch.prune says, so that the branch of a squash-merged worktree that was deleted on the
+    // remote still shows that it was pushed.
+    const fetched = git(repo, ["fetch", "--quiet", "--no-prune", rule.remote], { timeoutMs: 180_000 });
     if (fetched.code !== 0) return { refused: { code: "fetch_failed", message: `git fetch ${rule.remote} failed in ${repo}: ${fetched.stderr.trim() || `it ended with ${fetched.code}`}` } };
   }
   const listed = git(repo, ["worktree", "list", "--porcelain", "-z"]);
   if (listed.missing) return { refused: { code: "git_missing", message: "git is not installed" } };
   if (listed.code !== 0) return { refused: { code: "not_a_repo", message: `${repo} is no git repository: ${listed.stderr.trim()}` } };
-  // A folder that is not there keeps its name, so that it still allows nothing outside it.
-  const inside = rule.inside.map((folder) => {
-    try {
-      return realpathSync(expandHome(folder));
-    } catch {
-      return expandHome(folder);
-    }
-  });
+  // As they really are, as the paths of the worktrees are. One that is not there still allows nothing outside it.
+  const inside = rule.inside.map((folder) => realPath(expandHome(folder)));
   return { repo, worktrees: readWorktreeList(listed.stdout).slice(1).filter(({ bare }) => !bare), inside };
 };
 
@@ -207,7 +202,7 @@ export const removeWorktrees = (request: WorktreesRemove, inventory: Inventory):
       keep("changed");
       continue;
     }
-    const listed = opened.worktrees.find(({ path }) => path === planned.path || (existsSync(path) && realpathSync(path) === planned.path));
+    const listed = opened.worktrees.find(({ path }) => path === planned.path || (existsSync(path) && realpathSync.native(path) === planned.path));
     if (!listed) {
       keep("gone");
       continue;
