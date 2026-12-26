@@ -29,6 +29,10 @@ const PUBLIC_ENTRIES = new Set([
   "@factorify/supervisor",
   // What a supervisor is started with and what it answers. Schemas only.
   "@factorify/supervisor/launch",
+  // The built-in workflows that clean up a machine, for the control plane that starts them and the worker that does them.
+  "@factorify/cleanup",
+  // What a clean-up is given, plans and ends with. Schemas and plain rules only.
+  "@factorify/cleanup/plan",
   // Models that make images, video and audio, and the machine side of asking them.
   "@factorify/media-core",
   "@factorify/media-core/node",
@@ -76,6 +80,7 @@ const BENEATH = new Map([
   ["packages/sdk", ["@factorify/media-core", "@factorify/provider-core"]],
   ["packages/optimizer", ["@factorify/sdk"]],
   ["packages/supervisor", ["@factorify/sdk"]],
+  ["packages/cleanup", ["@factorify/sdk"]],
 ]);
 const PLACED_ELSEWHERE = /^packages\/(?:application|domains|providers|tooling|worker)\//;
 /** A package of this workspace, and the entry of it that is imported. */

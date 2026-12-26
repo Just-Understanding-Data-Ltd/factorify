@@ -132,7 +132,7 @@ tester.run("import-boundaries", rule, {
     ]),
     ...reported("upward", useCase, ["import { createWorker } from '@factorify/worker';"]),
     // The last one is a package that nobody has given a place yet.
-    ...["sdk", "config", "runtime", "testing", "media/core", "media/elevenlabs", "optimizer", "brand-new"].flatMap((name) =>
+    ...["sdk", "config", "runtime", "testing", "media/core", "media/elevenlabs", "optimizer", "cleanup", "brand-new"].flatMap((name) =>
       reported("upward", resolve(root, "packages", name, "src/index.ts"), [
         "import { sha256Hex } from '@factorify/application/control-plane/worker';",
         "import { WebhookTrigger } from '@domains/factories/api';",

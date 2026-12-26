@@ -13,6 +13,7 @@
   "dependencies": {
     "@domains/annotations": "workspace:*",
     "@domains/spend": "workspace:*",
+    "@factorify/cleanup": "workspace:*",
     "@factorify/optimizer": "workspace:*",
     "@factorify/runtime": "workspace:*",
     "@factorify/sdk": "workspace:*",

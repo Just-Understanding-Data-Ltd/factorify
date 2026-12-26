@@ -1,6 +1,7 @@
 packages:
   - apps/*
   - packages/application
+  - packages/cleanup
   - packages/config
   - packages/optimizer
   - packages/runtime
