@@ -1,7 +1,7 @@
 /** The agents of a factory as an arm sets them: what may be chosen for each, and the arm's config after a choice. */
 import { ARM_MARKS, ArmRoleSchema } from "@factorify/application/control-plane/schemas";
 import { findModel, type OptionDescriptor, type ProviderModel, REASONING_LEVELS, type ReasoningLevel } from "@factorify/provider-core/model";
-import type { AgentChoice, AskedAgent } from "@factorify/sdk/protocol";
+import { type AgentChoice, type Answerer, type AskedAgent, isTurnedAway } from "@factorify/sdk/protocol";
 import { AgentSettings, choose, type NamedAgent } from "@factorify/sdk/settings";
 import { Option, Result, Schema } from "effect";
 import type { BanditArmRow, ProviderCredentialView } from "./types";
@@ -12,12 +12,25 @@ const settingDetails = ({ reasoning, options = {} }: Pick<AgentChoice, "reasonin
   ...Object.entries(options).map(([id, value]) => `${id} ${typeof value === "boolean" ? (value ? "on" : "off") : value}`),
 ];
 
-/** Who answered besides its name: the instance, the model, each setting, and the tools it was given. */
-export const choiceDetails = ({ tools = [], ...choice }: AskedAgent): ReadonlyArray<string> => [
+export const answererName = ({ instanceId, model }: Answerer): string => `${instanceId} ${model ?? "default model"}`;
+
+/** Who comes next, one after the other. */
+const fallbackDetails = (fallbacks: ReadonlyArray<Answerer> = []): ReadonlyArray<string> => (fallbacks.length === 0 ? [] : [`or else ${fallbacks.map(answererName).join(", then ")}`]);
+
+/** What kept an agent from answering, in words. */
+export const whyNot = (signature: string): string => {
+  if (isTurnedAway(signature)) return "had no room left";
+  return signature === "agent_signed_out" ? "was signed out" : `failed with ${signature}`;
+};
+
+/** Who answered besides its name: the instance, the model, each setting, the tools it was given, and whom it stood in for. */
+export const choiceDetails = ({ tools = [], standsInFor, failedWith, ...choice }: AskedAgent): ReadonlyArray<string> => [
   choice.instanceId,
   choice.model ?? "default model",
   ...settingDetails(choice),
   ...(tools.length === 0 ? [] : [`tools ${tools.join(", ")}`]),
+  ...(standsInFor ? [`stood in for ${answererName(standsInFor)}, which ${whyNot(standsInFor.because)}`] : []),
+  ...(failedWith === undefined ? [] : [whyNot(failedWith)]),
 ];
 
 const decodeNamed = Schema.decodeUnknownOption(Schema.Record(Schema.String, AgentSettings));
@@ -28,9 +41,9 @@ const namedSettings = (config: Schema.JsonObject) => Option.getOrElse(decodeName
 /** What the arm itself sets for an agent, or, for a factory that names none, for whoever answers. */
 const settingsIn = (config: Schema.JsonObject, agent: NamedAgent | undefined): AgentSettings => {
   if (agent) return new Map(Object.entries<AgentSettings>(namedSettings(config))).get(agent.name) ?? {};
-  const { provider, model, reasoning } = config;
+  const { provider, model, reasoning, fallbacks } = config;
   return Option.getOrElse(
-    decodeOwn({ ...(provider ? { instanceId: provider } : {}), ...(model ? { model } : {}), ...(reasoning ? { reasoning } : {}) }),
+    decodeOwn({ ...(provider ? { instanceId: provider } : {}), ...(model ? { model } : {}), ...(reasoning ? { reasoning } : {}), ...(fallbacks ? { fallbacks } : {}) }),
     () => ({}),
   );
 };
@@ -43,9 +56,9 @@ export const withSettings = (config: Schema.JsonObject, agent: NamedAgent | unde
     const agents = { ...others, ...(Object.keys(settings).length > 0 ? { [agent.name]: settings } : {}) };
     return Object.keys(agents).length > 0 ? { ...rest, agents } : rest;
   }
-  const { provider: _, model: __, reasoning: ___, ...rest } = config;
-  const { instanceId, model, reasoning } = settings;
-  return { ...rest, ...(instanceId ? { provider: instanceId } : {}), ...(model ? { model } : {}), ...(reasoning ? { reasoning } : {}) };
+  const { provider: _, model: __, reasoning: ___, fallbacks: ____, ...rest } = config;
+  const { instanceId, model, reasoning, fallbacks } = settings;
+  return { ...rest, ...(instanceId ? { provider: instanceId } : {}), ...(model ? { model } : {}), ...(reasoning ? { reasoning } : {}), ...(fallbacks ? { fallbacks } : {}) };
 };
 
 interface AgentForm {
@@ -91,15 +104,16 @@ export const agentForm = (config: Schema.JsonObject, agent: NamedAgent | undefin
   };
 };
 
-const cleaned = ({ instanceId, model, reasoning, options = {}, instructions }: { readonly [K in keyof AgentSettings]?: AgentSettings[K] | undefined }): AgentSettings => ({
+const cleaned = ({ instanceId, model, reasoning, options = {}, instructions, fallbacks = [] }: { readonly [K in keyof AgentSettings]?: AgentSettings[K] | undefined }): AgentSettings => ({
   ...(instanceId ? { instanceId } : {}),
   ...(model ? { model } : {}),
   ...(reasoning ? { reasoning } : {}),
   ...(Object.keys(options).length > 0 ? { options } : {}),
   ...(instructions === undefined ? {} : { instructions }),
+  ...(fallbacks.length === 0 ? {} : { fallbacks }),
 });
 
-/** Settings belong to the model, so another model starts without them. An empty id takes the choice back. */
+/** Settings and fallbacks belong to the model, so another model starts without them. An empty id takes the choice back. */
 export const chooseInstance = ({ instructions }: AgentSettings, instanceId: string): AgentSettings => cleaned({ instanceId, instructions });
 export const chooseModel = ({ instanceId, instructions }: AgentSettings, model: string): AgentSettings => cleaned({ instanceId, model, instructions });
 export const chooseReasoning = (set: AgentSettings, level: string): AgentSettings =>
@@ -111,11 +125,12 @@ export const chooseOption = (set: AgentSettings, option: OptionDescriptor, value
 
 /** What an arm sets, each thing under its name: the settings of the workflow itself, then those of its agents. */
 export const armSettings = (config: Schema.JsonObject): ReadonlyArray<{ readonly name: string; readonly value: string }> => {
-  const { agents: _, ...own } = config;
-  const ofAgent = ({ instanceId, model, instructions, ...settings }: AgentSettings) =>
-    [instanceId, model, ...settingDetails(settings), instructions === undefined ? undefined : "instructions of its own"].filter((part) => part !== undefined).join(", ");
+  const { agents: _, fallbacks: __, ...own } = config;
+  const ofAgent = ({ instanceId, model, instructions, fallbacks, ...settings }: AgentSettings) =>
+    [instanceId, model, ...settingDetails(settings), instructions === undefined ? undefined : "instructions of its own", ...fallbackDetails(fallbacks)].filter((part) => part !== undefined).join(", ");
   return [
     ...Object.entries(own).flatMap(([name, value]) => (ARM_MARKS.has(name) ? [] : [{ name, value: typeof value === "string" ? value : JSON.stringify(value) }])),
+    { name: "fallbacks", value: fallbackDetails(settingsIn(config, undefined).fallbacks).join() },
     ...Object.entries<AgentSettings>(namedSettings(config)).map(([name, settings]) => ({ name, value: ofAgent(settings) })),
   ].filter(({ value }) => value !== "");
 };

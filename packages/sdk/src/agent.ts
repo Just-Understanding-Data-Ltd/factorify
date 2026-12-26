@@ -1,10 +1,11 @@
 /** Agents: who answers a question, what is asked, and how the answer comes back as a typed value. */
 import { Effect, Predicate, Result, Schema, SchemaIssue, SchemaTransformation } from "effect";
+import { isRateLimitSignature } from "@factorify/media-core";
 import { type AgentReply, type StandingConversation, StepError } from "./journal";
 import { makeStep, type StepOptions } from "./make-step";
-import { type AgentThread, AgentThreadSchema, answerIn, type Feedback, SavedAnswerSchema } from "./protocol";
+import { type AgentChoice, type AgentThread, AgentThreadSchema, answerIn, type Feedback, SavedAnswerSchema } from "./protocol";
 import { StepContext } from "./runtime";
-import { agentCapability, choose, type NamedAgent, settled, type Whom, type WrittenSettings } from "./settings";
+import { agentCapability, choiceOf, choose, type Chosen, type NamedAgent, settled, type Whom, type WrittenSettings } from "./settings";
 import { lendTools, type Tool } from "./tool";
 import { jsonIn } from "./values";
 
@@ -31,11 +32,14 @@ export type AgentAnswer<A> = {
   readonly thread: AgentThread;
 };
 
+/** The same for everybody, or by who answers: a fallback may take no tools, and then has to be told something else. */
+type ForWhom<A> = A | ((who: AgentChoice) => A);
+
 export type AgentQuestion = Whom<Agent> & {
-  readonly prompt: string;
+  readonly prompt: ForWhom<string>;
   readonly timeoutSec?: number | undefined;
   /** Functions the agent may call for this question, besides its own. A `thread` carried on has only these. */
-  readonly tools?: ReadonlyArray<Tool> | undefined;
+  readonly tools?: ForWhom<ReadonlyArray<Tool>> | undefined;
   /** For an agent that keeps one conversation for good, as a supervisor does. Not together with `thread`. */
   readonly standing?: StandingConversation | undefined;
 };
@@ -104,6 +108,34 @@ const sentBackWith = ({ note, tags = [], data = {} }: Feedback): ReadonlyArray<s
 
 const CUT_OFF = "An earlier try at this did not finish. Files it made and things it did may remain: check before you do them again.";
 
+/** Whether an agent could not even begin, because its subscription is used up or its login has ended. Somebody else can answer then. */
+const couldNotBegin = ({ signature }: StepError): boolean => isRateLimitSignature(signature) || signature === "agent_signed_out";
+/** Whether this worker cannot ask it at all. */
+const isElsewhere = ({ needs = [] }: StepError): boolean => needs.length > 0;
+
+/**
+ * Ask whoever was meant to answer, and each fallback after it for as long as the one before could not begin. When
+ * nobody could, the step fails as the first one did, so that it waits for the room of the one it was meant for.
+ */
+const askInTurn = <A, R>(
+  { choice, fallbacks = [], standsInFor: before }: Chosen,
+  ask: (who: AgentChoice, more: Pick<AgentThread, "fallbacks" | "standsInFor">, isTakingOver: boolean) => Effect.Effect<A, StepError, R>,
+): Effect.Effect<A, StepError, R> =>
+  Effect.gen(function* () {
+    const { agent, ...meant } = choice;
+    let first: StepError | undefined;
+    for (const [place, who] of [meant, ...fallbacks].entries()) {
+      const left = fallbacks.slice(place);
+      const standsInFor = before ?? (first ? { ...meant, because: first.signature } : undefined);
+      const asked = yield* Effect.result(ask(choiceOf({ ...who, agent }), { ...(left.length > 0 ? { fallbacks: left } : {}), ...(standsInFor ? { standsInFor } : {}) }, first !== undefined));
+      if (Result.isSuccess(asked)) return asked.success;
+      const { failure } = asked;
+      if (!couldNotBegin(failure) && !(first && isElsewhere(failure))) return yield* failure;
+      first ??= failure;
+    }
+    return yield* first ?? Effect.die("Nobody was asked");
+  });
+
 /**
  * Ask an agent from inside a step that also does other work. A step that only asks an agent is `agent`.
  * List the agent in the step's `needs`, so that it goes to a worker that has it.
@@ -112,25 +144,34 @@ export const askAgent = <S extends AnswerSchema = never>(options: AgentOptions<S
   StepContext.use(({ arm, feedback, startedBefore, tools }) =>
     Effect.gen(function* () {
       const { returns, prompt, thread, standing, timeoutSec } = options;
-      const { choice, instructions } = yield* Effect.fromResult(Result.mapError(choose(arm, options), (message) => new StepError({ signature: "arm_malformed", message })));
-      const lent = yield* lendTools([...(options.agent?.tools ?? []), ...(options.tools ?? [])]);
+      const chosen = yield* Effect.fromResult(Result.mapError(choose(arm, options), (message) => new StepError({ signature: "arm_malformed", message })));
+      const { instructions } = chosen;
       const previous = feedback?.previous == null ? undefined : answerIn(feedback.previous);
-      const reply = yield* tools.askAgent({
-        ...choice,
-        prompt: [
-          ...(instructions ? [instructions] : []),
-          prompt,
-          ...(previous ? [`Your previous version:\n${asText(previous)}`] : []),
-          ...(feedback ? sentBackWith(feedback) : []),
-          ...(startedBefore ? [CUT_OFF] : []),
-          ...(returns ? [`Answer only with JSON that fits this JSON Schema:\n${JSON.stringify(Schema.toJsonSchemaDocument(returns))}`] : []),
-        ].join("\n\n"),
-        ...(startedBefore ? { cutOff: CUT_OFF } : {}),
-        ...(thread ? { thread } : {}),
-        ...(standing ? { standing } : {}),
-        ...(timeoutSec === undefined ? {} : { timeoutSec }),
-        ...(lent.length > 0 ? { tools: lent } : {}),
-      });
+      const reply = yield* askInTurn(standing ? { ...chosen, fallbacks: [] } : chosen, (who, more, isTakingOver) =>
+        Effect.gen(function* () {
+          const ownTools = typeof options.tools === "function" ? options.tools(who) : (options.tools ?? []);
+          const lent = yield* lendTools([...(options.agent?.tools ?? []), ...ownTools]);
+          const { text, thread: answered } = yield* tools.askAgent({
+            ...who,
+            ...(more.standsInFor ? { standsInFor: more.standsInFor } : {}),
+            prompt: [
+              ...(instructions ? [instructions] : []),
+              typeof prompt === "function" ? prompt(who) : prompt,
+              ...(previous ? [`Your previous version:\n${asText(previous)}`] : []),
+              ...(feedback ? sentBackWith(feedback) : []),
+              // The one before may have come some way until its room was used up.
+              ...(startedBefore || isTakingOver ? [CUT_OFF] : []),
+              ...(returns ? [`Answer only with JSON that fits this JSON Schema:\n${JSON.stringify(Schema.toJsonSchemaDocument(returns))}`] : []),
+            ].join("\n\n"),
+            ...(startedBefore || isTakingOver ? { cutOff: CUT_OFF } : {}),
+            ...(thread ? { thread } : {}),
+            ...(standing ? { standing } : {}),
+            ...(timeoutSec === undefined ? {} : { timeoutSec }),
+            ...(lent.length > 0 ? { tools: lent } : {}),
+          });
+          return { text, thread: { ...answered, ...more } };
+        }),
+      );
       return yield* Effect.mapError(
         returns ? readIn(returns, reply) : read<S>(returns, { value: reply.text, thread: reply.thread }),
         (why) => new StepError({ signature: "answer_does_not_fit", message: `The agent's answer does not fit its schema: ${why}`, retryable: true }),

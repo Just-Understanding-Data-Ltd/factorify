@@ -658,6 +658,7 @@ const EXTRA_COLUMNS: Readonly<Record<string, ReadonlyArray<readonly [string, str
     ["execution_timeout_sec", "INTEGER"],
     ["required_capabilities", "TEXT"],
     ["arm_reward", "REAL"],
+    ["answered_by_json", "TEXT"],
   ],
   queues: [
     ["spend_cap_millicents", "INTEGER"],
@@ -846,7 +847,9 @@ UPDATE agent_sessions SET protocol = 'agy-stream-json' WHERE protocol = 'acp';
 UPDATE provider_credentials SET protocol = 'agy-stream-json' WHERE protocol = 'acp';
 -- A run that passed before its reward was kept with it had earned its arm its score, or everything without one.
 UPDATE factory_runs SET arm_reward = MIN(1, MAX(0, COALESCE(rubric_score, 100) / 100.0))
-  WHERE status = 'passed' AND published_at IS NOT NULL AND arm_reward IS NULL;
+  WHERE status = 'passed' AND published_at IS NOT NULL AND arm_reward IS NULL
+    -- One that a fallback answered in has none on purpose.
+    AND COALESCE(answered_by_json, '') NOT LIKE '%"fellBack":true%';
 -- A comparison from before it was kept how far its runs were then: a run that nobody claimed since is still as it was.
 ${["a", "b"]
   .map(
@@ -873,7 +876,7 @@ const SPEND_GUARDS = immutable("spend_entries", "spend") + immutable("step_usage
  * Which tables this program knows, kept in the file as user_version. Raise it with every migration: a
  * program that knows a lower number refuses to open the file (INV-DUR-035).
  */
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 export const runMigrations = (db: SqliteDb): Effect.Effect<void, ControlPlaneError> =>
   Effect.gen(function* () {

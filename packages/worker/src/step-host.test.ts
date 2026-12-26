@@ -828,6 +828,41 @@ describe("carrying on a conversation", { timeout: 30_000 }, () => {
     expect(calls()).toEqual(["goes on", "is new", "is told"]);
   }));
 
+  // @spec INV-WF-165
+  it.effect("tells another provider what was said, also one of the same kind, which has its conversations elsewhere", () => Effect.gen(function* () {
+    const said = talking();
+    const calls = callsOfAgy();
+    const { step, base } = yield* claimed({ agents: ["agent:claude", "agent:claude-b", "agent:agy"] });
+    yield* Effect.promise(() => fetch(`${base}/v1/providers`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ providerId: "claude-b", displayName: "Claude B", protocol: "claude-agent-rpc", homePath: tempDir() }),
+    }));
+    const { thread } = yield* (yield* step("draft")).askAgent({ ...ask, prompt: "Write" });
+    const { thread: carriedOn } = yield* (yield* step("fix")).askAgent({ instanceId: "claude-b", prompt: "Fix it", thread });
+    expect(carriedOn).toMatchObject({ instanceId: "claude-b" });
+    expect(said().at(-1)?.args).not.toContain("--resume");
+    expect(said().at(-1)?.asked).toContain("Answer 1");
+    yield* (yield* step("end")).askAgent({ ...agy, prompt: "End it", thread: carriedOn });
+    expect(calls()).toEqual(["is told"]);
+  }));
+
+  // @spec INV-WF-165
+  it.effect("has a fallback answer when a provider says that it has no room, and the next question goes on with that one", () => Effect.gen(function* () {
+    fakeClaude(`printf '{"type":"result","is_error":true,"result":"Claude AI usage limit reached"}\\n'`);
+    const calls = callsOfAgy();
+    const { host } = yield* claimed({ agents: ["agent:claude", "agent:agy"] });
+    const flow = workflow("story", { version: 1, input: Schema.Null }, () => Effect.gen(function* () {
+      const { thread } = yield* agent("draft", { instanceId: "claude", model: "opus", fallbacks: [{ instanceId: "agy" }], prompt: "Write" });
+      return (yield* agent("fix", { thread, prompt: "Fix it" })).thread;
+    }));
+    const memory = memoryRun({ workflow: flow, input: null });
+    const standsInFor = { instanceId: "claude", model: "opus", because: "provider_rate_limit_claude" };
+    expect(yield* runWorkflow(flow, { journal: memory.claim(), host })).toMatchObject({ status: "completed" });
+    expect(memory.outcome()).toMatchObject({ ok: true, value: { instanceId: "agy", standsInFor } });
+    expect(calls()).toEqual(["goes on", "is new"]);
+  }));
+
   it.effect("starts anew when the agent has removed the conversation itself", () => Effect.gen(function* () {
     const said = talking(`if(args.includes("--resume")){console.error("No conversation found");process.exit(1)}`);
     const { step } = yield* claimed();

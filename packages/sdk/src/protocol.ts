@@ -318,10 +318,8 @@ export const StartStepReplySchema = Schema.Union([
 ]);
 export type StartStepReply = typeof StartStepReplySchema.Type;
 
-/** Who answers a question, with every setting decided. */
-export const AgentChoiceSchema = Schema.Struct({
-  /** The name of the agent, when the question was for one that has a name. */
-  agent: Schema.optionalKey(Schema.String),
+/** Which model answers, where, and how it is set. */
+export const AnswererSchema = Schema.Struct({
   /** The provider instance that answers. */
   instanceId: Schema.String,
   /** The instance's default model when absent. */
@@ -330,11 +328,28 @@ export const AgentChoiceSchema = Schema.Struct({
   reasoning: Schema.optionalKey(ReasoningLevelSchema),
   options: Schema.optionalKey(TurnSettingsSchema),
 });
+export type Answerer = typeof AnswererSchema.Type;
+
+/** Who answers a question, with every setting decided. */
+export const AgentChoiceSchema = Schema.Struct({
+  /** The name of the agent, when the question was for one that has a name. */
+  agent: Schema.optionalKey(Schema.String),
+  ...AnswererSchema.fields,
+});
 export type AgentChoice = typeof AgentChoiceSchema.Type;
+
+/** The one who was meant to answer, for whom a fallback did, and the signature of what that one failed with. */
+export const StoodInForSchema = Schema.Struct({ ...AnswererSchema.fields, because: Schema.String });
+export type StoodInFor = typeof StoodInForSchema.Type;
+/** On whatever tells of an answer. Absent when nobody stood in. */
+const StandsInFor = { standsInFor: Schema.optionalKey(StoodInForSchema) };
 
 /** Who a step asked. */
 export const AskedAgentSchema = Schema.Struct({
   ...AgentChoiceSchema.fields,
+  ...StandsInFor,
+  /** The signature of what it failed with. Absent when it answered, and from an older worker. */
+  failedWith: Schema.optionalKey(Schema.String),
   /** The names of the tools the step gave it; absent when it gave none. */
   tools: Schema.optionalKey(Schema.Array(Schema.String)),
 });
@@ -346,6 +361,9 @@ export type AskedAgent = typeof AskedAgentSchema.Type;
  */
 export const AgentThreadSchema = Schema.Struct({
   ...AgentChoiceSchema.fields,
+  ...StandsInFor,
+  /** Who carries it on when its holder has no room left, in this order. */
+  fallbacks: Schema.optionalKey(Schema.Array(AnswererSchema)),
   sessionId: Schema.String,
   /** The place of the answer in the session. Messages after it are not part of the thread. */
   turn: Schema.Int,

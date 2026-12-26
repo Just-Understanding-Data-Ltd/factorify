@@ -43,6 +43,15 @@ describe("the top of a run's page", () => {
     cost(0).toHaveText(/Cost\s*\$0\.00/);
   });
 
+  // @spec INV-WF-166
+  it("says which model answered instead of the one that was meant to, and why", () => {
+    const [opus, gemini] = [{ instanceId: "claude", model: "opus" }, { instanceId: "agy", model: "gemini" }];
+    const answered = (...answers: ReadonlyArray<object>) => open(workflowRunData([], { run: { answered_by_json: JSON.stringify(answers) } }));
+    const own = { agent: "writer", requested: opus, used: opus, fellBack: false, questions: 2 };
+    answered(own, { agent: "critic", requested: opus, used: gemini, fellBack: true, because: "provider_rate_limit_claude", questions: 1 }).expect(facts).toHaveText(/Fallback\s*critic: agy gemini\s*claude opus had no room left/);
+    answered(own).expect(inside(facts, text("Fallback"))).toBeAbsent();
+  });
+
   it("says what a score lacks to pass", () => {
     const scored = (rubric_score: number, blocker_count: number) => open(workflowRunData([], { run: { rubric_score, blocker_count } }));
     scored(72, 0).expect(facts).toHaveText(/Score\s*72 out of 100\s*85 to pass/);

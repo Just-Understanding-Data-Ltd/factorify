@@ -11,6 +11,7 @@ export const RunFields = {
   required_capabilities: Schema.optionalKey(FactoryRunRowSchema.fields.required_capabilities),
   arm_reward: Schema.optionalKey(FactoryRunRowSchema.fields.arm_reward),
   history_pruned_at: Schema.optionalKey(FactoryRunRowSchema.fields.history_pruned_at),
+  answered_by_json: Schema.optionalKey(FactoryRunRowSchema.fields.answered_by_json),
 };
 
 export const QueueCreateInputSchema = Schema.Struct({

@@ -5,6 +5,7 @@ import { type RewardFormula, RewardFormulaSchema, SCORE_METRIC } from "@factorif
 import type { ControlPlaneSqlite } from "@factorify/runtime";
 import { eventTypeInRun } from "./factory-event-log";
 import { type KnownOfRun, rewardOf, type StrictReward, strictRewardOf } from "./metrics";
+import { didRunOnFallback, ranAsMeant } from "./run-answers";
 import { addToArm } from "./run-spend";
 import { factoryEvents, factoryRuns, runMetrics } from "./schema";
 
@@ -58,8 +59,9 @@ const rewardBy = (db: ControlPlaneSqlite, formula: RewardFormula | undefined, ru
 export const rewardForPassing = (db: ControlPlaneSqlite, run: PassedRun & { readonly factoryId: string }): number =>
   rewardBy(db, formulaOf(db, run.factoryId), run);
 
-/** Count a run that a person rejects at its review as a trial of its arm that earned nothing, whatever its factory's formula. */
+/** Count a run that a person rejects at its review as a trial of its arm that earned nothing, whatever its factory's formula. One that a fallback answered in is no trial. */
 export const countRejection = (db: ControlPlaneSqlite, { runId, at }: { readonly runId: string; readonly at: string }): void => {
+  if (didRunOnFallback(db, runId)) return;
   const { factory_id, arm_id } = factoryRuns;
   const run = db.update(factoryRuns).set({ arm_reward: 0 }).where(eq(factoryRuns.id, runId)).returning({ factory_id, arm_id }).get();
   addToArm(db, run, "trials", 1, at);
@@ -107,7 +109,7 @@ interface MeasuredRunsQuery {
   readonly limit: number;
 }
 
-/** The latest runs of an arm that passed and of which everything is known that the formula counts, with what each earned. */
+/** The latest runs of an arm that passed as they were meant to, without a fallback, and of which everything is known that the formula counts, with what each earned. */
 export const measuredRuns = (db: ControlPlaneSqlite, { factoryId, arm, formula, limit }: MeasuredRunsQuery): ReadonlyArray<MeasuredRun> => {
   const has = (key: string) => exists(db.select({ id: runMetrics.id }).from(runMetrics).where(and(eq(runMetrics.run_id, factoryRuns.id), eq(runMetrics.metric_key, key))));
   const { id, title, rubric_score: score, human_verdict: humanVerdict } = factoryRuns;
@@ -116,7 +118,7 @@ export const measuredRuns = (db: ControlPlaneSqlite, { factoryId, arm, formula, 
     const page = db
       .select({ id, title, score, humanVerdict, passedAt })
       .from(factoryRuns)
-      .where(and(eq(factoryRuns.factory_id, factoryId), inArray(factoryRuns.arm_id, [arm.id, arm.slug]), eq(factoryRuns.status, "passed"), ...countedKeys(formula).map(has)))
+      .where(and(eq(factoryRuns.factory_id, factoryId), inArray(factoryRuns.arm_id, [arm.id, arm.slug]), eq(factoryRuns.status, "passed"), ranAsMeant, ...countedKeys(formula).map(has)))
       .orderBy(desc(passedAt), desc(id))
       .limit(limit)
       .offset(offset)

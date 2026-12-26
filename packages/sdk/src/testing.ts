@@ -106,7 +106,8 @@ export const testHost = (options: TestHostOptions = {}): StepHost => {
       folder: "/test-run",
       askAgent: (ask) => {
         // A worker that has the agent answers all the same, but keeps no place for it: more would be at work than its queue allows.
-        if (![agentCapability(ask.instanceId), ...ALL_AGENTS].some((need) => needs.includes(need))) {
+        // A fallback answers in the place that the step has for the one it stands in for.
+        if (!ask.standsInFor && ![agentCapability(ask.instanceId), ...ALL_AGENTS].some((need) => needs.includes(need))) {
           const agent = ask.agent === undefined ? `"${agentCapability(ask.instanceId)}"` : inCode(ask.agent);
           const whom = `the agent "${ask.agent ?? ask.instanceId}"`;
           return new StepError({ signature: "needs_agent", message: `Step "${name}" asks ${whom} and does not say that it needs it. Name the agent there: .annotate(Needs, [${agent}]), or needs: [${agent}]` });

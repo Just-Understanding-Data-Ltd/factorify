@@ -53,6 +53,8 @@ describe("the agents of an arm", () => {
     settings({ tone: "dry", role: "explore", configHash: "ab", createdBy: "operator", agents: { writer: { model: "haiku" }, critic: { instanceId: "codex", reasoning: "low", options: { fastMode: true, tier: "flex" }, instructions: "Be kind." } } })
       .toHaveText(/^tone\s*dry\s*writer\s*haiku\s*critic\s*codex, reasoning low, fastMode on, tier flex, instructions of its own$/);
     settings({ seconds: 8, model: "opus", scenes: ["a", "b"] }).toHaveText(/^seconds\s*8\s*model\s*opus\s*scenes\s*\["a","b"\]$/);
+    settings({ model: "opus", fallbacks: [{ instanceId: "codex", model: "small" }, { instanceId: "agy" }], agents: { critic: { model: "haiku", fallbacks: [{ instanceId: "agy", model: "big" }] } } })
+      .toHaveText(/^model\s*opus\s*fallbacks\s*or else codex small, then agy default model\s*critic\s*haiku, or else agy big$/);
     page({ role: "baseline" }).expect(tag("dl")).toBeAbsent().expect(text("The factory's own settings")).toExist();
   });
 
@@ -69,6 +71,13 @@ describe("the agents of an arm", () => {
       .change(of("writer", "Fast mode"), "true")
       .submit(NAME)
       .expectHas(created({ tone: "dry", agents: { critic: { instanceId: "codex" }, writer: { reasoning: "low", options: { fastMode: true } } } }, "gepa"));
+  });
+
+  it("keep their fallbacks with other settings, and lose them with another model", () => {
+    const fallbacks = [{ instanceId: "codex", model: "small" }];
+    const open = () => page({ agents: { writer: { model: "opus", fallbacks } } }).click(button(TRY));
+    open().change(of("writer", "Reasoning"), "low").submit(NAME).expectHas(created({ agents: { writer: { model: "opus", reasoning: "low", fallbacks } } }));
+    open().change(of("writer", "Model"), "haiku").submit(NAME).expectHas(created({ agents: { writer: { model: "haiku" } } }));
   });
 
   it("offer another model its own settings, and drop those of the one before", () => {

@@ -421,6 +421,9 @@ const ENTRY_STATUS: Readonly<Record<string, RunEntry["status"]>> = {
   failed: "failed",
 };
 
+/** Whom a step asked. */
+export const askedAgents = (row: RunEntryRow): ReadonlyArray<AskedAgent> => Option.getOrElse(decodeAgents(row.agents_json), () => []);
+
 /** Every entry of a run, forgotten ones included, in the order they started. */
 export const listRunEntries = (db: ControlPlaneSqlite, runId: string): ReadonlyArray<RunEntry> =>
   entriesWhere(db, runId, false).map((row): RunEntry => {

@@ -8,6 +8,7 @@ import { and, eq, gte, isNotNull, lt, or } from "drizzle-orm";
 import { ControlPlaneError, type ControlPlaneSqlite } from "@factorify/runtime";
 import { isNote, VALUE_UNREADABLE, type Wait } from "@factorify/sdk/protocol";
 import { endedAttempts } from "./run-attempts";
+import { noteRunAnswers } from "./run-answers";
 import { cancelRunInTransaction } from "./run-cancellation";
 import { approvedByPerson, asEntryRow, entriesFrom, entryOutcome, failedEntries, forgetEntries, lastForgotten, lastVerdict, listRunEntries, liveEntries, placeToGoBack, type RunEntryRow } from "./run-entries";
 import { supersedeExternalRefs } from "./run-external-refs";
@@ -159,6 +160,7 @@ export const forgetPlanned = (
   const { entries } = plan;
   const keys = forgetEntries(db, entries, by.at);
   if (entries.length > 0) {
+    noteRunAnswers(db, plan.runId);
     const stands = lastVerdict(liveEntries(db, plan.runId));
     recordRunScore(db, { runId: plan.runId, score: stands?.score ?? null, blockers: stands?.blockers ?? 0, at: by.at });
   }

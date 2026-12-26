@@ -1,19 +1,31 @@
 /** A factory's arms, for whoever looks after them: list, add, switch on or off, and let old trials count for less. */
 import { and, desc, eq } from "drizzle-orm";
-import { Effect } from "effect";
-import { attempt, type ControlPlaneError, type ControlPlaneSqlite, inTransaction, newId, refuse } from "@factorify/runtime";
+import { Effect, Equal } from "effect";
+import { attempt, type ControlPlaneError, type ControlPlaneSqlite, inTransaction, newId, parseJsonObject, refuse } from "@factorify/runtime";
 import type { TwoLevelArmState } from "./arm-schema";
+import { withFallbacksOf } from "./fallbacks";
 import { armNamed, setArmStatus, withTrials } from "./run-arm";
 import { banditArms } from "./schema";
 
 export type BanditArmRow = typeof banditArms.$inferSelect;
 
-/** Add an arm unless there is one with its id, which keeps its status, settings and trials. Joins the caller's transaction. */
+/**
+ * Add an arm unless there is one with its id, which keeps its status, settings and trials, and only takes over who answers
+ * when its model has no room left. Joins the caller's transaction.
+ */
 export const addArm = (
   db: ControlPlaneSqlite,
   arm: Pick<BanditArmRow, "id" | "factory_id" | "slug" | "status" | "config_json" | "updated_at">,
 ): void => {
-  db.insert(banditArms).values(arm).onConflictDoNothing({ target: banditArms.id }).run();
+  const stored = db.select().from(banditArms).where(and(eq(banditArms.id, arm.id), eq(banditArms.factory_id, arm.factory_id))).get();
+  if (!stored) {
+    db.insert(banditArms).values(arm).onConflictDoNothing({ target: banditArms.id }).run();
+    return;
+  }
+  const before = parseJsonObject(stored.config_json);
+  const after = withFallbacksOf(before, parseJsonObject(arm.config_json));
+  if (Equal.equals(before, after)) return;
+  db.update(banditArms).set({ config_json: JSON.stringify(after) }).where(eq(banditArms.id, arm.id)).run();
 };
 
 export const makeArms = (db: ControlPlaneSqlite) => ({

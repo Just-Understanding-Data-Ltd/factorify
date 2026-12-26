@@ -100,8 +100,8 @@ export const editorial = defineFactory({
 
 An agent, a setting or an arm that is not there does not compile. Your editor says of each field what it does, and what happens without it. What you write of a field of the `payload` or of a setting, with `.annotate({ description: "…" })`, is in the workbench's forms and in `factories.get`.
 
-- **An arm** is one way of doing the work, and the bandit sends more runs to the arms that do better. Each still gets at least a tenth of the last 100 runs, so a new one is tried at once. With [pacing switched on](SETTINGS.md#making-the-limits-of-your-agents-last), what is left of each agent's limits counts as well. An arm sets each of the factory's `settings`, and may leave out one with a default: `Schema.String.pipe(Schema.withDecodingDefaultKey(Effect.succeed("direct")))`. `provider`, `model` and `reasoning` are for agents that name none, and `agents` changes single ones.
-- **A stored arm** keeps its settings, since results were counted for them: to change them, name another arm. One that you take out of the code still gets runs until you retire it: `pnpm factorify cp bandits.setArmStatus --armId article-dry --status retired`.
+- **An arm** is one way of doing the work, and the bandit sends more runs to the arms that do better. Each still gets at least a tenth of the last 100 runs, so a new one is tried at once. With [pacing switched on](SETTINGS.md#making-the-limits-of-your-agents-last), what is left of each agent's limits counts as well. An arm sets each of the factory's `settings`, and may leave out one with a default: `Schema.String.pipe(Schema.withDecodingDefaultKey(Effect.succeed("direct")))`. `provider`, `model`, `reasoning` and `fallbacks` are for agents that name none, and `agents` changes single ones.
+- **A stored arm** keeps its settings, since results were counted for them: to change them, name another arm. Only its [fallbacks](#when-a-model-has-no-room-left) follow the code. One that you take out of the code still gets runs until you retire it: `pnpm factorify cp bandits.setArmStatus --armId article-dry --status retired`.
 - **The id** of a factory is its workflow's name, and an arm's is `<factory>-<arm>`. Runs, schedules, webhooks and the review page belong to these, so give an `id` when you rename the workflow or use it in a second factory.
 - **What comes out** is Markdown, unless the workflow's `success` says otherwise: `TextOf("text/csv")`, `FileOf("video/mp4")`, or the schema of the data that a parent run gets.
 - **`layer`** is the code with the services that it uses: `ArticleLive.pipe(Layer.provide(Library.layer))`. A worker builds each layer once, for all its runs, and the control plane never does. While one cannot be built, its workflow is not offered and the worker tries again: `pnpm factorify diagnose` says why.
@@ -216,6 +216,20 @@ Activity.make({
 ### Whose account answers
 
 `instanceId` is a provider on the workbench's Providers page, each with a login of its own. The built-in ones are `claude`, `codex`, `pi`, `opencode`, `agy` (Antigravity), `cursor`, `kiro`, `openai-compat` and `t3`. `model`, `reasoning` and the model's other `options` can be set on the step, by the arm, or on the agent, and the first of these that says so decides. A setting that the model does not have fails the step before anything is spent, and the message says what it takes.
+
+### When a model has no room left
+
+Name who answers instead, on the agent, the arm or the step:
+
+```ts
+const Critic = Agent("critic", { instanceId: "claude", model: "opus", fallbacks: [{ instanceId: "codex", model: "gpt-5.5" }] });
+```
+
+- **When.** The provider says that its limit is used up, or its login has ended. Any other failure stays a failure. When no fallback can answer either, the step waits for the first one's room, as it does without fallbacks.
+- **Whom to name.** Only models that can do the same work: one that cannot watch a film is no fallback for one that judges it. Nobody stands in unless you name them.
+- **Which ones count.** Fallbacks belong to a model, so they go with whoever names it: an arm that sets another model sets its own, beside `provider` and `model` or for a single agent.
+- **Tools and prompt.** Where a fallback takes no tools, or has to be told something else, give `prompt` and `tools` as functions of who answers: `prompt: ({ instanceId }) => …`.
+- **What is kept.** A run's `answered_by_json` lists who was to answer, who did, and why (`fellBack`, `because`), and its page says so. Such a run is no trial of its arm, so the bandit learns nothing from it. Do not make an arm only to get past a limit.
 
 ### Agents you run in T3 Code
 

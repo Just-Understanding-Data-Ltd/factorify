@@ -3,6 +3,7 @@ export * from "./built-in";
 export { isHumanApprovalSignal } from "./human-approval";
 export * from "./instrumentation-schema";
 export { artifactUrl } from "./published-file";
+export * from "./run-answers-schema";
 export * from "./run-outcomes";
 export * from "./run-requests";
 export * from "./run-row-schemas";
