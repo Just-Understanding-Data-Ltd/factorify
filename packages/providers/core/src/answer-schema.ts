@@ -3,9 +3,10 @@
  * cannot read, before the agent has said a word, and an answer that is only described in the prompt is checked all the same.
  * So anything that Claude Code or Antigravity was not seen to take is left to the prompt.
  */
-import { Schema } from "effect";
+import { Option, Schema } from "effect";
 
 const isObject = Schema.is(Schema.JsonObject);
+const readObject = Schema.decodeUnknownOption(Schema.JsonObject);
 const isList = Schema.is(Schema.Array(Schema.Json));
 
 /** Words whose value is no schema. */
@@ -48,8 +49,8 @@ const isReadable = (schema: Schema.Json | undefined): boolean =>
 const opened = (schema: Schema.JsonObject): Schema.JsonObject => {
   const { $ref, $defs, ...besides } = schema;
   const name = typeof $ref === "string" ? /^#\/\$defs\/([^/~%]+)$/.exec($ref)?.[1] : undefined;
-  const named = name !== undefined && isObject($defs) ? $defs[name] : undefined;
-  return isObject(named) && $defs !== undefined ? { ...named, ...besides, $defs } : schema;
+  if (name === undefined || !isObject($defs)) return schema;
+  return Option.match(readObject($defs[name]), { onNone: () => schema, onSome: (named) => ({ ...named, ...besides, $defs }) });
 };
 
 /** The schema to give, or undefined when the prompt alone has to do. Both programs have the answer given to a tool, whose input is an object. */
