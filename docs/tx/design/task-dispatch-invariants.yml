@@ -162,7 +162,7 @@ invariants:
     subsystem: worker-runtime
     test_ref: packages/worker/src/create-worker.test.ts
   - id: INV-DISPATCH-017
-    rule: "When the worker prepares the folder a run's steps work in, the runtime policy shall key it by control plane and run id alone, so that a later step or attempt on that machine finds the files an earlier one left until the folder is swept, and no two runs share one, and shall refuse an unsafe run id. The sweep, which removes folders that nothing has touched for a week, shall count the start of a step as a touch."
+    rule: "When the worker prepares the folder a run's steps work in, the runtime policy shall key it by control plane and run id alone, so that a later step or attempt on that machine finds the files an earlier one left, and no two runs share one, and shall refuse an unsafe run id. The start of a step shall count as a change of the folder, which only the clean-up of its machine removes, by the rule for the folders of runs (INV-CLEAN-011)."
     enforcement: integration_test
     subsystem: worker-runtime
     test_ref: packages/application/src/workflows/worker-runtime.test.ts

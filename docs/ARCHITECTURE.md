@@ -131,7 +131,7 @@ What a worker and the control plane say to each other is in `protocol.ts`, as sc
 3. The worker reads what the run has finished and calls the workflow from the top. Each finished step answers with its saved result. Each new one is done, and its result, cost, score and file are saved in one transaction.
 4. When every branch waits (for a person, a time, a signal or a child run), the worker lets the run go and takes other work. The answer puts the run back in its queue, and any worker with the workflow carries on from the journal.
 5. When the next step needs something this worker does not have, the whole run goes back to the queue for a worker that does.
-6. The run ends once, with what the workflow returned or why it failed. Finished files are kept with their hash, and working files are deleted once nothing has touched them for a week.
+6. The run ends once, with what the workflow returned or why it failed. Finished files are kept with their hash. Its working folder stays on the machine until [the clean-up of that machine](#cleaning-up-a-machine) removes it, once the run and every run of its tree are over and nothing in the folder changed for [`run_folders_unchanged_days`](SETTINGS.md#cleaning-up-the-disks-of-machines).
 
 Update the workers when you update the control plane. A worker that is so old that it cannot read an answer says so, takes no more runs, finishes those it has and ends.
 

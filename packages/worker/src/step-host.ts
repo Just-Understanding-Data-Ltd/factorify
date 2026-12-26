@@ -180,7 +180,7 @@ export const makeStepHost = (job: {
         return Effect.try({
           try: () => {
             mkdirSync(folder, { recursive: true });
-            // Used from here on: the sweep removes what nothing has touched for a week.
+            // Used from here on: the clean-up of the machine goes by when anything in the folder last changed.
             const now = new Date();
             utimesSync(folder, now, now);
           },
