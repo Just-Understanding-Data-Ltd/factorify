@@ -40,6 +40,9 @@ export const quoted = (names: ReadonlyArray<string>): string => listed(names.map
 
 export const dollars = (millicents: number): string => `$${(millicents / 100_000).toFixed(2)}`;
 
+/** A size on a disk, in GB with one decimal: "3.4 GB". */
+export const gigabytes = (bytes: number): string => `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+
 const MAX_LINE_CHARS = 300;
 /** Text that may be long, such as an error, on one line. */
 export const oneLine = (text: string): string => {

@@ -8,6 +8,7 @@ import * as annotations from "./features/annotations/contract";
 import * as approvals from "./features/approvals/contract";
 import * as bandits from "./features/bandits/contract";
 import * as benchmarks from "./features/benchmarks/contract";
+import * as cleanups from "./features/cleanups/contract";
 import * as comparisons from "./features/comparisons/contract";
 import * as economics from "./features/economics/contract";
 import * as enrichments from "./features/enrichments/contract";
@@ -39,6 +40,7 @@ export const controlPlaneContracts = {
   studio,
   factories,
   supervisors,
+  cleanups,
   economics,
   annotations,
   comparisons,

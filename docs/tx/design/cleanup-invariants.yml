@@ -1,0 +1,187 @@
+kind: design
+name: cleanup-invariants
+title: "Clean-up invariants"
+status: changing
+version: 1
+
+problem_definition: |
+  Runs leave folders behind on the machines of their workers, renders and caches pile up beside them, and git
+  worktrees outlive the branches they were made for. A disk that fills up stops every run on its machine. Removing
+  files is the one thing Factorify does that cannot be undone, so a clean-up must say what it will remove and why
+  before it removes anything, remove only what is safe, and keep a record that stays small whatever the disk holds.
+
+goals:
+  - "Remove only what is safe: the folders of runs that are over, the contents of folders that config.toml lists, and git worktrees that git agrees are clean, pushed and merged."
+  - "Plan first and write the plan down, then remove only what it names, each place checked again just before."
+  - "Answers and records stay bounded: counts, bytes, reasons and a few short examples, never every path."
+  - "Thresholds and policies are settings of config.toml with defaults, which the API can write too."
+  - "Start by themselves on a schedule and while space is low, and tell a person of what needs them."
+
+architecture: |
+  Related design docs: typed-workflow-invariants (how a clean-up run is carried out), task-dispatch-invariants
+  (how it reaches the worker of its machine).
+
+  - packages/cleanup: the two built-in workflows `factorify-disk-cleanup` and `factorify-worktree-cleanup`, the
+    shapes of their inputs, plans and ends, and the pure rules: when space is low, what is chosen to free it, and
+    how everything stays within its bounds.
+  - packages/config/src/cleanup-toml.ts: `[cleanup]`, `[[cleanup_paths]]` and `[[cleanup_worktrees]]`.
+  - packages/worker/src/cleanup: what the worker of a machine does for its clean-ups. `host.ts` takes the lock of
+    the machine and asks the control plane about runs; `inspect.ts` is a program of its own that looks at the disk
+    and removes, so that a disk that hangs stops that program and never the worker.
+  - packages/application/src/workflows/cleanups: starting a clean-up, and the maintenance sweep that starts those
+    that are due and writes down what each one that ended came to.
+  - packages/application/src/features/cleanups: `cleanups.get`, `cleanups.start`, the settings, and
+    `cleanups.checkRuns`, which only the worker that holds a clean-up may ask.
+
+  ## One clean-up
+  1. The control plane queues a run of the built-in factory, with the rules of config.toml that hold for the
+     machine, for a worker that offers `machine:<host>`. One clean-up at a time works on a machine.
+  2. The step `plan` takes the lock of the machine, looks within `plan_minutes`, and keeps the plan in the journal.
+  3. Each step `apply-N` removes a batch of at most 100 places that the plan names, after looking at each again.
+  4. The step `end` says what it came to, and a sweep writes that down as an event that outlasts the run.
+
+data_model: |
+  - There is no table of clean-ups. A clean-up is a run of one of the two factories whose payload names its
+    machine, the trigger and the rules, each rule with a fingerprint of what it says.
+  - `disk_cleanup_ended` and `worktree_cleanup_ended` events: what each clean-up came to, in counts and bytes. They
+    are kept when the journal of the run is pruned, and are what `factorify diagnose` and `cleanups.get` read.
+  - On the machine: a file with the id of the machine and a lock beside the worker's own state, and a folder
+    `.factorify-removing` in a root while a batch is under way there.
+
+invariants:
+  - id: INV-CLEAN-001
+    rule: "A disk clean-up shall plan to remove a place only when nothing in it changed for the unchanged days of its rule, it holds no file named KEEP and none of the keep markers of its rule, and no process has it or anything in it open or as its working folder."
+    enforcement: integration_test
+    subsystem: places
+    test_ref: packages/worker/src/cleanup/disk.test.ts
+  - id: INV-CLEAN-002
+    rule: "A root shall be refused, with why and without looking inside, when it is a link, not a folder, not there or a disk of its own, or when it really leads to a folder at the top of the disk, a system folder, a home folder or what is directly in one, a folder of keys, or a folder of Factorify's own."
+    enforcement: integration_test
+    subsystem: places
+    test_ref: packages/worker/src/cleanup/disk.test.ts
+  - id: INV-CLEAN-003
+    rule: "Inside a git repository only what git ignores shall go. A place that holds anything that git tracks or does not ignore shall stay, and so shall one about which git cannot say."
+    enforcement: integration_test
+    subsystem: places
+    test_ref: packages/worker/src/cleanup/disk.test.ts
+  - id: INV-CLEAN-004
+    rule: "A link shall never be followed. A place that holds anything but files, folders and links, such as a socket, a device or another disk, shall stay, and a root inside another root on the same machine shall go by its own rule alone."
+    enforcement: integration_test
+    subsystem: places
+    test_ref: packages/worker/src/cleanup/disk.test.ts
+  - id: INV-CLEAN-005
+    rule: "A place shall go whole, and a link in it shall be removed as a link, leaving what it leads to."
+    enforcement: integration_test
+    subsystem: removal
+    test_ref: packages/worker/src/cleanup/disk.test.ts
+  - id: INV-CLEAN-006
+    rule: "Just before a place is removed it shall be looked at again, and one that changed, went or became open since it was planned shall stay. When the open files of the machine cannot be listed, nothing shall be removed."
+    enforcement: integration_test
+    subsystem: removal
+    test_ref: packages/worker/src/cleanup/disk.test.ts
+  - id: INV-CLEAN-007
+    rule: "A place shall first be moved aside on the same disk, into a folder of the batch that only its owner can open, and removed from there. What a batch that was cut short left there shall be finished by the next clean-up of the root, and nothing of the clean-up's own shall stay behind."
+    enforcement: integration_test
+    subsystem: removal
+    test_ref: packages/worker/src/cleanup/disk.test.ts
+  - id: INV-CLEAN-008
+    rule: "A git worktree shall be removed only by `git worktree remove` without --force, when git status says it is clean, every ignored file in it is one that `ignored_may_go` names, every commit of its branch is on a branch of the remote, and the branch is merged by its last commit or by all of its changes, as `merged_by` says. It shall be older than `min_age_hours`, unchanged for `unchanged_days`, not locked, not open, in a folder that `inside` names when that is given, and as it was when planned. No branch shall be deleted, and git shall never be asked to prune."
+    enforcement: integration_test
+    subsystem: worktrees
+    test_ref: packages/worker/src/cleanup/worktrees.test.ts
+  - id: INV-CLEAN-009
+    rule: "The open files of a machine shall be known by path and by device and inode, from lsof or from /proc, and trusted only when the open files of the worker itself are among them."
+    enforcement: integration_test
+    subsystem: places
+    test_ref: packages/worker/src/cleanup/open-files.test.ts
+  - id: INV-CLEAN-010
+    rule: "What a clean-up answers and records shall stay bounded: counts, bytes and reasons, at most 500 places in a plan, at most three examples of 300 characters for each reason, and a whole plan of at most 200,000 characters. What is too long to be named exactly stays, and what does not fit is counted and left for the next clean-up."
+    enforcement: integration_test
+    subsystem: records
+    test_ref: packages/cleanup/src/bounds.test.ts
+  - id: INV-CLEAN-011
+    rule: "The folder of a run shall go only when the control plane says that the run and its whole tree are over, or that it knows no run of that name, also when case is ignored. It is asked again just before removal, so a folder whose run started again since the plan stays. Only the worker that holds the clean-up may ask, while no person has stopped it."
+    enforcement: integration_test
+    subsystem: runs
+    test_ref: packages/worker/src/cleanup/host.test.ts
+  - id: INV-CLEAN-012
+    rule: "Space shall be low below the smaller of `min_free_gb` and `min_free_pct` of the disk, and never when the disk could not be measured or `min_free_gb` is 0. What a rule lets go sooner only while space is low shall be removed only then, the longest unchanged first, until the smaller of the two targets is free."
+    enforcement: integration_test
+    subsystem: space
+    test_ref: packages/cleanup/src/bounds.test.ts
+  - id: INV-CLEAN-013
+    rule: "The control plane shall start a clean-up of the disk of each machine whose worker can clean it up every `every_hours`, and while space is low every `low_space_every_minutes`, at most `low_space_passes` in a row and never while `remove = \"never\"`. It shall clean up worktrees every `worktrees_every_hours` on a machine that a rule holds for. One clean-up at a time shall work on a machine, of either kind. A disk that could not be measured goes by the schedule alone, and a last clean-up dated later than now holds nothing back."
+    enforcement: integration_test
+    subsystem: schedule
+    test_ref: packages/application/src/workflows/cleanups/sweep.test.ts
+  - id: INV-CLEAN-014
+    rule: "What each clean-up that ended came to shall be written down once, as a `disk_cleanup_ended` or `worktree_cleanup_ended` event. A person shall be told when it did not finish, removed nothing because it was refused, could not remove everything, or only planned with a new rule, at most once in 12 hours for the same trouble with a machine. One that a person stopped needs nobody."
+    enforcement: integration_test
+    subsystem: records
+    test_ref: packages/application/src/workflows/cleanups/sweep.test.ts
+  - id: INV-CLEAN-015
+    rule: "Every setting of clean-up shall have a default and be kept within its range, with a warning at its line. A path or a repository whose root is the top of a disk, a home folder, relative, or holds `..`, a variable or a pattern, or that names no machine, shall do nothing, with a warning that says why."
+    enforcement: integration_test
+    subsystem: settings
+    test_ref: packages/config/src/cleanup-toml.test.ts
+  - id: INV-CLEAN-016
+    rule: "One clean-up at a time shall work on a machine, by a lock that is taken over only when its process is gone, it is older than three hours, or it has had no owner for a minute. A plan shall be carried out only on the machine that made it, known by an id that is kept on the machine."
+    enforcement: integration_test
+    subsystem: safety
+    test_ref: packages/worker/src/cleanup/host.test.ts
+  - id: INV-CLEAN-017
+    rule: "A rule that no clean-up of the machine has passed with yet shall only be planned by a clean-up that started by itself, so that a person sees what it would remove first. One that a person asked for uses it at once."
+    enforcement: integration_test
+    subsystem: safety
+    test_ref: packages/worker/src/cleanup/host.test.ts
+  - id: INV-CLEAN-018
+    rule: "A clean-up shall remove what it plans only as far as `remove` lets it: always, only when a person asks with apply, or never. While it is \"never\", a request with apply shall be refused."
+    enforcement: integration_test
+    subsystem: safety
+    test_ref: packages/application/src/features/cleanups/use-cases.test.ts
+  - id: INV-CLEAN-019
+    rule: "`factorify diagnose` shall warn of each machine on which space is low, say when its last clean-up ended and what that freed, and what to do when clean-ups cannot help. It shall say when the last clean-up removed nothing or did not finish, and when none ended for more than twice `every_hours`."
+    enforcement: integration_test
+    subsystem: records
+    test_ref: packages/application/src/workflows/diagnosis/cleanups.test.ts
+  - id: INV-CLEAN-020
+    rule: "A clean-up shall write its plan down as a step before it removes anything, and remove only what the plan names, in batches of at most 100 that are each written down. On any other machine its step shall fail without removing, and name the machine that it needs. When it may not remove, or its plan was refused, it only says what it would remove."
+    enforcement: integration_test
+    subsystem: removal
+    test_ref: packages/cleanup/src/cleanup.test.ts
+  - id: INV-CLEAN-021
+    rule: "The API shall write the settings of clean-up to config.toml, with defaults for what is left out, and refuse what config.toml would not take as it is before anything is written."
+    enforcement: integration_test
+    subsystem: settings
+    test_ref: packages/application/src/features/cleanups/use-cases.test.ts
+  - id: INV-CLEAN-022
+    rule: "Writing a setting of clean-up shall change only its own lines of config.toml, and add, change or take out a path or a repository by its name, leaving the rest of the file as it was. What is written counts at once."
+    enforcement: integration_test
+    subsystem: settings
+    test_ref: packages/config/src/cleanup-toml.test.ts
+
+failure_modes:
+  - "The worker stops in the middle of a batch: what was moved aside stays in `.factorify-removing` of its root, out of the way, and the next clean-up of the root finishes it (INV-CLEAN-007)."
+  - "A disk hangs: the program that looks and removes is stopped after its time, and the step fails without having removed more than its batches recorded (INV-CLEAN-020)."
+  - "The control plane cannot be reached: no folder of a run goes, since nobody can say that its run is over (INV-CLEAN-011)."
+  - "Two control planes on one database sweep at once: the one whose transaction comes second finds the end written down already (INV-CLEAN-014)."
+  - "A worker that died held the lock of its machine: the next clean-up takes it over once its process is gone (INV-CLEAN-016)."
+
+edge_cases:
+  - "Two machines whose workers give the same host name: the plan of one is refused on the other, by the id kept on each machine."
+  - "A run whose id differs from another's only in case: on a disk that ignores case they share a folder, which stays while either is open."
+  - "Hard links: a file with more than one name is not counted in what a place frees, since another of its names may keep it."
+  - "A worker that cannot say how large its disk is: its machine is held to `min_free_gb` alone."
+  - "`remove` changes while a clean-up is under way: it removes as far as it was allowed when it was started."
+
+retention: |
+  Clean-up runs follow the retention of all runs. The events that say what each one came to are kept for ever.
+
+testing_strategy: |
+  ## Traceability
+  Every test that proves an invariant carries a `// @spec INV-CLEAN-NNN` comment on the line above its
+  `it(...)`.
+
+  What the worker does is tested on temporary folders, with real git repositories and the real program that looks
+  and removes. Nothing outside those folders is ever touched. The workflows are tested with the SDK's own test
+  runner, and the control plane on a real SQLite database with a config.toml of its own.

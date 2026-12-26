@@ -7,6 +7,7 @@ import { Effect, Struct } from "effect";
 import { declaredAgents } from "@domains/factory-runs";
 import { approvalOf, type ApprovalRule, chooseApproval, FactorySchema, inputFieldsOf, openStop, payloadFieldsOf, stopOf, stoppedFactories } from "@domains/factories";
 import { declaredSchemas } from "@domains/factory-runs";
+import { cleanupPlugin } from "@factorify/cleanup";
 import { optimizerPlugin } from "@factorify/optimizer";
 import { attempt } from "@factorify/runtime";
 import { supervisorPlugin } from "@factorify/supervisor";
@@ -19,7 +20,7 @@ import * as contract from "./contract";
 import { factoryDocument } from "./factory-document";
 
 /** The rubrics of Factorify's own factories, which nobody judges by. */
-const OUR_OWN = new Set([...optimizerPlugin.rubrics, ...supervisorPlugin.rubrics].map(({ id }) => id));
+const OUR_OWN = new Set([...optimizerPlugin.rubrics, ...supervisorPlugin.rubrics, ...cleanupPlugin.rubrics].map(({ id }) => id));
 
 export const listFactories = useCase({
   ...contract.listFactories,

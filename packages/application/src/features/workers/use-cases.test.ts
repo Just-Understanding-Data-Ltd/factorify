@@ -47,13 +47,15 @@ const FOR_A_SUPERVISOR: typeof ON_A_CLAIMED_RUN = [
   ["supervisors.makeAgain", { run: "run_a", fromStep: "script", note: "Break the long lines" }],
   ["supervisors.tell", { title: "The captions are right again", detail: "Three films in a row are good", needsThem: false }],
 ];
+/** What the worker of a clean-up asks, which no other run may: this one is told that it is no clean-up. */
+const FOR_A_CLEANUP: typeof ON_A_CLAIMED_RUN = [["cleanups.checkRuns", { runIds: ["run_b"] }]];
 /** What a worker may write without its attempt, as an older one does. */
 const MAY_NAME_NO_ATTEMPT = ["enrichments.upsert", "events.ingest", "sessions.upsert", "transcripts.recordMessage", "transcripts.recordStreamItem"];
 
 describe("worker calls name their attempt", () => {
   // @spec INV-DISPATCH-001
   it.effect("refuses every call on a claimed run without the attempt, or with another one, changing nothing", () => Effect.gen(function* () {
-    const calls = [...ON_A_CLAIMED_RUN, ...GIVING_IT_UP, ...FOR_A_SUPERVISOR];
+    const calls = [...ON_A_CLAIMED_RUN, ...GIVING_IT_UP, ...FOR_A_SUPERVISOR, ...FOR_A_CLEANUP];
     const aboutARun = controlPlaneCatalog.filter(({ auth, input }) => auth === "worker-bearer" && JSON.stringify(Schema.toJsonSchemaDocument(input)).includes('"runId":'));
     expect(aboutARun.map(({ id }) => id).sort()).toEqual([...calls.map(([id]) => id), ...MAY_NAME_NO_ATTEMPT].sort());
 
@@ -66,7 +68,7 @@ describe("worker calls name their attempt", () => {
       expect(yield* failureCode(execute(deps, id, call)), id).toBe("bad_request");
       const other = execute(deps, id, { ...call, ...(id === "workers.recordFile" ? fileOf(2) : {}), attempt: 2 });
       if (id === "workers.renewLease") expect((yield* other).output).toMatchObject({ renewed: false });
-      else expect(yield* failureCode(other), id).toBe(id.startsWith("supervisors.") ? "not_found" : "conflict");
+      else expect(yield* failureCode(other), id).toBe(id.startsWith("supervisors.") || id.startsWith("cleanups.") ? "not_found" : "conflict");
       expect(state(), id).toEqual(before);
     }
   }));

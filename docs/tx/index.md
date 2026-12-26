@@ -6,6 +6,7 @@ The rules are written in `design/*.yml`. `pnpm docs:sync` makes these pages from
 
 | Name | Title | Status |
 |------|-------|--------|
+| [cleanup-invariants](design/cleanup-invariants.md) | Clean-up invariants | changing |
 | [durable-execution-invariants](design/durable-execution-invariants.md) | Durable execution invariants | changing |
 | [gepa-invariants](design/gepa-invariants.md) | GEPA invariants | changing |
 | [task-dispatch-invariants](design/task-dispatch-invariants.md) | Task dispatch invariants | changing |
@@ -13,14 +14,23 @@ The rules are written in `design/*.yml`. `pnpm docs:sync` makes these pages from
 
 ## Invariant Summary
 
-**Total invariants**: 327
+**Total invariants**: 349
 
 **By enforcement type**:
 
-- integration_test: 327
+- integration_test: 349
 
 **By subsystem**:
 
+- places: 5
+- removal: 4
+- worktrees: 1
+- records: 3
+- runs: 4
+- space: 1
+- schedule: 1
+- settings: 3
+- safety: 3
 - run-lifecycle: 9
 - cancellation: 3
 - timeouts: 1
@@ -53,7 +63,6 @@ The rules are written in `design/*.yml`. `pnpm docs:sync` makes these pages from
 - stopping: 7
 - access: 4
 - pacing: 6
-- runs: 3
 - arms: 1
 - leaving: 4
 - waits: 8

@@ -40,6 +40,8 @@ export interface ConfigStore {
   readonly setProviderReserve: (providerId: string, reserve: ProviderReserveChange) => Effect.Effect<void, ControlPlaneError>;
   /** Turn provider pacing on or off in config.toml, and change its reserve when given, for the next run on. Nothing changes when the file cannot be written. */
   readonly setProviderPacing: (enabled: boolean, reserveFloorPct?: number) => Effect.Effect<void, ControlPlaneError>;
+  /** Change what config.toml says of clean-ups, which counts from the next clean-up on. Nothing changes when the file cannot be written. */
+  readonly changeCleanup: (edit: (toml: string) => { readonly toml: string } & ReadConfig) => Effect.Effect<void, ControlPlaneError>;
 }
 
 export const createConfigStore = (configPath: string): Effect.Effect<ConfigStore, ControlPlaneError> =>
@@ -87,6 +89,7 @@ export const createConfigStore = (configPath: string): Effect.Effect<ConfigStore
           change(`Pacing stays ${reading.config.providerPacing.enabled ? "on" : "off"}, because config.toml cannot be written`, (toml) =>
             setProviderPacingInConfigToml(toml, enabled, reserveFloorPct),
           ),
+        changeCleanup: (edit) => change("What config.toml says of clean-ups stays as it was, because it cannot be written", edit),
       };
     },
     catch: (err) =>
