@@ -1106,9 +1106,6 @@
               "runSpentMillicents"
             ],
             "additionalProperties": true
-          },
-          "reserveFloorPct": {
-            "type": "number"
           }
         },
         "required": [
@@ -15109,6 +15106,26 @@
                 "type": "null"
               }
             ]
+          },
+          "reserve": {
+            "type": "object",
+            "properties": {
+              "floorPct": {
+                "type": "number"
+              },
+              "isOwn": {
+                "type": "boolean"
+              },
+              "isKept": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "floorPct",
+              "isOwn",
+              "isKept"
+            ],
+            "additionalProperties": true
           }
         },
         "required": [
@@ -15347,6 +15364,18 @@
             "anyOf": [
               {
                 "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reserveFloorPct": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 95
               },
               {
                 "type": "null"
@@ -17135,6 +17164,32 @@
                   "maxAttempts"
                 ],
                 "additionalProperties": true
+              },
+              "providers": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "reserveFloorPct": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "reserveFloorPct"
+                  ],
+                  "additionalProperties": true
+                }
               }
             },
             "required": [
@@ -17150,7 +17205,8 @@
               "queues",
               "schedules",
               "retention",
-              "retry"
+              "retry",
+              "providers"
             ],
             "additionalProperties": true
           },
@@ -28371,7 +28427,7 @@
           "Providers"
         ],
         "summary": "Add a custom provider, optionally with an API key stored encrypted.",
-        "description": "For operators: needs the operator token when the control plane has one.",
+        "description": "It gets a `[[providers]]` block in config.toml, where what holds for it alone is set. For operators: needs the operator token when the control plane has one.",
         "security": [
           {
             "operatorBearer": []
@@ -28708,8 +28764,8 @@
         "tags": [
           "Providers"
         ],
-        "summary": "Change a provider's name, auth mode, key, paths, base URL or default model, or turn it off.",
-        "description": "For operators: needs the operator token when the control plane has one.",
+        "summary": "Change a provider's name, auth mode, key, paths, base URL, default model or reserve, or turn it off.",
+        "description": "`reserveFloorPct` is the percentage of each of its limits that is kept back while provider pacing is on. It is written to its `[[providers]]` block in config.toml and counts at once. `null` leaves it to `[provider_pacing]` again. For operators: needs the operator token when the control plane has one.",
         "security": [
           {
             "operatorBearer": []
@@ -31011,8 +31067,8 @@
         "tags": [
           "Sessions, Bandits & Admin"
         ],
-        "summary": "Turn provider pacing on or off, and optionally set its reserve floor, from the next run on.",
-        "description": "It is written to `[provider_pacing]` in config.toml. If the file cannot be written, nothing changes. For operators: needs the operator token when the control plane has one.",
+        "summary": "Turn provider pacing on or off, and optionally set the reserve of every provider without one of its own, from the next run on.",
+        "description": "It is written to `[provider_pacing]` in config.toml. `providers.update` sets the reserve of one provider. If the file cannot be written, nothing changes. For operators: needs the operator token when the control plane has one.",
         "security": [
           {
             "operatorBearer": []

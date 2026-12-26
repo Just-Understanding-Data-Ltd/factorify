@@ -13,7 +13,7 @@ import { asFarInto, fewestSteps, stepsOf, stepUnitFor } from "./steps";
 
 export const getConfig = useCase({
   ...contract.getConfig,
-  deps: ["configStore", "dispatch"],
+  deps: ["configStore", "dispatch", "providerCredentials"],
   run: (deps) =>
     configWarnings(deps).pipe(
       Effect.map((warnings) => {

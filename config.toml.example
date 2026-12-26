@@ -50,11 +50,18 @@ lease_reclaim_ttl_sec = 90
 # limits, and less often to arms whose agents would run out before their limits start again. Workers ask Claude Code,
 # Codex and Antigravity what is left. The switch on the Bandits page writes `enabled` here, and counts at once.
 enabled = false
-# Once this percentage is left of a limit, the arms that use it up are left out while another can be chosen.
+# Once this percentage is left of a limit, the arms that use it up are left out while another can be chosen, and an
+# agent with fallbacks hands over to one of them. It holds for each provider without one of its own in [[providers]].
 reserve_floor_pct = 5
 # The most and the least that the chance of an arm is multiplied by.
 max_boost_multiplier = 1.8
 min_throttle_multiplier = 0.25
+
+# Providers: what holds for one alone. One that you add on the Providers page or through the API gets its block here
+# by itself, and a change of its reserve there is written to it. id is the one that the Providers page shows.
+# [[providers]]
+# id = "claude"
+# reserve_floor_pct = 20
 
 [adaptive_queues]
 # Opt-in: each queue finds how many runs at once it can take, up to its max_concurrency. It goes up by one after

@@ -822,7 +822,7 @@ invariants:
     subsystem: agents
     test_ref: packages/application/src/workflows/plugins.test.ts
   - id: INV-WF-169
-    rule: "While provider pacing is on, when the agent meant to answer has fallbacks and its provider is down to `reserve_floor_pct` or less of a limit that its model uses, the step shall ask the first fallback with room above its own reserve straight away, without starting the first one, and record that it stood in for it because of its reserve. When every fallback is down to its reserve too, or none can take over, the one meant to answer is asked all the same."
+    rule: "While provider pacing is on, when the agent meant to answer has fallbacks and its provider is down to its own `reserve_floor_pct`, or to the one for all when it has none, or less of a limit that its model uses, the step shall ask the first fallback with room above its own reserve straight away, without starting the first one, and record that it stood in for it because of its reserve. When every fallback is down to its reserve too, or none can take over, the one meant to answer is asked all the same."
     enforcement: integration_test
     subsystem: agents
     test_ref: packages/sdk/src/fallback.test.ts

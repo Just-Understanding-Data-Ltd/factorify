@@ -17,7 +17,7 @@ import { BRING_WORKFLOW, factoryStopped, isDraining, lastHeardFrom, layerFailed,
 
 type Deps = Pick<
   ControlPlaneDeps,
-  "db" | "configStore" | "dispatch" | "workerRegistry" | "instrumentation" | "alerts" | "runtimeMetrics" | "build" | "r2Config"
+  "db" | "configStore" | "dispatch" | "providerCredentials" | "workerRegistry" | "instrumentation" | "alerts" | "runtimeMetrics" | "build" | "r2Config"
 >;
 type Queue = Effect.Success<ReturnType<Dispatch["listQueues"]>>[number];
 

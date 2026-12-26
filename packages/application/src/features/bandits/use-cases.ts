@@ -19,6 +19,7 @@ import {
   strayNames,
   toBanditState,
 } from "@domains/bandit-arms";
+import { pacingOf } from "@factorify/config";
 import { declaredSchemas } from "@domains/factory-runs";
 import { announceArmStatus } from "../../workflows/announce-arm-status";
 import { checkArmAgents } from "../../workflows/arm-agents";
@@ -134,7 +135,7 @@ export const selectBanditArm = useCase({
   run: (deps, { factoryId, ...options }) =>
     Effect.gen(function* () {
       const { orm } = deps.db;
-      const chosen = yield* attempt("all", () => chooseArm(orm, factoryId, currentPacing(orm, deps.configStore.getConfig().providerPacing), options));
+      const chosen = yield* attempt("all", () => chooseArm(orm, factoryId, currentPacing(orm, pacingOf(deps.configStore.getConfig())), options));
       if (!chosen) {
         return yield* refuse("not_found", `No active bandit arms found for factory "${factoryId}"`);
       }
@@ -197,7 +198,7 @@ export const getPacing = useCase({
   deps: ["db", "configStore"],
   run: ({ db: { orm }, configStore }) =>
     attempt("all", () => {
-      const settings = configStore.getConfig().providerPacing;
+      const settings = pacingOf(configStore.getConfig());
       return { enabled: settings.enabled, reserveFloorPct: settings.reserveFloorPct, providers: currentPaces(orm, settings) };
     }),
 });

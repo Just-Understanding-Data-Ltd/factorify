@@ -125,7 +125,7 @@ export const getPacing = contract({
   input: Schema.Struct({}),
   output: Schema.Struct({
     enabled: Schema.Boolean,
-    /** An arm is left out, while another can be chosen, once this much or less is left of a limit that it uses up. */
+    /** The reserve of each provider that has none of its own: an arm is left out, while another can be chosen, once this much or less is left of a limit that it uses up. */
     reserveFloorPct: Schema.Finite,
     providers: Schema.Array(
       Schema.Struct({
@@ -139,8 +139,8 @@ export const getPacing = contract({
 
 export const setPacing = contract({
   id: "bandits.setPacing",
-  summary: "Turn provider pacing on or off, and optionally set its reserve floor, from the next run on.",
-  details: "It is written to `[provider_pacing]` in config.toml. If the file cannot be written, nothing changes.",
+  summary: "Turn provider pacing on or off, and optionally set the reserve of every provider without one of its own, from the next run on.",
+  details: "It is written to `[provider_pacing]` in config.toml. `providers.update` sets the reserve of one provider. If the file cannot be written, nothing changes.",
   auth: "tailscale-operator",
   http: { method: "PUT", path: "/v1/bandits/pacing" },
   input: Schema.Struct({

@@ -225,7 +225,7 @@ Name who answers instead, on the agent, the arm or the step:
 const Critic = Agent("critic", { instanceId: "claude", model: "opus", fallbacks: [{ instanceId: "codex", model: "gpt-5.5" }] });
 ```
 
-- **When.** The provider says that its limit is used up, or its login has ended. While [pacing is switched on](SETTINGS.md#making-the-limits-of-your-agents-last), a provider that is down to `reserve_floor_pct` or less also hands straight over to a fallback with room above its own reserve, without starting the first one. Any other failure stays a failure. When no fallback can answer either, the step waits for the first one's room, as it does without fallbacks.
+- **When.** The provider says that its limit is used up, or its login has ended. While [pacing is switched on](SETTINGS.md#making-the-limits-of-your-agents-last), a provider that is down to [its reserve](SETTINGS.md#making-the-limits-of-your-agents-last) also hands straight over to a fallback with room above its own reserve, without starting the first one. Any other failure stays a failure. When no fallback can answer either, the step waits for the first one's room, as it does without fallbacks.
 - **Whom to name.** Only models that can do the same work: one that cannot watch a film is no fallback for one that judges it. Nobody stands in unless you name them.
 - **Which ones count.** Fallbacks belong to a model, so they go with whoever names it: an arm that sets another model sets its own, beside `provider` and `model` or for a single agent.
 - **Tools and prompt.** Where a fallback takes no tools, or has to be told something else, give `prompt` and `tools` as functions of who answers: `prompt: ({ instanceId }) => …`.

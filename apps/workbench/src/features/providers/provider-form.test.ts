@@ -11,9 +11,9 @@ describe("the settings of a provider that are being changed", () => {
   const service = providerView("gateway", { protocol: "openai-compat", authMode: "oauth" });
 
   it("are shown as they are saved until a person changes them", () => {
-    expect(formOf({}, claude)).toEqual({ authMode: "api_key", apiKey: "", ...saved });
-    expect(formOf({ defaultModel: "opus" }, claude)).toEqual({ authMode: "api_key", apiKey: "", ...saved, defaultModel: "opus" });
-    expect(formOf({}, signedIn)).toEqual({ authMode: "oauth", apiKey: "", baseUrl: "", defaultModel: "", homePath: "" });
+    expect(formOf({}, claude)).toEqual({ authMode: "api_key", apiKey: "", ...saved, reserve: "" });
+    expect(formOf({ defaultModel: "opus" }, claude)).toEqual({ authMode: "api_key", apiKey: "", ...saved, defaultModel: "opus", reserve: "" });
+    expect(formOf({}, signedIn)).toEqual({ authMode: "oauth", apiKey: "", baseUrl: "", defaultModel: "", homePath: "", reserve: "" });
   });
 
   it("are sent without those that nobody changed", () => {
@@ -38,6 +38,17 @@ describe("the settings of a provider that are being changed", () => {
     expect(changesOf({}, service)).toEqual({});
     expect(changesOf({ baseUrl: "http://127.0.0.1:11434/v1" }, service)).toEqual({ baseUrl: "http://127.0.0.1:11434/v1" });
     expect(changesOf({ apiKey: "a-key" }, service)).toEqual({ authMode: "api_key", apiKey: "a-key" });
+  });
+
+  it("set a reserve of its own, or take it back with an empty field", () => {
+    const own = { ...claude, reserve: { floorPct: 20, isOwn: true, isKept: true } };
+    const shared = { ...claude, reserve: { floorPct: 5, isOwn: false, isKept: true } };
+    expect([formOf({}, own).reserve, formOf({}, shared).reserve]).toEqual(["20", ""]);
+    expect(changesOf({ reserve: " 20 " }, own)).toEqual({});
+    expect(changesOf({ reserve: "0" }, own)).toEqual({ reserveFloorPct: 0 });
+    expect(changesOf({ reserve: " " }, own)).toEqual({ reserveFloorPct: null });
+    expect(changesOf({ reserve: "30" }, shared)).toEqual({ reserveFloorPct: 30 });
+    expect(["much", "-1", "96", "95", ""].map((reserve) => whyNotYet({ reserve }, own))).toEqual([...Array<string>(3).fill("Give the reserve as a number from 0 to 95."), undefined, undefined]);
   });
 
   it("cannot be saved while something is missing, and say what", () => {

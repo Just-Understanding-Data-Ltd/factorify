@@ -2,7 +2,7 @@ import { Effect, Option, type Schema } from "effect";
 import { closeWaitingMessages } from "@domains/agents";
 import { raiseAlert } from "@domains/audit";
 import { currentPacing, recordArmTrial, resolveRunArm, runArms } from "@domains/bandit-arms";
-import type { FactorifyConfig } from "@factorify/config";
+import { type FactorifyConfig, pacingOf } from "@factorify/config";
 import { hashRunConfig } from "@domains/factories";
 import { clearQueueFailures, countQueueFailure, ensureIntakeQueue } from "@domains/queues";
 import {
@@ -214,7 +214,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
           if (refusal !== undefined) return refuse("bad_request", refusal);
           // The arm a push asks for, if it names one: another arm's run of the same input is other work.
           const { armId: armRef = "auto" } = body;
-          const pacing = currentPacing(tx, config().providerPacing);
+          const pacing = currentPacing(tx, pacingOf(config()));
           const namedArm = armRef === "auto" || armRef === "default" ? null : resolveRunArm(tx, body.factoryId, armRef, pacing).armId;
           // A named runId is idempotent: the same factory, input and arm again is a duplicate, while any
           // other use of the id refuses the whole batch before anything is written.

@@ -19,14 +19,20 @@ const MINUTE_MS = 60_000;
 /** A limit this near to lasting exactly as long as it should changes nothing. */
 const ON_PACE = 0.1;
 
-/** [provider_pacing] in config.toml. */
+/** [provider_pacing] in config.toml, with what [[providers]] says of each provider. */
 export interface PacingSettings {
   readonly enabled: boolean;
-  /** An arm is left out, while another can be chosen, once this much or less is left of a limit that it uses up. */
-  readonly reserveFloorPct: number;
+  /** An arm is left out, while another can be chosen, once this much or less is left of a limit of this provider that it uses up. */
+  readonly reserveFloorOf: (providerId: string) => number;
   /** The most and the least that an arm's draw is multiplied by. */
   readonly maxBoostMultiplier: number;
   readonly minThrottleMultiplier: number;
+}
+
+/** What is left of the limits of one provider that are used up together. */
+interface UsedLimits {
+  readonly providerId: string;
+  readonly limits: ReadonlyArray<ProviderLimit>;
 }
 
 /** By which settings, and when. */
@@ -40,8 +46,9 @@ interface Moment {
  * exactly that long, used up evenly. The reserve is not there to be used, so it does not count, and 0 says that
  * nothing else is left.
  */
-const paceOfLimit = ({ remainingPct, periodMinutes, resetsAt = "" }: ProviderLimit, { settings, nowMs }: Moment): number => {
-  const { reserveFloorPct, maxBoostMultiplier, minThrottleMultiplier } = settings;
+const paceOfLimit = (providerId: string, { remainingPct, periodMinutes, resetsAt = "" }: ProviderLimit, { settings, nowMs }: Moment): number => {
+  const { maxBoostMultiplier, minThrottleMultiplier } = settings;
+  const reserveFloorPct = settings.reserveFloorOf(providerId);
   if (remainingPct <= reserveFloorPct) return 0;
   const timeLeft = (Date.parse(resetsAt) - nowMs) / (periodMinutes * MINUTE_MS);
   // One that says no time has not been used yet.
@@ -54,11 +61,11 @@ const paceOfLimit = ({ remainingPct, periodMinutes, resetsAt = "" }: ProviderLim
  * The same for limits that are used up together: the scarcest counts. Only the longest can say that there is
  * plenty, because the others start again soon whether they are used or not.
  */
-const paceOfLimits = (limits: ReadonlyArray<ProviderLimit>, moment: Moment): number => {
+const paceOfLimits = ({ providerId, limits }: UsedLimits, moment: Moment): number => {
   const longest = Math.max(...limits.map(({ periodMinutes }) => periodMinutes));
   return Math.min(
     ...limits.flatMap((limit) => {
-      const pace = paceOfLimit(limit, moment);
+      const pace = paceOfLimit(providerId, limit, moment);
       return pace < 1 || limit.periodMinutes === longest ? [pace] : [];
     }),
   );
@@ -78,15 +85,15 @@ export const armMultiplier = (
   moment: Moment,
 ): number => {
   const choices = whoAnswers(config, agents);
-  const used = providers.map((provider) => usedBy(choices, provider)).filter((limits) => limits.length > 0);
+  const used = providers.map((provider) => ({ providerId: provider.providerId, limits: usedBy(choices, provider) })).filter(({ limits }) => limits.length > 0);
   return used.length > 0 ? Math.min(...used.map((limits) => paceOfLimits(limits, moment))) : 1;
 };
 
 /** What pacing does to an arm that uses up these limits. */
-const effectOf = (limits: ReadonlyArray<ProviderLimit>, moment: Moment): Omit<ProviderPace, "models"> => {
-  const pace = paceOfLimits(limits, moment);
+const effectOf = (used: UsedLimits, moment: Moment): Omit<ProviderPace, "models"> => {
+  const pace = paceOfLimits(used, moment);
   if (pace > 0) return { effect: pace > 1 ? "more" : pace < 1 ? "less" : "usual" };
-  const restarts = limits.filter((limit) => paceOfLimit(limit, moment) === 0).map(({ resetsAt }) => resetsAt ?? "");
+  const restarts = used.limits.filter((limit) => paceOfLimit(used.providerId, limit, moment) === 0).map(({ resetsAt }) => resetsAt ?? "");
   const until = restarts.includes("") ? undefined : restarts.sort().at(-1);
   return { effect: "left_out", ...(until === undefined ? {} : { until }) };
 };
@@ -102,7 +109,7 @@ export const providerPaces = (provider: CurrentLimits, factories: ReadonlyArray<
       if (new Set(used.map((limits) => JSON.stringify(limits))).size < 2) return [];
       return used
         .filter((limits) => limits.length > 0)
-        .map((limits) => [[...new Set(limits.flatMap(({ models }) => models?.label ?? []))].join(" and "), effectOf(limits, moment)] as const);
+        .map((limits) => [[...new Set(limits.flatMap(({ models }) => models?.label ?? []))].join(" and "), effectOf({ providerId: provider.providerId, limits }, moment)] as const);
     }),
   );
   const paces = [...byModels].map(([models, does]): ProviderPace => ({ models: models || null, ...does }));

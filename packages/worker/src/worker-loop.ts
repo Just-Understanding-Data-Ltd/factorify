@@ -328,7 +328,6 @@ export const startWorker = (opts: WorkerLoopOptions) =>
           queues,
           signal: abortCtrl.signal,
           spendLimits: claimed.spendLimits,
-          reserveFloorPct: claimed.reserveFloorPct,
           owedSpend,
           retryBaseMs: opts.completeRetryBaseMs ?? 1000,
           onPlaced,

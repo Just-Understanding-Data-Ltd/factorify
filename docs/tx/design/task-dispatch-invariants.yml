@@ -62,7 +62,7 @@ architecture: |
   - bandit-arms/src: run-arm.ts, the only place where an arm is chosen, and pacing.ts, what is left of the
     limits of each arm's agents (INV-DISPATCH-088 to 091).
 
-  The settings are in the [retry], [schedules], [retention] and [provider_pacing] sections of config.toml.
+  The settings are in the [retry], [schedules], [retention], [provider_pacing] and [[providers]] sections of config.toml.
 
   ## Also held, without an id
   - A lease's length is kept within bounds, whatever the worker asks for.
@@ -511,6 +511,11 @@ invariants:
     enforcement: integration_test
     subsystem: pacing
     test_ref: packages/application/src/features/bandits/pacing.test.ts
+  - id: INV-DISPATCH-115
+    rule: "A provider's reserve shall be the one of its [[providers]] block in config.toml, or else the one of [provider_pacing]. When an operator sets it, the control plane shall write it to that block and go by it from the next step on, without a restart, and change no other provider's. A provider shall get its block when it is registered, and lose it when it is removed."
+    enforcement: integration_test
+    subsystem: pacing
+    test_ref: packages/application/src/features/providers/use-cases.test.ts
   - id: INV-DISPATCH-099
     rule: "A worker that was drained shall take no new run until it is resumed or its process starts anew, also when it was offline in between. One that is resumed while it is offline takes runs again when it comes back."
     enforcement: integration_test

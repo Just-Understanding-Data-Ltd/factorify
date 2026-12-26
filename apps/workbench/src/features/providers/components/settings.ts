@@ -59,6 +59,18 @@ export const BaseUrl = (h: Html.H<PanelMessage>, { provider, form }: Panel, onEn
     control: TextControl(h, { label: "Base URL", value: form.baseUrl, placeholder: "https://openrouter.ai/api/v1", onEnter, change: (baseUrl) => ({ baseUrl }) }),
   });
 
+/** Only for one that has limits, or was given a reserve. */
+const Reserve = (h: Html.H<PanelMessage>, { provider, form }: Panel, onEnter: PanelMessage) => {
+  const { reserve, remaining } = provider;
+  if (reserve === undefined || !(reserve.isOwn || (remaining && remaining.limits.length > 0))) return null;
+  const counts = reserve.isKept ? "" : " It counts once pacing is turned on, on the Bandits page.";
+  return SettingsRow(h, {
+    title: "Reserve",
+    text: `The percentage of each limit that is kept back. From there on, agents with fallbacks hand over to one of them. Left empty, it is the one for every provider.${counts}`,
+    control: TextControl(h, { label: "Reserve in percent", value: form.reserve, placeholder: reserve.isOwn ? "As for every provider" : String(reserve.floorPct), onEnter, change: (typed) => ({ reserve: typed }) }),
+  });
+};
+
 export const SettingsOfProvider = (h: Html.H<PanelMessage>, panel: Panel, onEnter: PanelMessage) => {
   const { provider, model, form } = panel;
   const { settingsFolder, takesSignIn } = settingsForProtocol(provider.protocol);
@@ -74,6 +86,7 @@ export const SettingsOfProvider = (h: Html.H<PanelMessage>, panel: Panel, onEnte
       isSmall: true,
     }),
     DefaultModel(h, panel, onEnter),
+    Reserve(h, panel, onEnter),
     // One that was saved earlier is shown everywhere, or nobody could take it out.
     (settingsFolder !== undefined && !usesKey) || provider.homePath !== null
       ? SettingsRow(h, {

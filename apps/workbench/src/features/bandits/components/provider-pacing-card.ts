@@ -102,7 +102,10 @@ export const ProviderPacingCard = Html.component({
           if (!hasChoice || paces === undefined) return [];
           return paces.length > 0 ? paceLines(paces, pacing.enabled, now) : ["Pacing changes nothing here: within each factory, either all arms use up these limits or none do."];
         };
-        const kept = pacing.reserveFloorPct > 0 ? ` The last ${pacing.reserveFloorPct}% of each is kept back.` : "";
+        const kept = pacing.reserveFloorPct > 0 ? ` The last ${pacing.reserveFloorPct}% of each is kept back${limited.some(({ reserve }) => reserve?.isOwn) ? ", unless something else is set for it" : ""}.` : "";
+        /** What is kept back of an agent's limits, where that was set for it alone. */
+        const ownReserve = ({ reserve }: (typeof providers)[number]) =>
+          !reserve?.isOwn ? [] : [reserve.floorPct > 0 ? `Its last ${reserve.floorPct}% is kept back.` : "Nothing of it is kept back."];
 
         return SettingsSection(
           h,
@@ -138,7 +141,7 @@ export const ProviderPacingCard = Html.component({
                   h,
                   {
                     title: [ProviderLogo(h, { protocol: provider.protocol, name: provider.displayName }), provider.displayName],
-                    text: linesOf(provider).map((line) => h.span.key(line).class("block").children(line)),
+                    text: [...linesOf(provider), ...ownReserve(provider)].map((line) => h.span.key(line).class("block").children(line)),
                   },
                   ProviderLimits(h, provider, now),
                 )

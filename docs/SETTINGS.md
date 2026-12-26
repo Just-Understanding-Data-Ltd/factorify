@@ -125,14 +125,19 @@ A subscription to Claude Code, Codex or Antigravity has limits, such as a weekly
 ```toml
 [provider_pacing]
 enabled = true
-reserve_floor_pct = 5           # the part of each limit that is kept back, in percent
+reserve_floor_pct = 5           # the part of each limit that is kept back, in percent, for every provider
 max_boost_multiplier = 1.8      # the most that the chance of an arm is multiplied by
 min_throttle_multiplier = 0.25  # the least
+
+[[providers]]                   # one block for each provider that differs
+id = "claude"                   # as the Providers page shows it
+reserve_floor_pct = 20          # its own reserve, from 0 to 95
 ```
 
 - **The numbers come by themselves.** Workers ask the agents on their machine what is left, every ten minutes, which costs nothing. An agent that uses a key has no limits. When no worker has told of an agent for an hour, its arms are chosen as without pacing.
 - **How an arm does still counts.** Its chance is multiplied by what is left of the limit for each part of the time that is left: with half of the week to come, three quarters left gives about 1.5, and a quarter about 0.4.
 - **The scarcest limit counts**, of all the agents and models that the arm uses. A short limit, such as one of five hours, can only hold an arm back.
+- **Each provider can have its own reserve.** A provider that you add on the Providers page or with `providers.create` gets its `[[providers]]` block by itself, with the reserve commented out: it goes by the one in `[provider_pacing]` until you set it. Set it in the file, which counts after a restart, or at once on the Providers page or with `pnpm factorify cp providers.update --providerId claude --reserveFloorPct 20`, which write it to the file. A block for a provider that does not exist is named in the log and on the dashboard.
 - **An arm is left out** once `reserve_floor_pct` or less is left of such a limit, as long as another arm can be chosen. A queue never stops for it.
 - **Agents with fallbacks hand over early.** Once `reserve_floor_pct` or less is left of a limit that an agent's model uses, a step asks the first [fallback](WORKFLOWS.md#when-a-model-has-no-room-left) with room above its own reserve instead, without starting the first one. When every fallback is down to its reserve too, the first one is still asked.
 - **An arm that a push, a schedule, a webhook or a run names** is never changed.

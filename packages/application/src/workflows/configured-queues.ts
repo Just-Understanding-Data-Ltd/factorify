@@ -1,4 +1,7 @@
-/** The [[queues]] of config.toml, which say how a queue starts. Once it is there, the database says what it may do. */
+/**
+ * The [[queues]] of config.toml, which say how a queue starts. Once it is there, the database says what it may do.
+ * And what of config.toml does nothing, which also takes the database to tell.
+ */
 import type { ConfigWarning } from "@factorify/config";
 import { ensureIntakeQueue } from "@domains/queues";
 import { inTransaction } from "@factorify/runtime";
@@ -20,9 +23,9 @@ export const createConfiguredQueues = Effect.fnUntraced(function* ({ configStore
   yield* inTransaction(db.orm, (tx) => ensureIntakeQueue(tx, { id: DEFAULT_QUEUE, updatedAt: new Date().toISOString() }));
 });
 
-/** All that config.toml says and that does nothing, by line: also what a queue does otherwise than its block says. */
-export const configWarnings = Effect.fnUntraced(function* ({ configStore, dispatch }: Pick<ControlPlaneDeps, "configStore" | "dispatch">) {
-  const { config, warnings, queueSettings } = configStore.getReading();
+/** All that config.toml says and that does nothing, by line: also what a queue does otherwise than its block says, and a block for a provider that nobody added. */
+export const configWarnings = Effect.fnUntraced(function* ({ configStore, dispatch, providerCredentials }: Pick<ControlPlaneDeps, "configStore" | "dispatch" | "providerCredentials">) {
+  const { config, warnings, queueSettings, providerBlocks } = configStore.getReading();
   const queues = yield* dispatch.listQueues(queueRules(config));
   const overruled = queueSettings.flatMap(({ queueId, key, value, line }): ReadonlyArray<ConfigWarning> => {
     const queue = queues.find(({ id }) => id === queueId);
@@ -31,5 +34,9 @@ export const configWarnings = Effect.fnUntraced(function* ({ configStore, dispat
     const message = `${setting} = ${value} does nothing: the queue "${queueId}" is there already, with ${queue[key] ?? "no cap"}. This changes it: pnpm factorify cp queues.create --id ${queueId} --${FLAGS[key]} ${value}`;
     return [{ line, setting, message }];
   });
-  return [...warnings, ...overruled].sort((one, other) => one.line - other.line);
+  const known = providerBlocks.length > 0 ? (yield* providerCredentials.listProviders()).map(({ providerId }) => providerId) : [];
+  const unknown = providerBlocks
+    .filter(({ id }) => !known.includes(id))
+    .map(({ id, line }): ConfigWarning => ({ line, setting: "providers.id", message: `providers.id = "${id}" does nothing: there is no such provider. There are ${known.join(", ")}.` }));
+  return [...warnings, ...overruled, ...unknown].sort((one, other) => one.line - other.line);
 });

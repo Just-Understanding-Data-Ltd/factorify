@@ -1,7 +1,11 @@
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "@effect/vitest";
+import { tempDir } from "@factorify/testing/testing";
 import { Effect } from "effect";
 import { makeAuditLog } from "@domains/audit";
 import { makeProviderCredentials } from "@domains/agents";
+import { createConfigStore } from "../../platform/config-store";
 import { createSecretsCipher } from "../../platform/db/secrets-crypto";
 import {
   cancelProviderOAuth,
@@ -17,13 +21,14 @@ import {
   submitProviderOAuthCode,
   updateProvider,
 } from "./use-cases";
-import { execute, failureCode, openUseCaseTestDb, openUseCaseTestDeps } from "../../platform/testing";
+import { execute, failureCode, fixedConfigStore, openUseCaseTestDb, openUseCaseTestDeps } from "../../platform/testing";
 
 const setup = () => Effect.gen(function* () {
   const testDb = yield* openUseCaseTestDb();
   const cipher = yield* createSecretsCipher(":memory:");
   const deps = {
     providerCredentials: makeProviderCredentials(testDb.db.orm, cipher),
+    configStore: fixedConfigStore(),
     auditLog: makeAuditLog(testDb.db.orm),
     bus: testDb.bus,
   };
@@ -128,5 +133,57 @@ describe("provider use cases", () => {
     expect(yield* failureCode(cancelProviderOAuth.run(deps, { providerId: "claude", flowId: "missing" }))).toBe(
       "not_found",
     );
+  }));
+});
+
+describe("what config.toml says of a provider", () => {
+  const withFile = () => Effect.gen(function* () {
+    const path = join(tempDir(), "config.toml");
+    const { deps, auditFor } = yield* openUseCaseTestDeps(yield* createConfigStore(path));
+    yield* deps.providerCredentials.ensureDefaults();
+    const reserve = (id: string) => Effect.map(listProviders.run(deps, {}), ({ providers }) => providers.find(({ providerId }) => providerId === id)?.reserve);
+    return { path, deps, auditFor, reserve, written: () => readFileSync(path, "utf8") };
+  });
+  const gateway = { providerId: "gateway", displayName: "Gateway", protocol: "openai-compat" as const };
+
+  // @spec INV-DISPATCH-115
+  it.effect("is its own reserve, set for it alone and counted at once, until it goes by the one for all again", () => Effect.gen(function* () {
+    const { path, deps, auditFor, reserve, written } = yield* withFile();
+    expect(yield* reserve("claude")).toEqual({ floorPct: 5, isOwn: false, isKept: false });
+
+    const { provider } = yield* updateProvider.run(deps, { providerId: "claude", reserveFloorPct: 20 });
+    expect(provider.reserve).toEqual({ floorPct: 20, isOwn: true, isKept: false });
+    expect(yield* reserve("codex")).toMatchObject({ floorPct: 5, isOwn: false });
+    expect(written()).toMatch(/\n\[\[providers\]\]\nid = "claude"\nreserve_floor_pct = 20\n/);
+    expect((yield* createConfigStore(path)).getConfig().providers).toEqual([{ id: "claude", reserveFloorPct: 20 }]);
+    expect(auditFor("claude")).toEqual(["provider.updated", "provider.reserve_set"]);
+
+    yield* updateProvider.run(deps, { providerId: "claude", defaultModel: "opus" });
+    expect(yield* reserve("claude")).toMatchObject({ floorPct: 20 });
+    yield* updateProvider.run(deps, { providerId: "claude", reserveFloorPct: null });
+    expect(yield* reserve("claude")).toMatchObject({ floorPct: 5, isOwn: false });
+    expect(yield* failureCode(updateProvider.run(deps, { providerId: "missing", reserveFloorPct: 20 }))).toBe("not_found");
+    expect(written()).not.toContain("missing");
+    expect(yield* failureCode(execute(deps, "providers.update", { providerId: "claude", reserveFloorPct: 100 }))).toBe("bad_request");
+  }));
+
+  // @spec INV-DISPATCH-115
+  it.effect("starts as a block when the provider is registered, and goes when it is removed", () => Effect.gen(function* () {
+    const { deps, written } = yield* withFile();
+    const before = written();
+    yield* createProvider.run(deps, gateway);
+    expect(written()).toMatch(/\n\[\[providers\]\]\nid = "gateway"\n# reserve_floor_pct/);
+    yield* deleteProvider.run(deps, { providerId: "gateway" });
+    expect(written()).toBe(before);
+  }));
+
+  it.effect("does not keep a provider from being registered when the file cannot be written, but says that a reserve was not set", () => Effect.gen(function* () {
+    const { path, deps, reserve } = yield* withFile();
+    rmSync(path);
+    mkdirSync(path);
+    expect((yield* createProvider.run(deps, gateway)).provider.providerId).toBe("gateway");
+    const refusal = yield* Effect.flip(updateProvider.run(deps, { providerId: "gateway", reserveFloorPct: 20 }));
+    expect(refusal.message).toMatch(/^The reserve of "gateway" stays as it was, because config\.toml cannot be written/);
+    expect(yield* reserve("gateway")).toMatchObject({ isOwn: false });
   }));
 });

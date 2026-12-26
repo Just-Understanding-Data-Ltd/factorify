@@ -13,6 +13,15 @@ const FactorifyQueueConfigSchema = Schema.Struct({
 });
 export type FactorifyQueueConfig = typeof FactorifyQueueConfigSchema.Type;
 
+/** What is set for one provider of the Providers page. A provider without a block goes by what is set for all. */
+const FactorifyProviderConfigSchema = Schema.Struct({
+  /** The id it was registered with. */
+  id: Schema.String,
+  /** The part of each of its limits that is kept back, in percent. Null goes by [provider_pacing]. */
+  reserveFloorPct: Schema.NullOr(Schema.Finite),
+});
+export type FactorifyProviderConfig = typeof FactorifyProviderConfigSchema.Type;
+
 /** Another machine that `factorify update --all` keeps up to date. */
 const FactorifyMachineSchema = Schema.Struct({
   /** What it is called here. */
@@ -71,7 +80,7 @@ export const FactorifyConfigSchema = Schema.Struct({
    */
   providerPacing: Schema.Struct({
     enabled: Schema.Boolean,
-    /** An arm is left out, while another can be chosen, once this much or less is left of a limit it uses up. */
+    /** For each provider without one of its own: an arm is left out, while another can be chosen, once this much or less is left of a limit it uses up. */
     reserveFloorPct: Schema.Finite,
     /** The most and the least that an arm's draw is multiplied by. */
     maxBoostMultiplier: Schema.Finite,
@@ -146,6 +155,7 @@ export const FactorifyConfigSchema = Schema.Struct({
     maxAttempts: Schema.Finite,
   }),
   machines: Schema.Array(FactorifyMachineSchema),
+  providers: Schema.Array(FactorifyProviderConfigSchema),
 });
 export type FactorifyConfig = typeof FactorifyConfigSchema.Type;
 
@@ -251,4 +261,28 @@ export const defaultFactorifyConfig: FactorifyConfig = {
     maxAttempts: 5,
   },
   machines: [],
+  providers: [],
 };
+
+type ReserveSettings = Pick<FactorifyConfig, "providerPacing" | "providers">;
+
+/** The part of a provider's limits that is kept back. */
+export const ProviderReserveSchema = Schema.Struct({
+  /** In percent of each limit. */
+  floorPct: Schema.Finite,
+  /** Whether its own block in config.toml says so, and not what is set for all. */
+  isOwn: Schema.Boolean,
+  /** False while provider pacing is off: nothing goes by a reserve then. */
+  isKept: Schema.Boolean,
+});
+
+export const reserveOf = ({ providerPacing, providers }: ReserveSettings, providerId: string): typeof ProviderReserveSchema.Type => {
+  const own = providers.find(({ id }) => id === providerId)?.reserveFloorPct ?? null;
+  return { floorPct: own ?? providerPacing.reserveFloorPct, isOwn: own !== null, isKept: providerPacing.enabled };
+};
+
+/** What pacing goes by, with the reserve of each provider. */
+export const pacingOf = (config: ReserveSettings) => ({
+  ...config.providerPacing,
+  reserveFloorOf: (providerId: string): number => reserveOf(config, providerId).floorPct,
+});
