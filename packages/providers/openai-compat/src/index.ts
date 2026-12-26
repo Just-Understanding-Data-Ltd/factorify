@@ -96,7 +96,8 @@ const decodeError = Schema.decodeUnknownOption(
 const failed = (message: string): TurnFailure => turnFailure(reasonOf(message) ?? "failed", message);
 
 const refusedBy = (status: number, message: string): TurnFailure => {
-  if (status === 429) return turnFailure("rate_limited", message);
+  // 503 is what a service says that has other work, such as a gateway before a model. The run then waits, and none of its tries are used up.
+  if (status === 429 || status === 503) return turnFailure("rate_limited", message);
   if (status === 401 || status === 403) return turnFailure("signed_out", message);
   return turnFailure(reasonOf(message) ?? "failed", message, { retryable: status === 408 || status >= 500 });
 };
