@@ -7,7 +7,7 @@ import {
   reactivateSession,
   sessionOfTurn,
 } from "@domains/agents";
-import { planRunReset, PROPOSAL_FACTORY_ID, resolveRunAttachments, SUPERVISOR_FACTORY_ID } from "@domains/factory-runs";
+import { CLEANUP_FACTORIES, planRunReset, PROPOSAL_FACTORY_ID, resolveRunAttachments, SUPERVISOR_FACTORY_ID } from "@domains/factory-runs";
 import { currentProtocol } from "@factorify/provider-registry/catalog";
 import { type ControlPlaneSqlite, inTransaction, newHexId, refuse } from "@factorify/runtime";
 import type { RunResumeInput } from "../platform/schemas-execution";
@@ -32,6 +32,10 @@ export const resumeRunFromStage = (
     // Its news would be old by now, and what it did since was done already.
     if (planned.plan.factoryId === SUPERVISOR_FACTORY_ID) {
       return refuse("conflict", `Run "${params.runId}" is a supervisor at work, which is never resumed. Ask it to look again, which goes on with the same conversation`);
+    }
+    // Its plan and its permission to remove are as they were when it started, and config.toml may say otherwise by now.
+    if (CLEANUP_FACTORIES.some((factoryId) => factoryId === planned.plan.factoryId)) {
+      return refuse("conflict", `Run "${params.runId}" is a clean-up, which is never resumed: it would remove with the rules and the permission it started with. Ask for a new one with cleanups.start`);
     }
 
     const resolved = resolveRunAttachments(tx, params.runId, params.attachmentIds ?? [], "resume");

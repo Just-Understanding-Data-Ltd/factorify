@@ -10,6 +10,7 @@ import { createConfigStore } from "../../platform/config-store";
 import { failureCode, fixedConfigStore, openUseCaseTestDeps } from "../../platform/testing";
 import { cancelRun } from "../runs/run-control";
 import { listAlerts } from "../studio/use-cases";
+import { resumeRun } from "../runs/use-cases";
 import { carryOut, disks, HOUR, REMOVED_THREE, settings, sweep, builder } from "../../workflows/cleanups/testing";
 import { later, reopen, t, useWorkflowTest } from "../../workflows/run-workflow/testing";
 import { checkRemoval, checkRuns, getCleanups, putCleanupPath, putCleanupWorktrees, removeCleanupPath, removeCleanupWorktrees, setCleanupSettings, startCleanup } from "./use-cases";
@@ -88,6 +89,18 @@ describe("a clean-up that is asked for", () => {
     later(6 * HOUR);
     yield* sweep();
     expect(pathsOf(yield* carryOut())).toMatchObject({ payload: { paths: [{ name: "render scratch", firstLook: true }] } });
+  }));
+
+  // @spec INV-CLEAN-018
+  it.effect("is never resumed or forked, since it would remove with the rules and the permission it started with", () => Effect.gen(function* () {
+    yield* builder(500);
+    yield* sweep();
+    const runId = yield* carryOut();
+    for (const mode of ["resume", "fork"] as const) {
+      const refused = yield* Effect.flip(resumeRun.run(t.deps, { runId, mode }));
+      expect(refused.code).toBe("conflict");
+      expect(refused.message).toContain("cleanups.start");
+    }
   }));
 });
 
