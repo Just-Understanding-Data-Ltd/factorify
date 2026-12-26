@@ -197,7 +197,7 @@ const draft = yield* agent("draft", { agent: Writer, prompt: `Write from: ${foun
 const fixed = yield* agent("fix", { thread: draft.thread, prompt: "Shorten it." });
 ```
 
-- **`value`** is text, or typed data when you give a schema as `returns`.
+- **`value`** is text, or typed data when you give a schema as `returns`. Claude Code and Antigravity mend an answer that does not fit before they give it, when the schema is an object without tuples.
 - **`thread`** is the conversation up to that answer. Pass it to a later step to carry on.
 
 Inside an activity with more to do, `askAgent` does the same without a name:

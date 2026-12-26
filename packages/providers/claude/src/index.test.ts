@@ -176,6 +176,25 @@ describe("Claude Code's program", { timeout: 30_000 }, () => {
     expect(env["CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS"]).toBe("0");
   }));
 
+  it.live("is held to the schema of the answer, when it can read that", () => Effect.gen(function* () {
+    const answerSchema = { type: "object", properties: { city: { type: "string" } }, required: ["city"], additionalProperties: false };
+    const flags = (schema?: Schema.JsonObject) => Effect.map(start({ answerSchema: schema }), ({ args }) => args.join(" "));
+    expect(yield* flags(answerSchema)).toContain(JSON.stringify(answerSchema));
+    expect(yield* flags({ type: "array", items: { type: "string" } })).toBe(yield* flags());
+  }));
+
+  it.live("answers with what fits the schema, and not with what it says besides", () => Effect.gen(function* () {
+    const trial = yield* tryTurn(claudeProvider, saying([init, result({ result: "There you are.", structured_output: { city: "Conwy" } })]), "answers");
+    expect(yield* trial.run()).toMatchObject({ success: { text: '{"city":"Conwy"}' } });
+  }));
+
+  it.live("may be asked again when nothing it said fitted", () => Effect.gen(function* () {
+    const gaveUp: SDKResultError = { ...brokeOff(["No answer fitted"]), subtype: "error_max_structured_output_retries" };
+    const ended = (message: SDKMessage) => Effect.flatMap(tryTurn(claudeProvider, saying([init, message]), "answers"), (trial) => Effect.map(trial.run(), failureOf));
+    expect(yield* ended(gaveUp)).toMatchObject({ reason: "failed", retryable: true, message: "No answer fitted", nativeSessionId: "claude-uuid-1" });
+    expect(yield* ended(brokeOff(["Too many turns"]))).toMatchObject({ reason: "failed", retryable: false });
+  }));
+
   it.live("starts, resumes and forks a conversation", () => Effect.gen(function* () {
     const flags = (fork?: boolean) => Effect.map(start(fork === undefined ? {} : { conversation: { nativeSessionId: "n-1", fork } }), ({ args }) => args.join(" "));
     expect(yield* flags()).not.toMatch(/--resume|--fork-session/);

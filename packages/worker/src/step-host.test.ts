@@ -139,6 +139,17 @@ describe("asking an agent", { timeout: 30_000 }, () => {
     expect(costs.map(([, millicents, providerId]) => [millicents, providerId])).toEqual(names.map(() => [0, "claude"]));
   }));
 
+  it.effect("holds an agent to the schema of the answer, and none to one that was not given", () => Effect.gen(function* () {
+    const calls = fakeClaude();
+    const { step } = yield* claimed();
+    const { askAgent } = yield* step("facts");
+    yield* askAgent({ instanceId: "claude", prompt: "Which city?", answerSchema: { type: "object", properties: { city: { type: "string" } } } });
+    yield* askAgent({ instanceId: "claude", prompt: "Write" });
+    const [first, second] = readFileSync(calls, "utf8").trim().split("\n");
+    expect(first).toContain('{"type":"object","properties":{"city":{"type":"string"}}}');
+    expect(second).not.toContain("json-schema");
+  }));
+
   it.effect("gives each question of one step its own conversation, even at the same time", () => Effect.gen(function* () {
     fakeClaude();
     const { step } = yield* claimed();

@@ -99,6 +99,8 @@ export interface AgentAsk extends AgentChoice {
   readonly timeoutSec?: number;
   /** Tools of the workflow's own. */
   readonly tools?: ReadonlyArray<TurnTool>;
+  /** The JSON Schema of the answer, for an agent that can be held to one. The prompt says it too. */
+  readonly answerSchema?: Schema.JsonObject;
 }
 
 export interface AgentReply {

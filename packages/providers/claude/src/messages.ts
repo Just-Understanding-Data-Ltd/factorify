@@ -71,7 +71,9 @@ const addedBy = (own: TokensByKind, now: ConversationTotal, conversation: TurnRe
 /** The end of a turn. One marked is_error has failed: its text is never the answer, whatever the program's exit code. */
 const readResult = (message: SDKResultMessage, turnId: string, conversation: TurnRequest["conversation"]): LineEvents => {
   // Older versions of the program send no list of errors.
-  const text = ("result" in message ? message.result : (message.errors ?? []).join("\n")).trim();
+  const held = "structured_output" in message ? Option.getOrUndefined(decodeInput(message.structured_output)) : undefined;
+  // Held to a schema, it may say something more after its answer.
+  const text = held === undefined ? ("result" in message ? message.result : (message.errors ?? []).join("\n")).trim() : JSON.stringify(held);
   const own = tokensOf(message.usage);
   const usage = usedBy(turnId, own);
   const conversationTotal = totalOf(message);

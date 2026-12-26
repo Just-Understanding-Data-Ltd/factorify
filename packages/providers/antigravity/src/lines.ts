@@ -40,6 +40,7 @@ const Result = Schema.Struct({
   conversation_id: lenient(Schema.String),
   status: lenient(Schema.String),
   response: lenient(Schema.String),
+  structured_output: lenient(Schema.JsonObject),
   error: lenient(Schema.String),
   usage: lenient(Usage),
 });
@@ -80,8 +81,9 @@ const readStep = (step: typeof Step.Type, turnId: string, seq: number): LineEven
   return { events: [callEvent(call, status, output ?? error?.message ?? step.text_delta)] };
 };
 
-const readResult = ({ response, usage: used, status, error }: typeof Result.Type, turnId: string): LineEvents => {
-  const text = response?.trim();
+const readResult = ({ response, structured_output: held, usage: used, status, error }: typeof Result.Type, turnId: string): LineEvents => {
+  // Held to a schema, it says each try in its response, also those that did not fit.
+  const text = held === undefined ? response?.trim() : JSON.stringify(held);
   const usage = usedIn(turnId, used);
   // Older versions exit 0 after an error, with what had been said as the response.
   const failed = status === "ERROR" ? { turnFailed: true, errorMessage: error || "The agent ended with an error" } : {};

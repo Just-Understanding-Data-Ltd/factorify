@@ -35,6 +35,7 @@ describe("agent", () => {
       expect(first).toMatchObject({ step: "research", agent: "researcher", instanceId: "claude-work", model: "opus", reasoning: "high", options: { fastMode: true } });
       expect(first?.prompt).toContain('Facts about rivers\n\nAnswer only with JSON');
       expect(first?.prompt).toContain('"sources"');
+      expect(first?.answerSchema).toMatchObject({ type: "object", required: ["facts", "sources"], properties: { facts: { type: "array", items: { type: "string" } } } });
       expect(second).toEqual({ step: "draft", agent: "writer", instanceId: "codex-main", prompt: "Write plainly.\n\nWrite from: long; wet" });
       // The thread keeps its agent, and the agent has had its instructions.
       const thread = { agent: "writer", instanceId: "codex-main", sessionId: "test-session-2", turn: 1 };

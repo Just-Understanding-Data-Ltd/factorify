@@ -1,6 +1,7 @@
 /** Agents: who answers a question, what is asked, and how the answer comes back as a typed value. */
 import { Effect, Predicate, Result, Schema, SchemaIssue, SchemaTransformation } from "effect";
 import { isRateLimitSignature } from "@factorify/media-core";
+import { acceptedBy, jsonSchemaOf } from "./accepted-value";
 import { type AgentReply, type StandingConversation, StepError, type StepTools } from "./journal";
 import { makeStep, type StepOptions } from "./make-step";
 import { type AgentChoice, type AgentThread, AgentThreadSchema, answerIn, AT_RESERVE, type Feedback, SavedAnswerSchema } from "./protocol";
@@ -166,6 +167,7 @@ export const askAgent = <S extends AnswerSchema = never>(options: AgentOptions<S
       const { returns, prompt, thread, standing, timeoutSec } = options;
       const chosen = yield* Effect.fromResult(Result.mapError(choose(arm, options), (message) => new StepError({ signature: "arm_malformed", message })));
       const { instructions } = chosen;
+      const accepted = returns && acceptedBy(returns);
       const previous = feedback?.previous == null ? undefined : answerIn(feedback.previous);
       const reply = yield* askInTurn(standing ? { ...chosen, fallbacks: [] } : chosen, tools, (who, more, isTakingOver) =>
         Effect.gen(function* () {
@@ -188,6 +190,7 @@ export const askAgent = <S extends AnswerSchema = never>(options: AgentOptions<S
             ...(standing ? { standing } : {}),
             ...(timeoutSec === undefined ? {} : { timeoutSec }),
             ...(lent.length > 0 ? { tools: lent } : {}),
+            ...(accepted ? { answerSchema: jsonSchemaOf(accepted) } : {}),
           });
           return { text, thread: { ...answered, ...more } };
         }),
