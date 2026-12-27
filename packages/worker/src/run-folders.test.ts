@@ -45,6 +45,20 @@ describe("clearing the working folders of runs", () => {
     expect(existsSync(outside)).toBe(true);
   }));
 
+  // @spec INV-WF-184
+  it.effect("gives every folder another name before it deletes the first, so that none is taken up again while the others go", () => Effect.gen(function* () {
+    const root = rootWith("run_a", "run_b");
+    let aside = -1;
+    // The worker asks this of the second folder when it comes to it.
+    const inUse = (run: string) => {
+      if (run === "run_b") aside = readdirSync(root).filter((name) => name.startsWith(".going-")).length;
+      return false;
+    };
+    expect(yield* clearRunFolders({ root, advice: { ...UNADVISED, remove: ["run_a", "run_b"] }, inUse, freeGb: () => 500 })).toEqual(["run_a", "run_b"]);
+    expect(aside).toBe(1);
+    expect(left(root)).toEqual([]);
+  }));
+
   // @spec INV-WF-177
   it.effect("makes room folder by folder, in the order it was given, and stops as soon as enough is free", () => Effect.gen(function* () {
     const root = rootWith("run_oldest", "run_older", "run_newest");
