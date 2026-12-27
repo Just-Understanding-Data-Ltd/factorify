@@ -46,7 +46,9 @@ const setup = (storage: Partial<FactorifyConfig["storage"]> = {}, options: { rea
   };
   const alerts = () => db.raw.prepare(`SELECT kind, detail FROM alerts ORDER BY rowid`).all().map((row) => [String(row["kind"]), String(row["detail"])]);
   const advise = (runIds: ReadonlyArray<string>, freeGb = 500, workerId = "w1") => adviseOnRunFolders(deps, { workerId, runIds, freeGb }, NOW);
-  return { r2, addRun, inR2, onDisk, alerts, advise };
+  /** A worker takes the run up again. */
+  const claim = (id: string) => void db.raw.prepare(`UPDATE factory_runs SET status = 'running', leased_by_worker = 'w2' WHERE id = ?`).run(id);
+  return { r2, addRun, inR2, onDisk, alerts, advise, claim };
 });
 
 describe("what a worker is told of its working folders", () => {
@@ -69,6 +71,20 @@ describe("what a worker is told of its working folders", () => {
     // Only asked whether they are there: nothing is fetched to say so.
     expect(t.r2.requests).toEqual(["HEAD runs/in_r2/attempt-1/film.mp4"]);
     expect(t.alerts()).toEqual([]);
+  }));
+
+  // @spec INV-WF-184
+  it.effect("keeps the folder of a run that a worker took up again while its files were looked for", () => Effect.gen(function* () {
+    const t = yield* setup({ runFolderMinutesWhileWaiting: 60 });
+    t.addRun("approved_meanwhile", "waiting-human-review", minutesAgo(600));
+    const film = t.inR2("approved_meanwhile");
+    t.addRun("still_waiting", "waiting-human-review", minutesAgo(600));
+    t.inR2("still_waiting");
+    t.r2.behaviour.refuse = (method, key) => {
+      if (method === "HEAD" && key === film) t.claim("approved_meanwhile");
+      return undefined;
+    };
+    expect((yield* t.advise(["approved_meanwhile", "still_waiting"])).remove).toEqual(["still_waiting"]);
   }));
 
   // @spec INV-WF-173

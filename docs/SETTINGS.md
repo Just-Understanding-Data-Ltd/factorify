@@ -237,7 +237,7 @@ worker_min_free_gb = 0
 - The folder of a run that is over goes `run_folder_minutes_after_end` minutes later. `0` leaves it to `run_folder_idle_days`.
 - The folder of a run that waits for a person stays while it waits. Set `run_folder_minutes_while_waiting` only when the steps after the review make again, or fetch from the control plane, what they do not find: they then start in an empty folder, as they do on another machine.
 - A folder goes only once every file its run published is in the artifacts folder or in R2, at the size that was recorded. When one is missing, the folder stays and an alert says so.
-- A folder that nothing has touched for `run_folder_idle_days` goes whatever became of its run.
+- A folder that nothing has touched for `run_folder_idle_days` goes whatever became of its run. Where several control planes have workers on one machine, the setting of each holds for its own runs: what another one left behind goes after a week.
 - While the disk has less than `worker_low_free_gb` free, the folders of runs that are over go at once, the one that rested longest first, until there is that much. So do those of runs that wait, when `run_folder_minutes_while_waiting` is set.
 - While it has less than `worker_min_free_gb` free, the worker takes no new run. Runs wait in their queues, and those it holds go on. It takes runs again by itself once there is room.
 

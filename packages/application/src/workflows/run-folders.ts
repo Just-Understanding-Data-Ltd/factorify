@@ -114,5 +114,8 @@ export const adviseOnRunFolders = (
 
     const remove = yield* withFilesKept(due);
     const isLow = lowFreeGb > 0 && freeGb < lowFreeGb;
-    return { remove, toMakeRoom: isLow ? yield* withFilesKept(toMakeRoom) : [], ...limits };
+    const makeRoom = isLow ? yield* withFilesKept(toMakeRoom) : [];
+    // Looking for the files took a while. A run that a worker took up again meanwhile keeps its folder.
+    const still = new Set((yield* restingRuns(deps.db.orm, [...remove, ...makeRoom])).map(({ id }) => id));
+    return { remove: remove.filter((id) => still.has(id)), toMakeRoom: makeRoom.filter((id) => still.has(id)), ...limits };
   });

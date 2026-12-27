@@ -7,6 +7,7 @@ import { existsSync, readdirSync, renameSync, statfsSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { Effect } from "effect";
+import { SCRATCH_MAX_AGE_MS, sweepStaleScratch } from "./scratch-sweep";
 
 /** What the control plane says of this worker's folders and of the free disk it has to keep. */
 export interface RunFolderAdvice {
@@ -49,18 +50,23 @@ export const runFoldersIn = (root: string): ReadonlyArray<string> => foldersIn(r
 let removals = 0;
 
 /**
- * Remove one folder. It gets another name first, so that a step which begins at this moment makes a folder of
- * its own and never finds half of the old one. The files go without holding up the worker's other work.
+ * Give a folder another name, so that a step which begins at this moment makes a folder of its own and never
+ * finds half of the old one. Answers where it is now, or nothing when it was not there to take: another
+ * worker of this machine was told the same, and may have been quicker.
  */
-const removeFolder = (root: string, name: string): Effect.Effect<boolean> =>
-  Effect.gen(function* () {
-    const going = join(root, `${GOING}${process.pid}-${++removals}-${name}`);
-    // Another worker of this machine was told the same, and may have been quicker.
-    if (!existsSync(join(root, name))) return false;
-    yield* Effect.try({ try: () => renameSync(join(root, name), going), catch: String });
-    yield* Effect.tryPromise({ try: () => rm(going, { recursive: true, force: true }), catch: String });
-    return true;
-  }).pipe(Effect.catch((why) => Effect.as(Effect.logWarning(`Could not remove the folder of ${name}: ${why}`), false)));
+const setAside = (root: string, name: string): string | undefined => {
+  const going = join(root, `${GOING}${process.pid}-${++removals}-${name}`);
+  try {
+    renameSync(join(root, name), going);
+    return going;
+  } catch {
+    return undefined;
+  }
+};
+
+/** Delete a folder that was set aside, without holding up the worker's other work. What is left of it goes with the next pass. */
+const deleteAside = (going: string): Effect.Effect<void> =>
+  Effect.tryPromise({ try: () => rm(going, { recursive: true, force: true }), catch: String }).pipe(Effect.catch((why) => Effect.logWarning(`Could not remove ${going}: ${why}`)));
 
 interface Clearing {
   /** Where the runs of this worker's control plane have their folders. */
@@ -85,15 +91,35 @@ export const clearRunFolders = ({ root, advice, inUse, freeGb }: Clearing): Effe
     }
     const there = new Set(runFoldersIn(root));
     const removed: Array<string> = [];
-    const remove = (name: string) =>
-      Effect.gen(function* () {
-        if (!there.delete(name) || inUse(name)) return;
-        if (yield* removeFolder(root, name)) removed.push(name);
-      });
-    for (const name of advice.remove) yield* remove(name);
+    const take = (name: string) => (there.delete(name) && !inUse(name) ? setAside(root, name) : undefined);
+    // All of them get another name before the first is deleted, which can take minutes: what the control plane
+    // said of them is a moment old then, and a run that is taken up again later starts in a folder of its own.
+    const aside = advice.remove.flatMap((name) => {
+      const going = take(name);
+      return going === undefined ? [] : [{ name, going }];
+    });
+    for (const { name, going } of aside) {
+      yield* deleteAside(going);
+      removed.push(name);
+    }
     for (const name of advice.toMakeRoom) {
       if (freeGb() >= advice.lowFreeGb) break;
-      yield* remove(name);
+      const going = take(name);
+      if (going === undefined) continue;
+      yield* deleteAside(going);
+      removed.push(name);
     }
     return removed;
   });
+
+const DAY_MS = 24 * 3600 * 1000;
+
+/**
+ * Remove the folders that nothing has touched for too long, whatever became of their runs. `idleDays` is the
+ * setting of this worker's control plane, so it holds for the folders of its own runs. Beside them lie those
+ * of other control planes on this machine, which did not set it: they keep the week they always had.
+ */
+export const sweepIdleFolders = ({ own, shared, idleDays, now }: { readonly own: string; readonly shared: string; readonly idleDays: number; readonly now: number }): ReadonlyArray<string> => [
+  ...sweepStaleScratch([own], idleDays * DAY_MS, now),
+  ...sweepStaleScratch([shared], Math.max(idleDays * DAY_MS, SCRATCH_MAX_AGE_MS), now),
+];
