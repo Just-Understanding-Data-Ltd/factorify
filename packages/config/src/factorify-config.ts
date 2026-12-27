@@ -75,6 +75,8 @@ export const FactorifyConfigSchema = Schema.Struct({
   workers: Schema.Struct({
     heartbeatIntervalSec: Schema.Finite,
     leaseReclaimTtlSec: Schema.Finite,
+    /** How long a program may do nothing before it is stopped; 0 for as long as its time limit lets it. */
+    hungAfterMin: Schema.Finite,
   }),
   /**
    * Opt-in: a run whose arm the control plane chooses goes more often to arms whose agents have plenty left of
@@ -211,6 +213,7 @@ export const defaultFactorifyConfig: FactorifyConfig = {
   },
   workers: {
     heartbeatIntervalSec: 15,
+    hungAfterMin: 20,
     leaseReclaimTtlSec: 90,
   },
   providerPacing: {

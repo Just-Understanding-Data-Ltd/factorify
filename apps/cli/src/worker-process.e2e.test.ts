@@ -16,7 +16,7 @@ afterEach(async () => {
 });
 
 /** The command as a service manager runs it, with no settings and no login of this machine. */
-const spawnWorker = (url: string, verticals: string, name: string) => {
+const spawnWorker = (url: string, verticals: string, name: string, more: Readonly<Record<string, string>> = {}) => {
   const home = tempDir();
   const worker = spawn(process.execPath, ["--import", "tsx", CLI, "worker", "start", "--name", name, "--queues", "agent-bridge=2"], {
     env: {
@@ -26,6 +26,7 @@ const spawnWorker = (url: string, verticals: string, name: string) => {
       FACTORIFY_CONFIG_PATH: join(home, "config.toml"),
       FACTORIFY_VERTICALS_DIR: verticals,
       FACTORIFY_WORKER_TOKEN: WORKER_TOKEN,
+      ...more,
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -53,8 +54,8 @@ const spawnWorker = (url: string, verticals: string, name: string) => {
 };
 
 /** Start the command, and answer once it takes work. */
-const startWorker = async (url: string, verticals: string, name: string) => {
-  const worker = spawnWorker(url, verticals, name);
+const startWorker = async (url: string, verticals: string, name: string, more: Readonly<Record<string, string>> = {}) => {
+  const worker = spawnWorker(url, verticals, name, more);
   await Promise.race([worker.ready, worker.ended.then(({ output }) => Promise.reject(new Error(`The worker ended: ${output}`)))]);
   return worker;
 };
@@ -135,6 +136,18 @@ describe("factorify worker start, as a process", () => {
     await startWorker(lab.base, verticals, "third");
     await lab.until("run_calm", "passed");
   }, 90_000);
+
+  // @spec INV-DISPATCH-117
+  it("blocked by the code of a workflow, ends itself after a while, so that its service manager starts it again", async () => {
+    const verticals = fileURLToPath(new URL("./test-verticals", import.meta.url));
+    const dir = tempDir();
+    const lab = await openLab(verticals);
+    const worker = await startWorker(lab.base, verticals, "stuck", { FACTORIFY_BLOCKED_MS: "3000" });
+    await lab.push("crashes", "run_stuck", { did: join(dir, "did"), go: join(dir, "go"), blocks: true });
+    const { code, output } = await worker.ended;
+    expect(code).toBeNull();
+    expect(output).toContain("has blocked this worker for 3 s, so it ends itself");
+  }, 60_000);
 
   it("told to stop by its service manager, hands back its run and ends well", async () => {
     const verticals = fileURLToPath(new URL("./test-verticals", import.meta.url));

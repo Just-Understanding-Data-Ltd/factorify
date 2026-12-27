@@ -1,10 +1,11 @@
 /** Carrying out one claimed attempt at a run of a typed workflow. */
 import { type AttemptAbortReason, type ClaimSpendLimits, pinnedWorkflow, SHUTDOWN_SIGNATURE } from "@factorify/application/control-plane/worker";
 import { untilAborted } from "@factorify/provider-core";
+import { HangLimit } from "@factorify/provider-core/node";
 import type { JournalError } from "@factorify/sdk";
 import type { AttemptEnd, runWorkflow, WorkflowRegistry } from "@factorify/sdk/engine";
 import { type StepUsage, workflowKey } from "@factorify/sdk/protocol";
-import { Effect } from "effect";
+import { Effect, identity } from "effect";
 import type { ClaimedRun, ControlPlaneClient, WorkerClientError } from "./client";
 import type { ExecutionOutcome, Spend, WorkerRuntimeConfig } from "./runtime-config";
 import type { QueueKeeper } from "./queue-keeper";
@@ -40,6 +41,8 @@ export const runWorkflowAttempt = (job: {
   readonly queues: QueueKeeper;
   readonly signal: AbortSignal;
   readonly spendLimits: ClaimSpendLimits | undefined;
+  /** An older control plane does not say it. */
+  readonly hungAfterSec?: number | undefined;
   readonly owedSpend: OwedSpendStore;
   readonly retryBaseMs: number;
   /** Called once the first step has its room: the worker may claim again. */
@@ -104,6 +107,7 @@ export const runWorkflowAttempt = (job: {
 
     // The loser's steps have stopped by the time the race answers.
     return Effect.raceFirst(job.runWorkflow(workflow, machine), Effect.as(untilAborted(signal), "aborted" as const)).pipe(
+      job.hungAfterSec === undefined ? identity : Effect.provideService(HangLimit, { afterMs: job.hungAfterSec * 1000 }),
       Effect.match({ onSuccess: onEnd, onFailure: onJournalError }),
       Effect.catchDefect((defect) =>
         Effect.succeed(result(failure("worker_defect", defect instanceof Error ? `${defect.name}: ${defect.message}` : String(defect), false))),

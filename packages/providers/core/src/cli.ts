@@ -6,6 +6,7 @@ import { TurnFailure } from "./contract";
 import { type AgentVariables, agentEnvironment, configuredKey, type IsolatedHome, noOtherAddress, type ProgramSignIn, programSignIn } from "./environment";
 import { reasonOf, turnFailure } from "./failure";
 import { isInstalled, modelsFolder } from "./files";
+import { hungFor } from "./hang-watch";
 import { modelsPerInstance } from "./instance";
 import { type OptionDescriptor, type ProviderLimit, type ProviderModel, settingsFor, type TurnSettings } from "./model";
 import { type ProcessEnd, type ProcessInput, runProcess } from "./process";
@@ -108,6 +109,7 @@ export const turnProcess = (agent: AgentProgram, request: TurnRequest, settings:
 export const crashOf = (displayName: string, bin: string, end: ProcessEnd | null, log: TurnLog): TurnFailure => {
   if (end === null) return turnFailure("interrupted", "The turn was stopped before it began");
   const facts = log.facts();
+  if (end.hungAfterMs !== undefined) return turnFailure("timed_out", `${displayName} ${hungFor(end.hungAfterMs)}`, { ...facts, exitCode: end.exitCode ?? 1 });
   if (end.exitCode === null) {
     // Another try finds the same missing program.
     return turnFailure("crashed", end.stderr, { ...facts, retryable: false, exitCode: 1, said: `Failed to start ${bin} (${displayName}): ${end.stderr}` });
@@ -125,7 +127,7 @@ export const crashOf = (displayName: string, bin: string, end: ProcessEnd | null
 
 /** How a turn whose program has ended went. A program can report a usage limit or an error and still exit 0. */
 export const turnOutcome = (displayName: string, bin: string, end: ProcessEnd | null, log: TurnLog): TurnFailure | TurnResult => {
-  if (end === null || end.exitCode !== 0) return crashOf(displayName, bin, end, log);
+  if (end === null || end.exitCode !== 0 || end.hungAfterMs !== undefined) return crashOf(displayName, bin, end, log);
   const { message, rateLimited, turnFailed } = log.error();
   const facts = log.facts();
   const text = log.answer();
@@ -141,7 +143,7 @@ export const turnOutcome = (displayName: string, bin: string, end: ProcessEnd | 
 /** The same for a program that says itself when its turn is over: how it leaves after that does not matter. */
 const talkOutcome = (displayName: string, bin: string, end: ProcessEnd | null, log: TurnLog, isOver: boolean): TurnFailure | TurnResult => {
   // What it said about the turn comes before any warnings it printed.
-  if (isOver) return turnOutcome(displayName, bin, end && { ...end, exitCode: 0, stderr: log.error().message ? "" : end.stderr }, log);
+  if (isOver) return turnOutcome(displayName, bin, end && { ...end, exitCode: 0, hungAfterMs: undefined, stderr: log.error().message ? "" : end.stderr }, log);
   const outcome = turnOutcome(displayName, bin, end, log);
   if (outcome instanceof TurnFailure) return outcome;
   return turnFailure("failed", `${displayName} ended before its turn was over`, { ...log.facts(), said: outcome.text, exitCode: 0 });

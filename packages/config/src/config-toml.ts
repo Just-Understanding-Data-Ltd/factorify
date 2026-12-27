@@ -134,6 +134,8 @@ export const renderDocumentedConfigToml = (
     `heartbeat_interval_sec = ${cfg.workers.heartbeatIntervalSec}`,
     "# A worker that was not heard from for this long loses its runs, which another one then takes over.",
     `lease_reclaim_ttl_sec = ${cfg.workers.leaseReclaimTtlSec}`,
+    "# A program that a step runs, or an agent, is stopped when it has printed nothing and computed nothing for this long. 0 leaves it to its time limit.",
+    `hung_after_min = ${cfg.workers.hungAfterMin}`,
     "",
     renderPacingTable(cfg.providerPacing),
     "",
@@ -328,6 +330,7 @@ export const readFactorifyConfigToml = (tomlText: string): ReadConfig => {
       // every job is reclaimed; an interval of 0 would run the sweep in a busy loop.
       heartbeatIntervalSec: wk.number("heartbeat_interval_sec", base.workers.heartbeatIntervalSec, between(5, 300)),
       leaseReclaimTtlSec: wk.number("lease_reclaim_ttl_sec", base.workers.leaseReclaimTtlSec, between(60, LEASE_TTL_MAX_SEC)),
+      hungAfterMin: wk.number("hung_after_min", base.workers.hungAfterMin, between(0)),
     },
     providerPacing: {
       enabled: pp.flag("enabled", base.providerPacing.enabled),

@@ -47,6 +47,7 @@ const PUBLIC_ENTRIES = new Set([
   "@factorify/provider-core/model",
   // Ends a program when whoever started it is gone.
   "@factorify/provider-core/guard",
+  "@factorify/provider-core/hang-watch",
   "@factorify/provider-registry/catalog",
 ]);
 /** What runs agents on this machine. Only a worker does. */

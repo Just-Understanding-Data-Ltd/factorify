@@ -77,7 +77,7 @@ const serve = (respond: Respond, models: (response: ServerResponse) => void = li
   return { setup: { baseUrl: `${url}/v1/` }, seen: () => seen, starts: () => starts, isRunning: () => open.size > 0 };
 });
 
-describeProvider(openAiCompatProvider, (scene) => serve(SCENES[scene]), (_id, value) => `"reasoning_effort":"${String(value)}"`, { connects: false });
+describeProvider(openAiCompatProvider, (scene) => serve(SCENES[scene]), (_id, value) => `"reasoning_effort":"${String(value)}"`, { connects: false, hasProgram: false });
 
 describe("an OpenAI-compatible service", () => {
   // Its turns used to run pi with the key and without the address, so a key meant for one

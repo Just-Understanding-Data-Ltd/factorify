@@ -146,11 +146,11 @@ export const makeStepHost = (job: {
         }).pipe(
           Effect.map(({ text, sessionId, turn, choice }) => ({ text, thread: { ...choiceOf({ ...choice, agent }), sessionId, turn } })),
         ),
-      runCommand: ({ command, stdin, timeoutSec, spends }) =>
+      runCommand: ({ command, stdin, timeoutSec, hungAfterSec, spends }) =>
         Effect.suspend(() => {
           const refusal = spends === undefined ? undefined : refusalOf({ providerId: spends, estimatedMillicents: 1 });
           if (refusal) return refusal;
-          return Effect.flatMap(runCommand(site, { command, stdin, timeoutSec, spends, onCutShort: record, onUsed }), (work) => settle(work, record));
+          return Effect.flatMap(runCommand(site, { command, stdin, timeoutSec, hungAfterSec, spends, onCutShort: record, onUsed }), (work) => settle(work, record));
         }),
       generateMedia: mediaTool({ runtime, run, client, step: name, folder, feedback, notes, refusalOf, ledger, onRateLimit }),
       publishFile: (path) =>

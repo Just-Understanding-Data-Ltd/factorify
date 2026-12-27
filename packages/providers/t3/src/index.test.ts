@@ -13,6 +13,7 @@ describeProvider(t3Provider, (scene, dir) => fakeT3(scene, dir), (id, value) => 
   // T3 does not tell an MCP client how many tokens a run used.
   reportsUsage: false,
   connects: false,
+  hasProgram: false,
 });
 
 /** A turn with a fake T3 of its own. */

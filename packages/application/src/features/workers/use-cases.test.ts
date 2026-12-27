@@ -218,7 +218,7 @@ it.effect("says with a claimed run for how long it is leased, within the bounds 
     const { deps } = yield* openQueuedRunTestDeps("run_a", fixedConfigStore({ ...defaultFactorifyConfig, workers: { ...defaultFactorifyConfig.workers, leaseReclaimTtlSec } }));
     yield* registerArticleWorker(deps);
     const { output } = yield* execute(deps, "workers.claim", { workerId: "w1" });
-    expect(output).toMatchObject({ job: { id: "run_a" }, leaseTtlSec });
+    expect(output).toMatchObject({ job: { id: "run_a" }, leaseTtlSec, hungAfterSec: 1200 });
     expect((yield* execute(deps, "workers.claim", { workerId: "w1" })).output).toEqual({ job: null });
   }
 }));

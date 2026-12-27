@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./guard": "./src/guard.ts",
+    "./hang-watch": "./src/hang-watch.ts",
     "./model": "./src/model.ts",
     "./node": "./src/node.ts"
   },

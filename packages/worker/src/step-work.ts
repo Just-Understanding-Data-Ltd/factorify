@@ -10,13 +10,13 @@ import {
   putR2File,
   sha256OfFile,
 } from "@factorify/application/control-plane/worker";
-import { buildSanitizedOAuthEnv, exitCodeOf, runProcess } from "@factorify/provider-core/node";
+import { buildSanitizedOAuthEnv, exitCodeOf, HangLimit, hungFor, runProcess } from "@factorify/provider-core/node";
 import { providerById, providerForProtocol } from "@factorify/provider-registry";
 import type { TurnTool, WantedSettings } from "@factorify/provider-core";
 import type { CommandRun, StandingConversation } from "@factorify/sdk";
 import { type AgentChoice, type AgentThread, type Artifact, MAX_ENTRY_VALUE_CHARS, mimeTypeOf, runOfStanding, standingSessionId, type StepUsage } from "@factorify/sdk/protocol";
 import { choiceOf } from "@factorify/sdk/settings";
-import { Effect, Option, Schema } from "effect";
+import { Effect, identity, Option, Schema } from "effect";
 import { runAgentTurn } from "./agent-bridge";
 import { answerOf, FACTORY_QUESTION, isAtHand, joined, nativeIdOf, providerIdOf, waitingFor, withoutFailedTurns } from "./agent-threads";
 import { type AgentMessage, type ClaimedRun, type ControlPlaneClient, type Conversations, isTransient, outcomeRetries, patiently, WorkerClientError } from "./client";
@@ -270,7 +270,7 @@ const MAX_READ_CHARS = 16 * MAX_ENTRY_VALUE_CHARS;
 /** Run a command in the run's folder and answer what it printed. */
 export const runCommand = (
   site: WorkSite,
-  { command: [bin, ...args], stdin, timeoutSec = COMMAND_TIMEOUT_SEC, spends, onCutShort, onUsed }: CommandRun & {
+  { command: [bin, ...args], stdin, timeoutSec = COMMAND_TIMEOUT_SEC, hungAfterSec, spends, onCutShort, onUsed }: CommandRun & {
     /** Told what the command had said it spent when it was stopped before its end. */
     readonly onCutShort?: ((spend: Spend) => Effect.Effect<void>) | undefined;
     /** Told when the command was to buy something and has not said for how much, so that it does not pass for free. */
@@ -303,6 +303,7 @@ export const runCommand = (
         if (output.length <= MAX_READ_CHARS) output += piece;
       },
     }).pipe(
+      hungAfterSec === undefined ? identity : Effect.provideService(HangLimit, { afterMs: hungAfterSec * 1000 }),
       Effect.onInterrupt(() =>
         Effect.flatMap(reportedSpend(site, output, spends), (spend) => {
           tellUnpriced(spend, false);
@@ -312,20 +313,21 @@ export const runCommand = (
     );
     if (end === null) return failed({ errorSignature: "lease_lost", errorMessage: "The attempt was stopped before the command started" });
     const spend = yield* reportedSpend(site, output, spends);
-    if (end.exitCode !== null) tellUnpriced(spend, end.exitCode === 0 && !end.timedOut);
-    if (end.exitCode === 0 && !end.timedOut) {
+    const isCut = end.timedOut || end.hungAfterMs !== undefined;
+    if (end.exitCode !== null) tellUnpriced(spend, end.exitCode === 0 && !isCut);
+    if (end.exitCode === 0 && !isCut) {
       return output.length > MAX_ENTRY_VALUE_CHARS
         ? failed({ ...spend, errorSignature: "output_too_long", errorMessage: `The command printed over ${MAX_ENTRY_VALUE_CHARS} characters; keep large output in a file` })
         : { ok: true as const, value: output.trim(), spend };
     }
     const why = end.stderr.trim() || output.trim().slice(-1000);
-    const signal = end.timedOut ? undefined : FROM_OUTSIDE.find((each) => exitCodeOf(null, each) === end.exitCode);
-    const stopped = end.timedOut ? `was stopped after ${timeoutSec} s` : signal && `was ended by ${signal}`;
+    const signal = isCut ? undefined : FROM_OUTSIDE.find((each) => exitCodeOf(null, each) === end.exitCode);
+    const stopped = end.hungAfterMs !== undefined ? hungFor(end.hungAfterMs) : end.timedOut ? `was stopped after ${timeoutSec} s` : signal && `was ended by ${signal}`;
     const mayHavePaid = spends !== undefined || Boolean(spend.costMillicents);
     return failed({
       ...spend,
-      ...(end.exitCode === EXIT_TRY_AGAIN || (signal && !mayHavePaid) ? { retryable: true } : {}),
-      errorSignature: end.exitCode === null ? "command_not_started" : end.timedOut ? "command_timeout" : `command_exit_${end.exitCode}`,
+      ...(end.exitCode === EXIT_TRY_AGAIN || ((signal || end.hungAfterMs !== undefined) && !mayHavePaid) ? { retryable: true } : {}),
+      errorSignature: end.exitCode === null ? "command_not_started" : end.hungAfterMs !== undefined ? "command_hung" : end.timedOut ? "command_timeout" : `command_exit_${end.exitCode}`,
       errorMessage: stopped ? `${bin} ${stopped}. ${why}`.trim() : `${bin}: ${why || `it ended with ${end.exitCode} and did not say why`}`,
     });
   });

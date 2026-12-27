@@ -17,6 +17,7 @@ import {
   type TurnTool,
   type WantedSettings,
 } from "@factorify/provider-core";
+import { HangLimit } from "@factorify/provider-core/node";
 import { Effect, Fiber, Latch, Result, Schema } from "effect";
 import { ANSWER, FORBIDDEN_SETTINGS, GIVEN_TOOL, type Scene, SOMETHING_BROKE, type StandIn } from "./stand-in";
 
@@ -130,6 +131,8 @@ interface Particulars {
   readonly reportsUsage?: boolean;
   /** False for one whose agent is given no server of the turn's tools: its calls are made for it. */
   readonly connects?: boolean;
+  /** False for a service that is asked over HTTP, with no program on this machine. */
+  readonly hasProgram?: boolean;
 }
 
 /**
@@ -140,7 +143,7 @@ export const describeProvider = (
   provider: AgentProvider,
   standIn: MakeStandIn,
   sent: (id: string, value: string | boolean) => string,
-  { modelPrefix = "", reportsUsage = true, connects = true }: Particulars = {},
+  { modelPrefix = "", reportsUsage = true, connects = true, hasProgram = true }: Particulars = {},
 ): void => {
   const { info, capabilities } = provider;
   const attempt = (scene: Scene, changes?: RequestChanges) => tryTurn(provider, standIn, scene, changes);
@@ -242,6 +245,15 @@ export const describeProvider = (
         end(({ turn }) => Effect.map(Effect.flip(boundedTurn(turn, { timeoutMs: 2_000 })), ({ reason }) => reason)),
       ], { concurrency: "unbounded" });
       expect(reasons).toEqual([undefined, "interrupted", "timed_out"]);
+    }));
+
+    // @spec INV-DISPATCH-116
+    it.live.skipIf(!hasProgram)("is stopped, and may be asked again, once its program has hung", () => Effect.gen(function* () {
+      const trial = yield* attempt("hangs");
+      const hung = yield* Effect.flip(trial.turn).pipe(Effect.provideService(HangLimit, { afterMs: 3_000 }));
+      expect(hung).toMatchObject({ reason: "timed_out", retryable: true });
+      expect(hung.message).toContain("was stopped because it had hung");
+      yield* goneBy(trial);
     }));
 
     it.live("never starts for a caller that has already given up", () => Effect.gen(function* () {
