@@ -38,10 +38,13 @@ export {
   pinnedWorkflow,
   makeFactoryEventEnvelope,
   MEDIA_PROBE_ENRICHER,
+  openR2ObjectStream,
   publishedR2Key,
+  putR2Buffer,
   putR2File,
   type R2S3Config,
   sha256OfFile,
+  sha256OfR2Object,
   transferTimeoutMs,
 } from "@domains/factory-runs";
 export {

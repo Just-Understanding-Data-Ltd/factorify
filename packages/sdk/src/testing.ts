@@ -18,11 +18,11 @@ import { buildSite, built, type RunServices } from "./effect-definition";
 import { runWorkflow } from "./engine";
 import { armNamed, type Factory } from "./factory";
 import { mimeTypeOf } from "./file-types";
-import { type AgentAsk, type AgentReply, type CommandRun, JournalError, type RunJournal, StepError, type StepHost, type HostTools } from "./journal";
+import { type AgentAsk, type AgentReply, type CommandRun, type FolderToStore, JournalError, type RunJournal, StepError, type StepHost, type HostTools } from "./journal";
 import { type MemoryEntry, memoryRun, type MemoryRunOptions } from "./memory-run";
 import { watch } from "./never-used";
 import { whatItShares } from "./plugin";
-import { type Answerer, type Artifact, type ComparedResult, DEFAULT_PASS_MARK, DEFAULT_REVIEW_SETTINGS, type EntryError, type EntryKind, type EntryOutcome, type Remarks, type ReviewSettings, type ReviewSubject } from "./protocol";
+import { type Answerer, type Artifact, type ComparedResult, DEFAULT_PASS_MARK, DEFAULT_REVIEW_SETTINGS, type EntryError, type EntryKind, type EntryOutcome, type Remarks, type ReviewSettings, type ReviewSubject, type StoredFolder } from "./protocol";
 import type { CompareProps } from "./review/compare";
 import type { ReviewProps } from "./review/page";
 import { waitForSignal } from "./wait";
@@ -53,6 +53,8 @@ export interface TestHostOptions {
   readonly media?: (request: MediaRequest, step: string) => Answer<TestMedia>;
   /** The file published from a path; one is made up by default. */
   readonly file?: (path: string, step: string) => Answer<Artifact>;
+  /** What comes of keeping a folder in the bucket. By default it is kept, empty, and removed when that was asked for. */
+  readonly storedFolder?: (folder: FolderToStore, step: string) => Answer<StoredFolder>;
   /** What each agent call, command or generated file costs. */
   readonly costMillicents?: number;
   /** Whether there is room for a step. There always is by default. */
@@ -133,6 +135,14 @@ export const testHost = (options: TestHostOptions = {}): StepHost => {
         });
       },
       publishFile: (path) => Effect.suspend(() => answered(options.file ? options.file(path, name) : madeUpFile(path))),
+      storeFolder: (folder) =>
+        Effect.suspend(() =>
+          answered(
+            options.storedFolder
+              ? options.storedFolder(folder, name)
+              : { uri: `memory://folders/${folder.as}/`, manifest: `memory://folders/${folder.as}.manifest.json`, files: 0, bytes: 0, removed: folder.thenRemove === true },
+          ),
+        ),
     };
     return Effect.succeed(tools);
   };

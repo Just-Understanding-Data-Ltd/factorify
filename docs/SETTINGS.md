@@ -241,4 +241,6 @@ worker_min_free_gb = 0
 - While the disk has less than `worker_low_free_gb` free, the folders of runs that are over go at once, the one that rested longest first, until there is that much. So do those of runs that wait, when `run_folder_minutes_while_waiting` is set.
 - While it has less than `worker_min_free_gb` free, the worker takes no new run. Runs wait in their queues, and those it holds go on. It takes runs again by itself once there is room.
 
+What else fills the disk of a worker is yours to tidy: a step can keep a [folder of the machine](WORKFLOWS.md#folders-of-the-machine) in the bucket and remove it once it is there.
+
 People are told once a day when a worker is below one of the two limits, by email when `[alerts]` is set up. Set `worker_low_free_gb` well above `worker_min_free_gb`, so that the warning comes before work stops. The limits are for the disk that the working folders are on.

@@ -15,6 +15,7 @@ import { mediaTool } from "./media";
 import { labelMedia } from "./media-labels";
 import type { SpendLedger } from "./spend-ledger";
 import { askAgent, publishFile, runCommand, type Work, type WorkSite } from "./step-work";
+import { storeFolder } from "./store-folder";
 
 /** How long one look at what is left of each provider's limits is kept during an attempt. */
 const LIMITS_TTL_MS = 60_000;
@@ -155,6 +156,7 @@ export const makeStepHost = (job: {
       generateMedia: mediaTool({ runtime, run, client, step: name, folder, feedback, notes, refusalOf, ledger, onRateLimit }),
       publishFile: (path) =>
         Effect.flatMap(publishFile(site, path), (work) => settle(work, record)).pipe(Effect.tap((artifact) => labelMedia(site, path, artifact))),
+      storeFolder: (asked) => storeFolder({ r2: runtime.r2, stepFolder: folder }, asked),
     };
   };
 

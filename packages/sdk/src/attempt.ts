@@ -558,6 +558,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
                     artifact = published;
                   }),
                 ),
+              storeFolder: tools.storeFolder,
             },
           }),
         ),

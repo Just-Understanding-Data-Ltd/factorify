@@ -128,6 +128,19 @@ export const ArtifactSchema = Schema.Struct({
 });
 export type Artifact = typeof ArtifactSchema.Type;
 
+/** A folder that is kept in the bucket. */
+export const StoredFolderSchema = Schema.Struct({
+  /** Each of its files is at this address followed by its path in the folder. */
+  uri: Schema.String,
+  /** Where the list of its files is, with the size and the SHA-256 of each, and of its links what they point to. */
+  manifest: Schema.String,
+  files: Schema.Int,
+  bytes: Schema.Finite,
+  /** Whether it was removed from the machine it was on. */
+  removed: Schema.Boolean,
+});
+export type StoredFolder = typeof StoredFolderSchema.Type;
+
 /** Why an entry failed. `signature` is short and stable, for grouping; `message` is for a person. */
 export const EntryErrorSchema = Schema.Struct({
   signature: Schema.String,
