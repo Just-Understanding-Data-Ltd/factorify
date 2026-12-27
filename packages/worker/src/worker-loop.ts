@@ -17,15 +17,13 @@ import { createWorkerOAuthManager } from "./oauth-driver";
 import type { ExecutionOutcome, WorkerRuntimeConfig } from "./runtime-config";
 import { makeMachineAwake } from "./machine-awake";
 import { openMachineShare } from "./machine-share";
-import { clearRunFolders, freeGbOf, type RunFolderAdvice, runFoldersIn, UNADVISED } from "./run-folders";
-import { sweepStaleScratch } from "./scratch-sweep";
+import { clearRunFolders, freeGbOf, type RunFolderAdvice, runFoldersIn, sweepIdleFolders, UNADVISED } from "./run-folders";
 import { makeQueueKeeper } from "./queue-keeper";
 import type { runWorkflow, WorkflowRegistry } from "@factorify/sdk/engine";
 import { makeHostLoadReader } from "./telemetry";
 import { makeOwedSpendStore } from "./owed-spend";
 import { runWorkflowAttempt } from "./workflow-run";
 
-const DAY_MS = 24 * 3600 * 1000;
 /** How often the worker asks which of its run folders may go, unless it is told otherwise. */
 const TIDY_EVERY_MS = 5 * 60_000;
 /** The control plane is asked about so many folders at a time. */
@@ -242,7 +240,7 @@ export const startWorker = (opts: WorkerLoopOptions) =>
     });
     const clearFolders = Effect.gen(function* () {
       const cleared = yield* clearRunFolders({ root: runFolders, advice: folders, inUse: (runId) => underWay.has(runId), freeGb: () => freeGbOf(runFolders) });
-      const idle = sweepStaleScratch([runFolders, DEFAULT_AGENT_WORKSPACE_ROOT], folders.idleDays * DAY_MS, Date.now());
+      const idle = sweepIdleFolders({ own: runFolders, shared: DEFAULT_AGENT_WORKSPACE_ROOT, idleDays: folders.idleDays, now: Date.now() });
       if (cleared.length + idle.length > 0) yield* Effect.log(`Removed ${cleared.length + idle.length} run folders, and ${Math.round(freeGbOf(runFolders))} GB are free`);
     });
     let tidying = false;

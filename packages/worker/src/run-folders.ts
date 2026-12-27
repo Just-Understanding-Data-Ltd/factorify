@@ -7,6 +7,7 @@ import { existsSync, readdirSync, renameSync, statfsSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { Effect } from "effect";
+import { SCRATCH_MAX_AGE_MS, sweepStaleScratch } from "./scratch-sweep";
 
 /** What the control plane says of this worker's folders and of the free disk it has to keep. */
 export interface RunFolderAdvice {
@@ -97,3 +98,15 @@ export const clearRunFolders = ({ root, advice, inUse, freeGb }: Clearing): Effe
     }
     return removed;
   });
+
+const DAY_MS = 24 * 3600 * 1000;
+
+/**
+ * Remove the folders that nothing has touched for too long, whatever became of their runs. `idleDays` is the
+ * setting of this worker's control plane, so it holds for the folders of its own runs. Beside them lie those
+ * of other control planes on this machine, which did not set it: they keep the week they always had.
+ */
+export const sweepIdleFolders = ({ own, shared, idleDays, now }: { readonly own: string; readonly shared: string; readonly idleDays: number; readonly now: number }): ReadonlyArray<string> => [
+  ...sweepStaleScratch([own], idleDays * DAY_MS, now),
+  ...sweepStaleScratch([shared], Math.max(idleDays * DAY_MS, SCRATCH_MAX_AGE_MS), now),
+];
