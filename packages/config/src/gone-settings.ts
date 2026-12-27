@@ -11,7 +11,7 @@ export const GONE_SETTINGS: ReadonlyMap<string, string> = new Map([
   ["storage.r2_account_id", "Set R2_ACCOUNT_ID in the environment instead."],
   ["storage.r2_bucket", "Set R2_BUCKET in the environment instead."],
   ["storage.r2_secret_ref_prefix", "Set R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY in the environment instead."],
-  ["storage.evict_intermediate_after_run", "A worker always removes a run's working folder after a week in which nothing touched it."],
+  ["storage.evict_intermediate_after_run", "run_folder_minutes_after_end, run_folder_minutes_while_waiting and run_folder_idle_days say when a worker removes a run's working folder."],
   [
     "storage.r2_backup_required",
     "The database is copied to R2 as often as [backups] every_hours says, but only when R2_ACCOUNT_ID, R2_BUCKET, R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY are set in the environment of the control plane.",

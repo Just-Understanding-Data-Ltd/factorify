@@ -17,12 +17,19 @@ import { createWorkerOAuthManager } from "./oauth-driver";
 import type { ExecutionOutcome, WorkerRuntimeConfig } from "./runtime-config";
 import { makeMachineAwake } from "./machine-awake";
 import { openMachineShare } from "./machine-share";
-import { SCRATCH_MAX_AGE_MS, sweepStaleScratch } from "./scratch-sweep";
+import { clearRunFolders, freeGbOf, type RunFolderAdvice, runFoldersIn, UNADVISED } from "./run-folders";
+import { sweepStaleScratch } from "./scratch-sweep";
 import { makeQueueKeeper } from "./queue-keeper";
 import type { runWorkflow, WorkflowRegistry } from "@factorify/sdk/engine";
 import { makeHostLoadReader } from "./telemetry";
 import { makeOwedSpendStore } from "./owed-spend";
 import { runWorkflowAttempt } from "./workflow-run";
+
+const DAY_MS = 24 * 3600 * 1000;
+/** How often the worker asks which of its run folders may go, unless it is told otherwise. */
+const TIDY_EVERY_MS = 5 * 60_000;
+/** The control plane is asked about so many folders at a time. */
+const MOST_FOLDERS = 5000;
 
 /** How long a run may keep the next claim waiting for its first step to take room. */
 const PLACING_TIMEOUT_MS = 1_000;
@@ -55,6 +62,8 @@ export interface WorkerLoopOptions {
   readonly shutdownGraceMs?: number | undefined;
   /** How often a held lease is renewed (default 30 s); never less often than a third of the granted TTL. */
   readonly leaseRenewIntervalMs?: number | undefined;
+  /** How often it asks which of its run folders may go (default 5 minutes). */
+  readonly tidyIntervalMs?: number | undefined;
   /** First completion retry delay; it doubles for 6 retries, about 63 s at the 1 s default. */
   readonly completeRetryBaseMs?: number;
 }
@@ -166,6 +175,12 @@ export const startWorker = (opts: WorkerLoopOptions) =>
       );
     };
 
+    const runFolders = runFoldersOf(DEFAULT_AGENT_WORKSPACE_ROOT, opts.controlPlaneUrl);
+    /** What the control plane last said of the folders there and of the free disk to keep. */
+    let folders: RunFolderAdvice = UNADVISED;
+    let saidDiskIsFull = false;
+    const tidyEveryMs = opts.tidyIntervalMs ?? TIDY_EVERY_MS;
+
     const owedSpend = makeOwedSpendStore(opts.controlPlaneUrl, opts.workerId);
     // Read before the first claim, so that it holds nothing of this life's own runs.
     const owedBefore = owedSpend.kept();
@@ -217,9 +232,58 @@ export const startWorker = (opts: WorkerLoopOptions) =>
         errorMessage: "This worker takes no more runs",
       });
 
+    // The folders of runs go as the control plane advises, so the disk cannot fill up: it knows which runs are over or
+    // wait, and that what they published is kept. A folder that nothing has touched for long goes whatever its run, and
+    // so does that of a control plane whose worker has gone from this machine, with all its runs.
+    const askAboutFolders = Effect.gen(function* () {
+      const found = { runIds: runFoldersIn(runFolders).slice(0, MOST_FOLDERS), freeGb: freeGbOf(runFolders) };
+      // A control plane from before it could say leaves the lists empty, and so does one that does not answer.
+      folders = yield* client.runFolders(found).pipe(Effect.catch(() => Effect.succeed({ ...folders, remove: [], toMakeRoom: [] })));
+    });
+    const clearFolders = Effect.gen(function* () {
+      const cleared = yield* clearRunFolders({ root: runFolders, advice: folders, inUse: (runId) => underWay.has(runId), freeGb: () => freeGbOf(runFolders) });
+      const idle = sweepStaleScratch([runFolders, DEFAULT_AGENT_WORKSPACE_ROOT], folders.idleDays * DAY_MS, Date.now());
+      if (cleared.length + idle.length > 0) yield* Effect.log(`Removed ${cleared.length + idle.length} run folders, and ${Math.round(freeGbOf(runFolders))} GB are free`);
+    });
+    let tidying = false;
+    let tidiedAt = Date.now();
+    const tidyNow = (work: Effect.Effect<void> = Effect.andThen(askAboutFolders, clearFolders)) => {
+      if (tidying) return;
+      tidying = true;
+      tidiedAt = Date.now();
+      void runPromise(
+        work.pipe(
+          Effect.catchDefect((defect) => Effect.logWarning("Could not clear run folders", String(defect))),
+          Effect.ensuring(Effect.sync(() => { tidying = false; })),
+        ),
+      );
+    };
+    // Asked before the first claim, so that a worker which starts on a full disk takes no run.
+    yield* askAboutFolders;
+    tidyNow(clearFolders);
+    const sweepTimer = setInterval(() => tidyNow(), tidyEveryMs);
+
+    /** Whether the disk has less free than the worker has to keep. It then makes room at once, and says so when that changes. */
+    const isDiskFull = (): boolean => {
+      const free = freeGbOf(runFolders);
+      const full = folders.minFreeGb > 0 && free < folders.minFreeGb;
+      if (full !== saidDiskIsFull) {
+        saidDiskIsFull = full;
+        process.stdout.write(
+          full
+            ? `Warning: ${Math.round(free)} GB are free on this disk, fewer than the ${folders.minFreeGb} it has to keep ([storage] worker_min_free_gb). This worker takes no new runs until there is room\n`
+            : `There is room on this disk again (${Math.round(free)} GB free): this worker takes runs\n`,
+        );
+      }
+      // Sooner than usual, since runs wait for the room.
+      if (full && Date.now() - tidiedAt >= tidyEveryMs / 5) tidyNow();
+      return full;
+    };
+
     const pollOnce = (): Effect.Effect<void> => {
       // One claim at a time: the next one asks with the room this one leaves.
       if (draining || claiming) return Effect.void;
+      if (isDiskFull()) return Effect.sync(queues.takeNoRuns);
       if (inFlight >= maxConcurrency) return Effect.sync(queues.takeNoRuns);
       claiming = true;
       // Counted before the claim, so stop() waits for a job whose claim is still being answered.
@@ -402,21 +466,6 @@ export const startWorker = (opts: WorkerLoopOptions) =>
       if (!draining) runAside(oauthManager.pollAndDrive());
       void runPromise(pollOnce());
     }, opts.pollIntervalMs);
-
-    // A run's folder is removed once nothing has touched it for a week, so the disk cannot fill up. So is that of a
-    // control plane whose worker has gone from this machine, with all its runs.
-    const swept = [runFoldersOf(DEFAULT_AGENT_WORKSPACE_ROOT, opts.controlPlaneUrl), DEFAULT_AGENT_WORKSPACE_ROOT];
-    const sweepScratch = () =>
-      runPromise(
-        Effect.sync(() => sweepStaleScratch(swept, SCRATCH_MAX_AGE_MS, Date.now())).pipe(
-          Effect.tap((removed) =>
-            removed.length > 0 ? Effect.log(`Removed ${removed.length} old run folders`) : Effect.void,
-          ),
-          Effect.catchDefect((defect) => Effect.logWarning("Scratch sweep failed", String(defect))),
-        ),
-      );
-    void sweepScratch();
-    const sweepTimer = setInterval(() => void sweepScratch(), 6 * 3600 * 1000);
 
     /** Wait until no more than this many jobs are in flight, or the time is up. */
     const untilAtMost = (count: () => number, deadlineMs: number) =>

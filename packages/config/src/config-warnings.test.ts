@@ -74,7 +74,7 @@ describe("what config.toml says that does nothing", () => {
       ["storage", "r2_account_id", "R2_ACCOUNT_ID"],
       ["storage", "r2_bucket", "R2_BUCKET"],
       ["storage", "r2_secret_ref_prefix", "R2_SECRET_ACCESS_KEY"],
-      ["storage", "evict_intermediate_after_run", "after a week"],
+      ["storage", "evict_intermediate_after_run", "run_folder_idle_days"],
       ["storage", "r2_backup_required", "only when R2_ACCOUNT_ID"],
       ["storage", "local_final_min_free_gb", "local_files_min_free_gb"],
       ["storage", "local_final_max_age_days", "local_files_max_age_days"],

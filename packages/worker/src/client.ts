@@ -254,6 +254,9 @@ export const makeControlPlaneClient = (cfg: {
     /** Tell of a file that this worker put into the artifacts folder or R2 itself. */
     recordFile: (file: InputOf<typeof workers.recordFile>) => send(workers.recordFile, { workerId, ...file }),
 
+    /** Which of the working folders on this worker's disk may go, and the free disk it has to keep. */
+    runFolders: (found: { readonly runIds: ReadonlyArray<string>; readonly freeGb: number }) => ask(workers.adviseRunFolders, { workerId, ...found }, JOURNAL_TIMEOUT_MS),
+
     /** The bytes of a published file, by the `file://` address a step was given, wherever the file is now. */
     readPublishedFile: ({ runId, attempt, uri }: { readonly runId: string; readonly attempt: number; readonly uri: string }): Effect.Effect<Uint8Array, WorkerClientError> =>
       transfer(

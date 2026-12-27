@@ -61,6 +61,8 @@ export interface WorkerOptions {
   /** How often a held run's lease is renewed, which is also how soon a cancellation is noticed; 30 seconds by default. */
   readonly leaseRenewIntervalMs?: number | undefined;
   readonly shutdownGraceMs?: number | undefined;
+  /** How often it asks the control plane which working folders of runs may go from its disk; 5 minutes by default. */
+  readonly tidyIntervalMs?: number | undefined;
   /** Where files go when this worker has its own way into R2. */
   readonly r2?: R2S3Config | undefined;
   /** The providers of images, video and audio its steps can use, each with its key. `mediaFromEnv` finds them in an environment. */
@@ -155,6 +157,7 @@ const work = (options: WorkerOptions, registry: WorkflowRegistry, engine: typeof
             runtime: { artifactsRoot: artifactsRoot || undefined, media, r2 },
             leaseRenewIntervalMs,
             shutdownGraceMs,
+            tidyIntervalMs: options.tidyIntervalMs,
             runWorkflow: engine,
           }).pipe(Effect.mapError(startError(url))),
           (worker) => worker.stop(),

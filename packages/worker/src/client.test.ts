@@ -126,6 +126,7 @@ describe("a worker's token, on a control plane that asks everybody for one", () 
     uploadFile: (client) => client.uploadFile({ ...held, ...page, name: "page.txt", path: import.meta.filename }),
     recordFile: (client) => client.recordFile({ ...held, ...page, uri: "file:///page.txt" }),
     readPublishedFile: (client) => client.readPublishedFile({ ...held, uri: "file:///page.txt" }),
+    runFolders: (client) => client.runFolders({ runIds: [held.runId], freeGb: 500 }),
     askWait: (client) => client.askWait({ ...held, wait: { kind: "review", name: "look" } }),
     leaveRun: (client) => client.leaveRun({ ...held, because: { reason: "waiting", names: ["look"] } }),
     finishRun: (client) => client.finishRun({ ...held, outcome: { ok: true, value: 1 } }),

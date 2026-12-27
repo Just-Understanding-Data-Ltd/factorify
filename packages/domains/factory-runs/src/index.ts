@@ -10,6 +10,7 @@ export * from "./control-plane-runs";
 export * from "./run-enrichments";
 export * from "./factory-event-log";
 export * from "./run-artifacts";
+export * from "./run-folders";
 export * from "./run-hierarchy";
 export * from "./human-approval";
 export * from "./durable-workflow";

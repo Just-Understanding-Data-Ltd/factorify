@@ -211,6 +211,31 @@ export const recordFile = contract({
   effects: WRITE,
 });
 
+/** The folders of a machine that makes very many runs: more are asked about in the next call. */
+const MOST_FOLDERS = 5000;
+
+export const adviseRunFolders = contract({
+  id: "workers.runFolders",
+  summary: "Tell a worker which working folders of runs it may remove from its disk, and how much free disk it has to keep.",
+  details:
+    "`runIds` are the folders it has, and `freeGb` what is free on their disk. `remove` names those whose run has been over for `[storage] run_folder_minutes_after_end`, or has waited for a person for `run_folder_minutes_while_waiting`, and that no worker holds. `toMakeRoom` names the other folders of such runs, the one that rested longest first, while less than `worker_low_free_gb` is free: remove them one by one until there is that much. A folder is in neither list unless every file its run published is where the control plane serves it from, at the size that was recorded. A name that is no run of this control plane is in neither list: remove its folder once nothing has touched it for `idleDays`. With less than `minFreeGb` free, claim no run. People are told once a day when a worker is below one of the two limits.",
+  auth: "worker-bearer",
+  http: { method: "POST", path: "/v1/workers/:workerId/run-folders" },
+  input: Schema.Struct({
+    runIds: Schema.Array(Schema.String).pipe(Schema.check(Schema.isMaxLength(MOST_FOLDERS))),
+    freeGb: Schema.Finite,
+    ...WorkerIdInput.fields,
+  }),
+  output: Schema.Struct({
+    remove: Schema.Array(Schema.String),
+    toMakeRoom: Schema.Array(Schema.String),
+    idleDays: Schema.Finite,
+    lowFreeGb: Schema.Finite,
+    minFreeGb: Schema.Finite,
+  }),
+  effects: WRITE,
+});
+
 export const askWait = contract({
   id: "workers.askWait",
   summary: "Start a review, timer, signal or child run of a typed workflow, or read its answer; asking again changes nothing.",
@@ -241,4 +266,4 @@ export const finishRun = contract({
   effects: WRITE,
 });
 
-export const contracts = [listWorkers, registerWorker, heartbeatWorker, renewWorkerLease, drainWorker, resumeWorker, deregisterWorker, claimRun, completeStage, openRun, startStep, finishStep, stopStep, recordFile, askWait, leaveRun, finishRun] as const;
+export const contracts = [listWorkers, registerWorker, heartbeatWorker, renewWorkerLease, drainWorker, resumeWorker, deregisterWorker, claimRun, completeStage, openRun, startStep, finishStep, stopStep, recordFile, adviseRunFolders, askWait, leaveRun, finishRun] as const;

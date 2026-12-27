@@ -114,6 +114,16 @@ export const locatePublishedPath = (
     return yield* containedLocalFile(artifactsRoot, localPath);
   });
 
+/** Where the bytes of a recorded artifact may be served from. */
+export const sourceOfRecorded = (
+  deps: Pick<ControlPlaneDeps, "runArtifacts" | "artifactsRoot" | "r2Config">,
+  artifact: RunArtifact,
+): Effect.Effect<ArtifactSource, ControlPlaneError> => {
+  if (artifact.uri.startsWith("file://")) return locatePublishedPath(deps, artifact.uri.slice("file://".length));
+  if (artifact.backend === "cloudflare-r2") return recordedInR2(deps, artifact);
+  return Effect.succeed({ kind: "record", artifact });
+};
+
 /** Find a run's artifact by filename and where its bytes may be served from. */
 export const locateRunArtifact = (
   deps: Pick<ControlPlaneDeps, "runArtifacts" | "runEnrichments" | "runHierarchy" | "artifactsRoot" | "r2Config">,
@@ -130,12 +140,7 @@ export const locateRunArtifact = (
       if (sibling) return sibling;
       return yield* refuse("not_found", `Artifact ${runId}/${filename} not found`);
     }
-    const mimeType = artifact.mime_type;
-    if (artifact.uri.startsWith("file://")) {
-      return { mimeType, source: yield* locatePublishedPath(deps, artifact.uri.slice("file://".length)) };
-    }
-    if (artifact.backend === "cloudflare-r2") return { mimeType, source: yield* recordedInR2(deps, artifact) };
-    return { mimeType, source: { kind: "record", artifact } };
+    return { mimeType: artifact.mime_type, source: yield* sourceOfRecorded(deps, artifact) };
   });
 
 /** Find a file of one side of a comparison, counted from 1. Whatever is wrong with it, the refusal does not say which run it is of. */
