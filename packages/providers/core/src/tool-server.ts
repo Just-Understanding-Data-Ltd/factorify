@@ -11,6 +11,7 @@ import { McpProtocol, McpSchema, McpServer } from "effect/ai";
 import { HttpRouter, HttpServer, HttpServerRequest, HttpServerResponse } from "effect/http";
 import type { TurnFailure, TurnTool } from "./contract";
 import { turnFailure } from "./failure";
+import { HangLimit } from "./hang-watch";
 
 /** What agents know the server by. Their names for its tools begin with it. */
 export const TOOL_SERVER = "factorify";
@@ -140,8 +141,17 @@ export const withTools = <A>(
   if (!tools?.length) return use(undefined);
   return Effect.scoped(
     Effect.gen(function* () {
-      const server = yield* serveTools(tools);
-      const answer = yield* use(server);
+      let calls = 0;
+      const counted = <B>(call: Effect.Effect<B>) =>
+        Effect.acquireUseRelease(
+          Effect.sync(() => (calls += 1)),
+          () => call,
+          () => Effect.sync(() => (calls -= 1)),
+        );
+      const server = yield* serveTools(tools.map((tool) => ({ ...tool, call: (input) => counted(tool.call(input)) })));
+      const limit = yield* HangLimit;
+      // The agent does nothing while a tool works for it.
+      const answer = yield* Effect.provideService(use(server), HangLimit, { ...limit, isWaiting: () => calls > 0 || limit.isWaiting?.() === true });
       // It then answered without them, as if it had looked.
       return server.wasAsked() ? answer : yield* turnFailure("failed", `${displayName} answered without connecting to its tools`, { retryable: true });
     }),

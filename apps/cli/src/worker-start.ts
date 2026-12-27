@@ -6,6 +6,7 @@ import { controlPlaneContracts as cp, makeControlPlaneClient } from "@factorify/
 import { atHome, codeVersion, CONTROL_PLANE_DEFAULTS, defaultFactorifyConfig, parseFactorifyConfigToml, r2FromEnv } from "@factorify/config";
 import { createWorker, findAgents, loadWorkflows, mediaFromEnv, parseWorkerQueues, type WorkerStartError } from "@factorify/worker";
 import { Cause, Effect, FileSystem } from "effect";
+import { endWhenBlocked } from "./blocked-watch";
 import { type Command, type CommandContext, misuse, printed, refuse } from "./commands/command";
 import { isThere } from "./machine/files";
 
@@ -29,7 +30,8 @@ const usage = [
   "Set R2_ACCOUNT_ID, R2_BUCKET, R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY to send finished files straight to R2.",
   "Set ELEVENLABS_API_KEY for steps that make speech, sound effects or music.",
   "FACTORIFY_WORKER_ID and FACTORIFY_HOST_SLUG replace the worker's id and the machine's name, FACTORIFY_POLL_MS and",
-  "FACTORIFY_HEARTBEAT_MS how often it asks for work and says that it is alive.",
+  "FACTORIFY_HEARTBEAT_MS how often it asks for work and says that it is alive. A worker that the code of a workflow has",
+  "blocked for ten minutes ends itself, so that a service manager starts it again: FACTORIFY_BLOCKED_MS is another time.",
   "",
   "It ends with 1 when it cannot start, also when no control plane answers yet, so that a service manager starts it again.",
 ];
@@ -63,6 +65,8 @@ export const findToken = (env: CommandContext["env"], print: (line: string) => v
 
 /** Half of the shortest `lease_reclaim_ttl_sec`: a worker that is quiet for longer than that setting loses its runs. */
 const LONGEST_HEARTBEAT_MS = 30_000;
+/** Longer than any code of a workflow should compute without a pause. The worker's runs went to others long before. */
+const BLOCKED_AFTER_MS = 10 * 60_000;
 
 /** An interval from the environment. Blank leaves it to the worker; a typo must not make it ask without a pause, or be quiet for so long that it counts as gone. */
 const intervalFrom = (env: CommandContext["env"], name: string, least: number, most = Number.MAX_SAFE_INTEGER) => {
@@ -84,6 +88,8 @@ const start = Effect.fnUntraced(function* (flags: ReadonlyMap<string, string>, {
 
   const pollIntervalMs = yield* intervalFrom(env, "FACTORIFY_POLL_MS", 250);
   const heartbeatIntervalMs = yield* intervalFrom(env, "FACTORIFY_HEARTBEAT_MS", 1000, LONGEST_HEARTBEAT_MS);
+
+  const blockedAfterMs = (yield* intervalFrom(env, "FACTORIFY_BLOCKED_MS", 1000)) ?? BLOCKED_AFTER_MS;
 
   if (env["FACTORIFY_LANES"]?.trim()) return yield* Effect.fail("FACTORIFY_LANES is now FACTORIFY_QUEUES. Rename it where you set it.");
   const queuesText = flags.get("queues") ?? (env["FACTORIFY_QUEUES"]?.trim() || undefined);
@@ -124,6 +130,7 @@ const start = Effect.fnUntraced(function* (flags: ReadonlyMap<string, string>, {
   const typed = flags.get("token");
   const token = typed ? { value: typed, source: "--token" } : yield* findToken(env, print);
   const artifactsRoot = flags.get("artifacts-root") ?? env["FACTORIFY_ARTIFACTS_ROOT"];
+  yield* endWhenBlocked(blockedAfterMs);
   return yield* createWorker({
     url,
     token: token?.value,
@@ -156,6 +163,6 @@ export const worker: Command = {
   run: ({ words: [word], values }, context) => {
     if (word === "help" || (word === undefined && values.size === 0)) return Effect.succeed(printed(usage.join("\n")));
     if (word !== "start") return Effect.fail(misuse(word === undefined ? "To start a worker: factorify worker start" : `Unknown worker command: ${word}`));
-    return Effect.mapError(start(values, context), (why) => (typeof why === "string" ? refuse(`Worker not started: ${why}`) : why));
+    return Effect.mapError(Effect.scoped(start(values, context)), (why) => (typeof why === "string" ? refuse(`Worker not started: ${why}`) : why));
   },
 };

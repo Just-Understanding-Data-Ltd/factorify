@@ -67,6 +67,19 @@ describe("a step that fails", () => {
     expect(linesOf(did)).toEqual(["one", "two"]);
   }, 60_000);
 
+  // @spec INV-DISPATCH-116
+  it("is tried again when its program has hung, for as long as config.toml says", async () => {
+    const did = join(tempDir(), "did");
+    const once = `const first=!fs.existsSync(process.argv[1]);fs.appendFileSync(process.argv[1],"up\\n");if(first)setInterval(()=>{},1000);else console.log("done")`;
+    const film = workflow("film", { version: 1, input: Nothing }, () => step("render", command(node(once, did))));
+    const lab = await openLab(pluginOf({ id: "films", workflow: film }), { config: "[retry]\ninitial_interval_sec = 0\nmax_attempts = 2\n[workers]\nhung_after_min = 0.03\n" });
+    await lab.push("films", "run_film");
+    await lab.work("one", { workflows: [film], queues });
+    await lab.until("run_film", "passed");
+    expect(linesOf(did)).toHaveLength(2);
+    expect(await lab.view("run_film")).toMatchObject({ attempts: 2 });
+  }, 60_000);
+
   // @spec INV-WF-080
   it("is stopped when it hangs, and gives back its place for the next try", async () => {
     let tries = 0;

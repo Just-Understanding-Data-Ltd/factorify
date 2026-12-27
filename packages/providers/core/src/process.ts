@@ -3,6 +3,7 @@ import { constants } from "node:os";
 import { Effect } from "effect";
 import type { AgentProcess } from "./contract";
 import { startGuard } from "./guard";
+import { HangLimit, watchForHang } from "./hang-watch";
 import { AGENT_KILL_GRACE_MS } from "./stop";
 
 const MAX_STDERR_CHARS = 4000;
@@ -14,6 +15,8 @@ export interface ProcessEnd {
   /** As `exitCodeOf` gives it, or null when the program could not be started. */
   readonly exitCode: number | null;
   readonly timedOut: boolean;
+  /** Set when it was stopped because it had hung: how many milliseconds it had done nothing. */
+  readonly hungAfterMs?: number | undefined;
   /** The end of what it wrote to stderr, or why it did not start. */
   readonly stderr: string;
 }
@@ -50,6 +53,7 @@ const isGroupAlive = ({ pid }: ChildProcess): boolean => {
  * Run a program to its end in its own process group, handing on each piece of its output. A timeout
  * or an abort stops the whole group: SIGTERM first, then SIGKILL if anything still holds on, so a
  * program that ignores SIGTERM (or a child keeping stdout open) cannot keep its job, lease and slot.
+ * So is one that has hung, as `HangLimit` says.
  * A guard beside the program does the same when this process is gone, however it ended.
  * Null when the attempt was aborted before the program could start.
  */
@@ -62,7 +66,9 @@ export const runProcess = (run: {
   readonly onStderr?: ((text: string) => void) | undefined;
   /** Keeps the program's input open and hands it over. Without this, it is closed after `stdinText`. */
   readonly onStart?: ((input: ProcessInput) => void) | undefined;
-}): Effect.Effect<ProcessEnd | null> =>
+}): Effect.Effect<ProcessEnd | null> => Effect.flatMap(HangLimit, (limit) => runWithin(limit, run));
+
+const runWithin = (hangLimit: HangLimit, run: Parameters<typeof runProcess>[0]): Effect.Effect<ProcessEnd | null> =>
   Effect.callback<ProcessEnd | null>((resume) => {
     let killTimer: ReturnType<typeof setTimeout> | undefined;
     let isKilled = false;
@@ -132,7 +138,14 @@ export const runProcess = (run: {
       });
     }
 
+    let hungAfterMs: number | undefined;
+    const watch = watchForHang(child.pid, hangLimit, () => {
+      hungAfterMs = hangLimit.afterMs;
+      stopChild(child);
+    });
+
     const decoder = new TextDecoder();
+    for (const output of [child.stdout, child.stderr]) output.on("data", watch.heard);
     child.stdout.on("data", (chunk: Uint8Array) => run.onStdout(decoder.decode(chunk, { stream: true })));
 
     // Only the tail: a verbose program must not grow worker memory or the completion payload without bound.
@@ -161,13 +174,14 @@ export const runProcess = (run: {
       killGroup(child);
       clearTimeout(killTimer);
       run.signal?.removeEventListener("abort", onAbort);
-      resume(Effect.succeed({ exitCode, timedOut, stderr }));
+      resume(Effect.succeed({ exitCode, timedOut, ...(hungAfterMs === undefined ? {} : { hungAfterMs }), stderr }));
       onEnd?.();
     };
     // A signal was refused, since the program is not ours to stop, such as one of sudo. It is waited for.
     child.on("error", () => undefined);
     child.on("exit", () => {
       clearTimeout(timer);
+      watch.stop();
       leftBehind = setTimeout(() => stopChild(child), LAST_OUTPUT_MS);
     });
     // "close" waits for everyone who holds the program's output open.
@@ -183,6 +197,7 @@ export const runProcess = (run: {
     // Whoever interrupted this may let go of the job next, so wait until the program has gone.
     return Effect.callback<void>((stopped) => {
       clearTimeout(timer);
+      watch.stop();
       stopChild(child);
       const giveUp = setTimeout(() => stopped(Effect.void), AGENT_KILL_GRACE_MS + 1_000);
       onEnd = () => {

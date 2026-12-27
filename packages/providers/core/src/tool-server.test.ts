@@ -4,7 +4,8 @@ import { describe, expect, it, vi } from "@effect/vitest";
 import { Deferred, Effect, Exit, Fiber, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import type { TurnTool } from "./contract";
-import { serveTools, TOOLS_TOKEN, TOOLS_URL, type ToolServer } from "./tool-server";
+import { HangLimit } from "./hang-watch";
+import { serveTools, TOOLS_TOKEN, TOOLS_URL, type ToolServer, withTools } from "./tool-server";
 
 const echo: TurnTool = {
   name: "echo",
@@ -48,6 +49,26 @@ const connect = (server: ToolServer) => Effect.gen(function* () {
 });
 
 describe("the tools of a turn", () => {
+  // @spec INV-DISPATCH-116
+  it.live("keep the agent from counting as hung while one of them is at work", () => Effect.gen(function* () {
+    const begun = yield* Deferred.make<void>();
+    const done = yield* Deferred.make<void>();
+    const slow: TurnTool = { ...echo, name: "slow", call: () => Effect.andThen(Deferred.succeed(begun, undefined), Deferred.await(done)).pipe(Effect.as({ text: "Drawn", isError: false })) };
+    yield* withTools("Agent", [slow], (server) => Effect.gen(function* () {
+      if (server === undefined) return;
+      const { isWaiting } = yield* HangLimit;
+      const ask = yield* connect(server);
+      yield* ask("tools/list");
+      expect(isWaiting?.()).toBe(false);
+      const asked = yield* Effect.forkChild(ask("tools/call", { name: "slow", arguments: { text: "" } }));
+      yield* Deferred.await(begun);
+      expect(isWaiting?.()).toBe(true);
+      yield* Deferred.succeed(done, undefined);
+      expect(yield* Fiber.join(asked)).toContain("Drawn");
+      expect(isWaiting?.()).toBe(false);
+    }));
+  }));
+
   it.live("are listed and answer, and one that fails tells the agent why", () => Effect.gen(function* () {
     const server = yield* serveTools([echo, broken]);
     const ask = yield* connect(server);

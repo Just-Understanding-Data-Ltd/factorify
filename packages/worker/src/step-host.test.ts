@@ -1070,6 +1070,12 @@ describe("running a command", () => {
     // Stopped by the same signal as one that something else ended, it would take as long again.
     const late = yield* Effect.flip(runCommand({ command: node(`setInterval(()=>{},1000)`), timeoutSec: 0.3 }));
     expect([late.signature, late.retryable]).toEqual(["command_timeout", undefined]);
+    // @spec INV-DISPATCH-116
+    const hung = (spends?: string) => Effect.flip(runCommand({ command: node(`process.stdout.write("half");setInterval(()=>{},1000)`), hungAfterSec: 1, spends }));
+    const { signature, retryable, message } = yield* hung();
+    expect([signature, retryable]).toEqual(["command_hung", true]);
+    expect(message).toContain("was stopped because it had hung: for 1s it had printed nothing and computed nothing. half");
+    expect((yield* hung("elevenlabs")).retryable).toBeUndefined();
     const silent = yield* Effect.flip(runCommand({ command: node(`process.exit(3)`) }));
     expect(silent.message).toMatch(/: it ended with 3 and did not say why$/);
   }));

@@ -1081,6 +1081,9 @@
           "leaseTtlSec": {
             "type": "number"
           },
+          "hungAfterSec": {
+            "type": "number"
+          },
           "passedOver": {
             "type": "array",
             "items": {
@@ -17387,11 +17390,15 @@
                   },
                   "leaseReclaimTtlSec": {
                     "type": "number"
+                  },
+                  "hungAfterMin": {
+                    "type": "number"
                   }
                 },
                 "required": [
                   "heartbeatIntervalSec",
-                  "leaseReclaimTtlSec"
+                  "leaseReclaimTtlSec",
+                  "hungAfterMin"
                 ],
                 "additionalProperties": true
               },
@@ -23957,7 +23964,7 @@
           "Workers"
         ],
         "summary": "Lease the next runnable job to a worker, within the daily spend cap; the job is null when none is ready.",
-        "description": "A run goes to one worker only, which has registered its workflow at that version and every capability its next step needs. `leaseTtlSec` says how long the run is leased, counted from when the worker asked: stop it when that has passed without a renewal. `job` is null when no queue with room has such a run, and when the worker is full, draining or offline. While `[spend] enforced` is on, it is also null once today's billed spend has reached the cap, and `spendLimits` says what the run may spend and has spent, and with which providers: check it before every paid call. `noRoomFor` names sets of capabilities that the worker has room for one by one but not together: no run is given whose next step needs all of one of them. `passedOver` is what the first run in line needs that the worker registered but has no room for: a worker that hears it for long should keep room for that run. Needs the worker Bearer token.",
+        "description": "A run goes to one worker only, which has registered its workflow at that version and every capability its next step needs. `leaseTtlSec` says how long the run is leased, counted from when the worker asked: stop it when that has passed without a renewal. `hungAfterSec` is `[workers] hung_after_min`: stop a program of the run that has printed nothing and computed nothing for so long, and none when it is 0. `job` is null when no queue with room has such a run, and when the worker is full, draining or offline. While `[spend] enforced` is on, it is also null once today's billed spend has reached the cap, and `spendLimits` says what the run may spend and has spent, and with which providers: check it before every paid call. `noRoomFor` names sets of capabilities that the worker has room for one by one but not together: no run is given whose next step needs all of one of them. `passedOver` is what the first run in line needs that the worker registered but has no room for: a worker that hears it for long should keep room for that run. Needs the worker Bearer token.",
         "security": [
           {
             "workerBearer": []

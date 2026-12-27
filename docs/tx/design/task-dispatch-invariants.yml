@@ -576,6 +576,16 @@ invariants:
     enforcement: integration_test
     subsystem: stopping
     test_ref: packages/worker/src/worker-loop.test.ts
+  - id: INV-DISPATCH-116
+    rule: "When a program that a step or an agent's turn runs has printed nothing for [workers] hung_after_min, and it and all that it started have used less than a thousandth of one processor in that time, the worker shall stop it with all of that and say that it had hung. The step may then be tried again, unless what hung may already have paid for something. Time in which the machine slept, or in which a tool of the step works for the agent, shall not count. 0, or hungAfterSec: 0 for one command, shall leave a program to its time limit."
+    enforcement: integration_test
+    subsystem: worker-runtime
+    test_ref: packages/providers/core/src/hang-watch.test.ts
+  - id: INV-DISPATCH-117
+    rule: "When the code of a workflow has blocked a `factorify worker start` for FACTORIFY_BLOCKED_MS, ten minutes by default, the process shall say so and end itself with all the programs that it runs, so that its service manager starts it again."
+    enforcement: integration_test
+    subsystem: stopping
+    test_ref: apps/cli/src/worker-process.e2e.test.ts
   - id: INV-DISPATCH-101
     rule: "If what the control plane or a worker prints cannot be written, because its disk is full or nobody reads it any more, then it shall go on with its work."
     enforcement: integration_test
@@ -583,7 +593,7 @@ invariants:
     test_ref: apps/control-plane/src/program.e2e.test.ts
 
 failure_modes:
-  - "A worker that a workflow's code has blocked never comes back by itself, and does not hear a stop signal: a person has to kill the process. The other runs it held lose a try each time (INV-DISPATCH-059)."
+  - "A worker that a workflow's code has blocked does not hear a stop signal, and never came back by itself. It now ends itself after ten minutes (INV-DISPATCH-117). The other runs it held lose a try each time (INV-DISPATCH-059)."
   - "A run waits a week for a person, its workflow gets a new version meanwhile, and the old one is left out of previousWorkflows. After the approval the run stays queued for good, and nothing had said so. Made visible by INV-DISPATCH-052."
   - "The disk is full for a moment after a run is recorded as failed, and nobody is told that its queue keeps failing. Prevented by INV-DISPATCH-037."
   - "A step that needs a GPU is leased to a CPU worker and fails or burns paid calls. Prevented by INV-DISPATCH-006."

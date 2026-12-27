@@ -115,6 +115,11 @@ export interface CommandRun {
   readonly stdin?: string | undefined;
   readonly timeoutSec?: number | undefined;
   /**
+   * How long it may print nothing and compute nothing before it counts as hung and is stopped: by default what
+   * `[workers] hung_after_min` says. 0 for a program that waits in silence for something done elsewhere.
+   */
+  readonly hungAfterSec?: number | undefined;
+  /**
    * The provider the program buys from. It is then not started when the run may spend nothing more, or may
    * not pay that provider. What it says it cost counts for this provider, unless it names another.
    */

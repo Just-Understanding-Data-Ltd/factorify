@@ -44,6 +44,8 @@ andon_consecutive_failures = 3
 heartbeat_interval_sec = 15
 # A worker that was not heard from for this long loses its runs, which another one then takes over.
 lease_reclaim_ttl_sec = 90
+# A program that a step runs, or an agent, is stopped when it has printed nothing and computed nothing for this long. 0 leaves it to its time limit.
+hung_after_min = 20
 
 [provider_pacing]
 # Opt-in: a run whose arm the control plane chooses goes more often to arms whose agents have plenty left of their
