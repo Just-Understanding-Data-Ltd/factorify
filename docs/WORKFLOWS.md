@@ -126,7 +126,7 @@ const lines = yield* Activity.make({
 - **`success`** is the schema of the value. Put anything over 262,144 characters in a [file](#files).
 - **`error`** is what `execute` may fail with. `command`, `askAgent` and `publishFile` fail with a `StepError`. Add your own as `Schema.Union([StepError, SoldOut])`, and catch it by its tag. `Effect.catchCause(asStepError)` makes a `StepError` of any failure. What the platform fails it with, such as `worker_lost`, is a `StepError` too, and fails the run when `error` leaves that out.
 - **`Needs`** names the [worker queues](SETTINGS.md#worker-queues) the activity takes room in, and the [agents](#agents) it asks. A run goes to a worker that has them.
-- **`execute`** is any Effect. `command(["ffmpeg", "-i", "in.mp4", "out.mp4"])` runs a program and answers with what it printed, and `publishFile("out.mp4")` publishes a file. In your own, `StepContext` gives `tools`, `addCost`, `feedback`, `idempotencyKey` and `startedBefore`. A function that is used outside a layer as well gets them with `inStep(work)`.
+- **`execute`** is any Effect. `command(["ffmpeg", "-i", "in.mp4", "out.mp4"])` runs a program and answers with what it printed, and `publishFile("out.mp4")` publishes a file, and `storeFolder({ folder, as, thenRemove })` keeps a [folder of the machine](#folders-of-the-machine) in the bucket. In your own, `StepContext` gives `tools`, `addCost`, `feedback`, `idempotencyKey` and `startedBefore`. A function that is used outside a layer as well gets them with `inStep(work)`.
 - **A command that buys something** prints a JSON object with `costMillicents`, in thousandths of a cent. Name the provider it pays, as in `command(["./buy.sh"], { spends: "voice-shop" })`, and it is not started once the run has reached a spend limit, or when `allowed_billed_providers` leaves that provider out. Without `spends`, its cost counts but nothing stops it.
 - **Time:** an activity may take 24 hours, a command or a media job in it 1 hour and an agent 15 minutes, unless you give the call a `timeoutSec`. For less, put `Effect.timeout` into `execute`. Give a call to a service a short one, or a service that never answers holds the run all day.
 - **A program that hangs** is stopped long before that: when it has printed nothing for 20 minutes, and it and all that it started have computed next to nothing. The command fails with `command_hung` and may be tried again, unless it names whom it pays. `hung_after_min` under `[workers]` in `config.toml` sets the time for all programs and agents. A program that waits in silence for something done elsewhere, such as a render on another machine, needs `command([...], { hungAfterSec: 0 })`. For one that you start yourself, `makeHangWatch(pid)` of `@factorify/sdk/programs` tells you when it has hung.
@@ -567,6 +567,20 @@ const film = yield* step(
   command(["./film.sh", "film.mp4"]).pipe(Effect.andThen(publishFile("film.mp4"))),
 );
 ```
+
+### Folders of the machine
+
+A step can put a whole folder of its machine into the bucket, wherever on the machine it is, such as the output of a tool that nobody needs at hand any more:
+
+```ts
+const kept = yield* step("archive", { success: StoredFolderSchema }, storeFolder({ folder: "/renders/2026-10", as: "renders/2026-10", thenRemove: true }));
+```
+
+- Each file is kept at `folders/<as>/<its path>`, and `folders/<as>.manifest.json` lists them with the size and the SHA-256 of each. A link is listed with what it points to, and is not followed. Empty folders are not kept.
+- Each file is **read back from the bucket and compared** with the one on the disk. With `thenRemove` the folder goes from the machine once all of them came back the same and nothing in it changed meanwhile. Otherwise it stays, and the step fails with what was wrong.
+- What the bucket has already is not sent again, so a step that is tried again goes on where it stopped.
+- A folder with a file of more than 4.9 GiB, or with something that is neither a file, a folder nor a link, is refused before anything is sent.
+- It needs a worker that has R2. A factory with such a step can [run on a schedule](#running-on-a-schedule), to tidy a machine by itself.
 
 ## Images, video and sound
 

@@ -31,6 +31,7 @@ const asStep = Effect.provideService(StepContext, {
     runCommand: () => Effect.die("not asked"),
     generateMedia: () => Effect.die("not asked"),
     publishFile: () => Effect.die("not asked"),
+    storeFolder: () => Effect.die("not asked"),
   },
 });
 

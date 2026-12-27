@@ -25,6 +25,7 @@ import type {
   StopStepInput,
   StopStepReply,
   StoodInFor,
+  StoredFolder,
   Wait,
 } from "./protocol";
 
@@ -126,6 +127,16 @@ export interface CommandRun {
   readonly spends?: string | undefined;
 }
 
+/** A folder of this machine to keep in the bucket. */
+export interface FolderToStore {
+  /** Its absolute path. It may lie outside the run's folder. */
+  readonly folder: string;
+  /** The name it has in the bucket: letters, digits, ".", "-" and "_", with "/" between them, as in "renders/2026-10". */
+  readonly as: string;
+  /** Remove it from this machine once each of its files came back from the bucket with the bytes that the disk has. */
+  readonly thenRemove?: boolean | undefined;
+}
+
 /** What a machine can do for the step it is running. Costs are recorded as they are incurred. */
 export interface StepTools {
   /** A folder all of the run's steps share on this machine. Another machine starts with it empty. */
@@ -140,6 +151,8 @@ export interface StepTools {
   readonly generateMedia: (request: MediaRequest, options?: { readonly timeoutSec?: number | undefined }) => Effect.Effect<MadeMedia, StepError>;
   /** Publish a file from the folder, so later steps, reviewers and other machines can reach it. */
   readonly publishFile: (path: string) => Effect.Effect<Artifact, StepError>;
+  /** Keep a folder of this machine in the bucket, and remove it here when that is asked for and all of it is there. */
+  readonly storeFolder: (folder: FolderToStore) => Effect.Effect<StoredFolder, StepError>;
 }
 
 export interface StepReport {

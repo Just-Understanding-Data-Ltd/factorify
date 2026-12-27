@@ -24,6 +24,8 @@ export {
   type PublishedRef,
   PublishedRefSchema,
   type ReviewValue,
+  type StoredFolder,
+  StoredFolderSchema,
   type WorkflowRef,
 } from "./protocol";
 export type { Checked, Criteria, Criterion, GivenCriteria, RubricCriterion } from "./rubric";
@@ -40,6 +42,7 @@ export {
   publishFile,
   publishRef,
   step,
+  storeFolder,
   type StepHandler,
   Verdict,
 } from "./step";

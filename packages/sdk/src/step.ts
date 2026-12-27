@@ -5,9 +5,9 @@ import type { Activity } from "effect/workflow";
 import { type AgentQuestion, askAgent } from "./agent";
 import { STANDS_FOR } from "./annotations";
 import type { StepFailed } from "./failure";
-import { type CommandRun, StepError } from "./journal";
+import { type CommandRun, type FolderToStore, StepError } from "./journal";
 import { asStepError, makeStep, type StepOptions } from "./make-step";
-import { type Artifact, CriterionResultSchema, passes, type PublishedRef } from "./protocol";
+import { type Artifact, CriterionResultSchema, passes, type PublishedRef, type StoredFolder } from "./protocol";
 import { type Checked, type Criterion, criteriaPrompt, GivenCriteria, listed, misfitOf, readCriteria, verdictOf } from "./rubric";
 import { RunContext, type RunInfo, StepContext } from "./runtime";
 import { jsonIn } from "./values";
@@ -184,6 +184,18 @@ export const generate = <const K extends MediaKind, O = NoOptions>(name: string,
 /** Publish a file from the run's folder, so later steps, reviewers and other machines can reach it. */
 export const publishFile = (path: string): Effect.Effect<Artifact, StepError, StepContext> =>
   StepContext.use(({ tools }) => tools.publishFile(path));
+
+/**
+ * Keep a folder of this machine in the bucket, wherever on the machine it is, so that its copy here can go:
+ *
+ *     yield* storeFolder({ folder: "/renders/2026-10", as: "renders/2026-10", thenRemove: true });
+ *
+ * Each file is read back from the bucket and compared with the disk. With `thenRemove` the folder goes from
+ * the machine once all of them came back the same and nothing in it changed meanwhile. A file that is
+ * there already is not sent again, so a step that is tried again goes on where it stopped.
+ */
+export const storeFolder = (folder: FolderToStore): Effect.Effect<StoredFolder, StepError, StepContext> =>
+  StepContext.use(({ tools }) => tools.storeFolder(folder));
 
 /** Link this run to something the step created elsewhere. Saved in the same transaction as the step's outcome. */
 export const publishRef = (ref: PublishedRef): Effect.Effect<PublishedRef, StepError, StepContext> =>

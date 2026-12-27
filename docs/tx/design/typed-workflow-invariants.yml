@@ -346,6 +346,21 @@ invariants:
     enforcement: integration_test
     subsystem: files
     test_ref: packages/worker/src/run-folders.e2e.test.ts
+  - id: INV-WF-180
+    rule: "A step shall be able to keep a folder of its machine in the bucket, wherever on the machine it is: each file under the folder's name and its own path, and beside them a list of the files with the size and SHA-256 of each, and of the links what they point to. A file the bucket has already shall not be sent again."
+    enforcement: integration_test
+    subsystem: files
+    test_ref: packages/worker/src/store-folder.test.ts
+  - id: INV-WF-181
+    rule: "A folder that is kept in the bucket shall be removed from its machine only when that was asked for, each of its files was read back from the bucket with the bytes that the disk has, and nothing in the folder changed meanwhile."
+    enforcement: integration_test
+    subsystem: files
+    test_ref: packages/worker/src/store-folder.test.ts
+  - id: INV-WF-182
+    rule: "Nothing of a folder shall be sent to the bucket when it holds a file too large for one upload or something that is neither a file, a folder nor a link, when its name would leave the place of folders in the bucket, or when it is to be removed and holds the folder its step works in."
+    enforcement: integration_test
+    subsystem: files
+    test_ref: packages/worker/src/store-folder.test.ts
   - id: INV-WF-054
     rule: "An agent that a step gives tools shall be able to call them while it answers, with input that was checked against the tool's schema first. When the input does not fit, or the tool fails or crashes, the agent shall be told why and the step shall go on. A replay of a finished step shall call none of them again."
     enforcement: integration_test
