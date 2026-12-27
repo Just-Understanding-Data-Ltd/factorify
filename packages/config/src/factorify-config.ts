@@ -51,6 +51,16 @@ export const FactorifyConfigSchema = Schema.Struct({
     localFilesMaxAgeDays: Schema.Finite,
     /** Below this much free disk, files of closed runs move whatever their age. 0 looks at age alone. */
     localFilesMinFreeGb: Schema.Finite,
+    /** A worker removes the working folder of a run so long after the run ended. 0 leaves it to `runFolderIdleDays`. */
+    runFolderMinutesAfterEnd: Schema.Finite,
+    /** The same for a run that waits for a person, whose later steps must make again what they miss. 0 keeps the folder while it waits. */
+    runFolderMinutesWhileWaiting: Schema.Finite,
+    /** A working folder that nothing touched for so long is removed, whatever became of its run. */
+    runFolderIdleDays: Schema.Finite,
+    /** A worker whose disk has less free than this removes the folders of resting runs at once, and people are told. 0 never does. */
+    workerLowFreeGb: Schema.Finite,
+    /** A worker whose disk has less free than this takes no new run. 0 sets no floor. */
+    workerMinFreeGb: Schema.Finite,
   }),
   /** Copies of the database in R2. Needs R2. */
   backups: Schema.Struct({
@@ -194,6 +204,11 @@ export const defaultFactorifyConfig: FactorifyConfig = {
     moveLocalFilesToR2: false,
     localFilesMaxAgeDays: 30,
     localFilesMinFreeGb: 0,
+    runFolderMinutesAfterEnd: 1440,
+    runFolderMinutesWhileWaiting: 0,
+    runFolderIdleDays: 7,
+    workerLowFreeGb: 0,
+    workerMinFreeGb: 0,
   },
   backups: {
     everyHours: 24,

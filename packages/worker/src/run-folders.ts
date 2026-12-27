@@ -1,0 +1,99 @@
+/**
+ * Clearing the working folders of runs from this worker's disk, as the control plane advises: it knows which
+ * runs are over or wait for a person, and whether what they published is kept. The worker knows what is on
+ * its disk and how much of it is free.
+ */
+import { existsSync, readdirSync, renameSync, statfsSync } from "node:fs";
+import { rm } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { Effect } from "effect";
+
+/** What the control plane says of this worker's folders and of the free disk it has to keep. */
+export interface RunFolderAdvice {
+  readonly remove: ReadonlyArray<string>;
+  readonly toMakeRoom: ReadonlyArray<string>;
+  readonly idleDays: number;
+  readonly lowFreeGb: number;
+  readonly minFreeGb: number;
+}
+
+/** What holds before the control plane has answered, and with one that is too old to: only a folder that nothing touched for a week goes. */
+export const UNADVISED: RunFolderAdvice = { remove: [], toMakeRoom: [], idleDays: 7, lowFreeGb: 0, minFreeGb: 0 };
+
+/** The name of a folder while it is being removed. */
+const GOING = ".going-";
+
+/** How much is free on the disk that a folder is on, or will be on once it is made. Without an answer there is no limit to keep. */
+export const freeGbOf = (folder: string): number => {
+  let there = folder;
+  while (!existsSync(there) && dirname(there) !== there) there = dirname(there);
+  try {
+    const { bavail, bsize } = statfsSync(there);
+    return (bavail * bsize) / 1024 ** 3;
+  } catch {
+    return Number.POSITIVE_INFINITY;
+  }
+};
+
+const foldersIn = (root: string): ReadonlyArray<string> => {
+  try {
+    return readdirSync(root, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map(({ name }) => name);
+  } catch {
+    return [];
+  }
+};
+
+/** The folders of runs under a root, by the ids of their runs. */
+export const runFoldersIn = (root: string): ReadonlyArray<string> => foldersIn(root).filter((name) => !name.startsWith(GOING));
+
+let removals = 0;
+
+/**
+ * Remove one folder. It gets another name first, so that a step which begins at this moment makes a folder of
+ * its own and never finds half of the old one. The files go without holding up the worker's other work.
+ */
+const removeFolder = (root: string, name: string): Effect.Effect<boolean> =>
+  Effect.gen(function* () {
+    const going = join(root, `${GOING}${process.pid}-${++removals}-${name}`);
+    // Another worker of this machine was told the same, and may have been quicker.
+    if (!existsSync(join(root, name))) return false;
+    yield* Effect.try({ try: () => renameSync(join(root, name), going), catch: String });
+    yield* Effect.tryPromise({ try: () => rm(going, { recursive: true, force: true }), catch: String });
+    return true;
+  }).pipe(Effect.catch((why) => Effect.as(Effect.logWarning(`Could not remove the folder of ${name}: ${why}`), false)));
+
+interface Clearing {
+  /** Where the runs of this worker's control plane have their folders. */
+  readonly root: string;
+  readonly advice: RunFolderAdvice;
+  /** Whether this worker is carrying out the run now. */
+  readonly inUse: (runId: string) => boolean;
+  /** What is free on the disk at the moment it is asked. */
+  readonly freeGb: () => number;
+}
+
+/**
+ * Remove the folders the control plane named: those whose time has come, and then the others one by one for
+ * as long as the disk has less free than the lower limit. Only a folder that is there, that no run of this
+ * worker uses and whose name is that of a run is touched, whatever the control plane says. Answers what went.
+ */
+export const clearRunFolders = ({ root, advice, inUse, freeGb }: Clearing): Effect.Effect<ReadonlyArray<string>> =>
+  Effect.gen(function* () {
+    // What a pass that was cut short has left.
+    for (const left of foldersIn(root).filter((name) => name.startsWith(GOING))) {
+      yield* Effect.ignore(Effect.tryPromise(() => rm(join(root, left), { recursive: true, force: true })));
+    }
+    const there = new Set(runFoldersIn(root));
+    const removed: Array<string> = [];
+    const remove = (name: string) =>
+      Effect.gen(function* () {
+        if (!there.delete(name) || inUse(name)) return;
+        if (yield* removeFolder(root, name)) removed.push(name);
+      });
+    for (const name of advice.remove) yield* remove(name);
+    for (const name of advice.toMakeRoom) {
+      if (freeGb() >= advice.lowFreeGb) break;
+      yield* remove(name);
+    }
+    return removed;
+  });

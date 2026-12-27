@@ -306,6 +306,46 @@ invariants:
     enforcement: integration_test
     subsystem: files
     test_ref: packages/application/src/workflows/local-files.test.ts
+  - id: INV-WF-172
+    rule: "The control plane shall name the working folder of a run for removal only when the run is over or waits for a person, no worker holds it, it has rested for the minutes that `[storage]` gives its state, and every file it published is where the control plane serves it from, at the size that was recorded. A folder whose name is no run of this control plane shall be in none of its answers."
+    enforcement: integration_test
+    subsystem: files
+    test_ref: packages/application/src/workflows/run-folders.test.ts
+  - id: INV-WF-173
+    rule: "When a file that a run published is neither in the artifacts folder nor in R2, the control plane shall leave the run's working folder on its worker and tell people once a day. When it cannot ask R2, it shall leave the folder and say nothing."
+    enforcement: integration_test
+    subsystem: files
+    test_ref: packages/application/src/workflows/run-folders.test.ts
+  - id: INV-WF-174
+    rule: "While run_folder_minutes_while_waiting is 0, the working folder of a run that waits for a person shall stay for as long as it waits, also when the disk is nearly full."
+    enforcement: integration_test
+    subsystem: files
+    test_ref: packages/application/src/workflows/run-folders.test.ts
+  - id: INV-WF-175
+    rule: "While a worker's disk has less free than worker_low_free_gb, the control plane shall also name the folders of resting runs whose minutes have not passed, the one that rested longest first. It shall tell people once a day for each worker that it is below worker_low_free_gb, and once that it is below worker_min_free_gb."
+    enforcement: integration_test
+    subsystem: files
+    test_ref: packages/application/src/workflows/run-folders.test.ts
+  - id: INV-WF-176
+    rule: "A worker shall remove of the folders the control plane names only those that are folders of runs under its own root, and never that of a run it is carrying out."
+    enforcement: integration_test
+    subsystem: files
+    test_ref: packages/worker/src/run-folders.test.ts
+  - id: INV-WF-177
+    rule: "A worker shall remove the folders named to make room one by one in the order given, and stop as soon as its disk has worker_low_free_gb free."
+    enforcement: integration_test
+    subsystem: files
+    test_ref: packages/worker/src/run-folders.test.ts
+  - id: INV-WF-178
+    rule: "A run whose working folder was removed while it waited for a person shall still be reviewed with the files it published, and when it is approved its later steps shall run in a new folder and the run shall end as it would have."
+    enforcement: integration_test
+    subsystem: files
+    test_ref: packages/worker/src/run-folders.e2e.test.ts
+  - id: INV-WF-179
+    rule: "While its disk has less free than worker_min_free_gb, a worker shall claim no run, and shall claim again by itself once there is room. Runs it holds go on."
+    enforcement: integration_test
+    subsystem: files
+    test_ref: packages/worker/src/run-folders.e2e.test.ts
   - id: INV-WF-054
     rule: "An agent that a step gives tools shall be able to call them while it answers, with input that was checked against the tool's schema first. When the input does not fit, or the tool fails or crashes, the agent shall be told why and the step shall go on. A replay of a finished step shall call none of them again."
     enforcement: integration_test

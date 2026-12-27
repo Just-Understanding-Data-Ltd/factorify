@@ -9,6 +9,7 @@ import { CallerSchema, refuse, useCase } from "../../platform/use-case";
 import * as contract from "./contract";
 import { claimLimits } from "../../workflows/claim-rules";
 import { recordRunFile } from "../../workflows/run-files";
+import { adviseOnRunFolders } from "../../workflows/run-folders";
 
 export const listWorkers = useCase({
   ...contract.listWorkers,
@@ -246,6 +247,12 @@ export const recordFile = useCase({
   run: (deps, file) => Effect.as(recordRunFile(deps, file), { ok: true as const }),
 });
 
+export const adviseRunFolders = useCase({
+  ...contract.adviseRunFolders,
+  deps: ["db", "runArtifacts", "artifactsRoot", "r2Config", "alerts", "bus", "notifier", "configStore"],
+  run: (deps, asked) => adviseOnRunFolders(deps, asked, new Date()),
+});
+
 export const askWait = useCase({
   ...contract.askWait,
   deps: ["runWorkflow"],
@@ -279,6 +286,7 @@ export const workerUseCases = [
   finishStep,
   stopStep,
   recordFile,
+  adviseRunFolders,
   askWait,
   leaveRun,
   finishRun,

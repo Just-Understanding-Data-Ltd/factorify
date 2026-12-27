@@ -57,7 +57,9 @@ export const openFakeR2 = async () => {
         objects.delete(key);
         res.writeHead(204).end();
       } else if (refusal === undefined && kept) {
-        res.writeHead(200).end(behaviour.corrupt?.(kept) ?? kept);
+        const sent = behaviour.corrupt?.(kept) ?? kept;
+        // A HEAD is answered with the length and no body, as R2 does.
+        res.writeHead(200, { "content-length": String(sent.length) }).end(method === "HEAD" ? undefined : sent);
       } else res.writeHead(refusal ?? 404).end();
     });
   });

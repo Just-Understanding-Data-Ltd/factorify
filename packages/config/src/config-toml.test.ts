@@ -22,6 +22,12 @@ describe("Factorify config.toml defaults & queue syncing", () => {
     }
   });
 
+  it("keeps the folder of a run that waits for a person, and sets no floor of free disk, unless config.toml says so", () => {
+    for (const { storage } of [defaultFactorifyConfig, parseFactorifyConfigToml("[storage]\nmove_local_files_to_r2 = true\n")]) {
+      expect([storage.runFolderMinutesAfterEnd, storage.runFolderMinutesWhileWaiting, storage.runFolderIdleDays, storage.workerLowFreeGb, storage.workerMinFreeGb]).toEqual([1440, 0, 7, 0, 0]);
+    }
+  });
+
   it("reads the opt-in features, and keeps their numbers within what works", () => {
     const read = parseFactorifyConfigToml(
       [
@@ -29,6 +35,11 @@ describe("Factorify config.toml defaults & queue syncing", () => {
         "move_local_files_to_r2 = true",
         "local_files_max_age_days = 0",
         "local_files_min_free_gb = 50",
+        "run_folder_minutes_after_end = 30",
+        "run_folder_minutes_while_waiting = 60",
+        "run_folder_idle_days = 0",
+        "worker_low_free_gb = 120",
+        "worker_min_free_gb = -5",
         "[adaptive_queues]",
         "enabled = true",
         "grow_after_runs = 0",
@@ -41,7 +52,17 @@ describe("Factorify config.toml defaults & queue syncing", () => {
         'model = "large"',
       ].join("\n"),
     );
-    expect(read.storage).toEqual({ workerUploadMaxMb: 2048, moveLocalFilesToR2: true, localFilesMaxAgeDays: 1, localFilesMinFreeGb: 50 });
+    expect(read.storage).toEqual({
+      workerUploadMaxMb: 2048,
+      moveLocalFilesToR2: true,
+      localFilesMaxAgeDays: 1,
+      localFilesMinFreeGb: 50,
+      runFolderMinutesAfterEnd: 30,
+      runFolderMinutesWhileWaiting: 60,
+      runFolderIdleDays: 1,
+      workerLowFreeGb: 120,
+      workerMinFreeGb: 0,
+    });
     expect(read.adaptiveQueues).toEqual({ enabled: true, growAfterRuns: 1, shrinkFactor: 0.9, cooldownSec: 60, slowStepFactor: 1.1 });
     expect(read.gepa).toEqual({ ...defaultFactorifyConfig.gepa, enabled: true, everyRuns: 25, provider: "claude", model: "large" });
     expect(parseFactorifyConfigToml(renderDocumentedConfigToml(read))).toEqual(read);

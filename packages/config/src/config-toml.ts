@@ -109,6 +109,19 @@ export const renderDocumentedConfigToml = (
     `local_files_max_age_days = ${cfg.storage.localFilesMaxAgeDays}`,
     "# Below this much free disk, files of closed runs move whatever their age. 0 looks at age alone.",
     `local_files_min_free_gb = ${cfg.storage.localFilesMinFreeGb}`,
+    "# A worker removes the working folder of a run this many minutes after the run ended, once every file the run",
+    "# published is where the control plane serves it from. 0 leaves the folder to run_folder_idle_days.",
+    `run_folder_minutes_after_end = ${cfg.storage.runFolderMinutesAfterEnd}`,
+    "# The same for a run that waits for a person. Only for workflows whose later steps make again what they do not",
+    "# find in the folder. 0 keeps the folder for as long as the run waits.",
+    `run_folder_minutes_while_waiting = ${cfg.storage.runFolderMinutesWhileWaiting}`,
+    "# A working folder that nothing touched for this many days is removed, whatever became of its run.",
+    `run_folder_idle_days = ${cfg.storage.runFolderIdleDays}`,
+    "# A worker whose disk has fewer GB free than this removes the folders of runs that are over at once, and of those",
+    "# that wait when run_folder_minutes_while_waiting is set, the one that rested longest first. People are told. 0 never does.",
+    `worker_low_free_gb = ${cfg.storage.workerLowFreeGb}`,
+    "# A worker whose disk has fewer GB free than this takes no new run until there is room again. 0 sets no floor.",
+    `worker_min_free_gb = ${cfg.storage.workerMinFreeGb}`,
     "",
     "[backups]",
     "# Needs R2: a checked copy of the database goes there this often, counted from the last one, from 1 hour to 168",
@@ -306,6 +319,12 @@ export const readFactorifyConfigToml = (tomlText: string): ReadConfig => {
       // A day at least: a run that only just closed may still be looked at or done again.
       localFilesMaxAgeDays: st.number("local_files_max_age_days", base.storage.localFilesMaxAgeDays, between(1, 3650)),
       localFilesMinFreeGb: st.number("local_files_min_free_gb", base.storage.localFilesMinFreeGb, between(0)),
+      runFolderMinutesAfterEnd: st.number("run_folder_minutes_after_end", base.storage.runFolderMinutesAfterEnd, between(0)),
+      runFolderMinutesWhileWaiting: st.number("run_folder_minutes_while_waiting", base.storage.runFolderMinutesWhileWaiting, between(0)),
+      // A day at least: a step may leave its folder alone for hours while it waits for a model.
+      runFolderIdleDays: st.number("run_folder_idle_days", base.storage.runFolderIdleDays, between(1, 3650)),
+      workerLowFreeGb: st.number("worker_low_free_gb", base.storage.workerLowFreeGb, between(0)),
+      workerMinFreeGb: st.number("worker_min_free_gb", base.storage.workerMinFreeGb, between(0)),
     },
     backups: {
       // Each one copies and uploads the whole database, so an hour is the shortest wait.
