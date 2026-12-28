@@ -8,7 +8,7 @@ import { reasonOf, turnFailure } from "./failure";
 import { isInstalled, modelsFolder } from "./files";
 import { hungFor } from "./hang-watch";
 import { modelsPerInstance } from "./instance";
-import { type OptionDescriptor, type ProviderLimit, type ProviderModel, settingsFor, type TurnSettings } from "./model";
+import { countsTowards, type OptionDescriptor, type ProviderLimit, type ProviderModel, settingsFor, type TurnSettings } from "./model";
 import { type ProcessEnd, type ProcessInput, runProcess } from "./process";
 import type { TurnOutput } from "./stream-line";
 import { type ToolServer, withTools } from "./tool-server";
@@ -192,6 +192,23 @@ export const programProvider = (
   const { info, capabilities, bin, fallbackOptions, limits, missingSetup = () => undefined } = program;
   const { displayName } = info;
   const models = modelsPerInstance(program.listModels);
+  // A key pays for each turn by itself, whatever is left of a subscription.
+  const remaining = limits && ((instance: ProviderInstance) => (configuredKey(instance.setup) === undefined ? limits(instance) : Effect.succeed([])));
+  /**
+   * A program whose subscription is used up may end its turn without a word of that. Its limits say it, so that the
+   * turn is waited for, or somebody else is asked, as after a limit that the program told itself.
+   */
+  const orAtItsLimit = (failure: TurnFailure, request: TurnRequest): Effect.Effect<never, TurnFailure> => {
+    if (remaining === undefined || (failure.reason !== "failed" && failure.reason !== "crashed")) return Effect.fail(failure);
+    return Effect.all([remaining(request), models(request)]).pipe(
+      Effect.map(([left, offered]) => left.some((limit) => limit.remainingPct <= 0 && countsTowards(limit, request.model, offered))),
+      Effect.orElseSucceed(() => false),
+      Effect.flatMap((isUsedUp) => {
+        const { message, said, exitCode, nativeSessionId, costMillicents } = failure;
+        return Effect.fail(isUsedUp ? turnFailure("rate_limited", message, { said, exitCode, nativeSessionId, costMillicents }) : failure);
+      }),
+    );
+  };
   return {
     info,
     capabilities,
@@ -199,13 +216,13 @@ export const programProvider = (
     missingSetup,
     isPresent: isProgramHere(bin),
     models,
-    // A key pays for each turn by itself, whatever is left of a subscription.
-    limits: limits && ((instance) => (configuredKey(instance.setup) === undefined ? limits(instance) : Effect.succeed([]))),
+    limits: remaining,
     fallbackOptions,
     runTurn: (request) =>
       Effect.gen(function* () {
         const settings = yield* settingsFor({ displayName, models: models(request), fallbackOptions }, program.chosenModel(request.model), request);
-        return yield* withTools(displayName, request.tools, (tools) => program.converse(request, settings, tools));
+        const turn = withTools(displayName, request.tools, (tools) => program.converse(request, settings, tools));
+        return yield* Effect.catch(turn, (failure) => orAtItsLimit(failure, request));
       }),
   };
 };
