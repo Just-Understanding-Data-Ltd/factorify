@@ -5,6 +5,7 @@ import { describe, expect, it, onTestFinished, vi } from "@effect/vitest";
 import {
   type AgentProvider,
   boundedTurn,
+  languageModelOf,
   type OptionDescriptor,
   type ProviderInstance,
   type ProviderLimit,
@@ -19,6 +20,7 @@ import {
 } from "@factorify/provider-core";
 import { HangLimit } from "@factorify/provider-core/node";
 import { Effect, Fiber, Latch, Result, Schema } from "effect";
+import { LanguageModel } from "effect/ai";
 import { ANSWER, FORBIDDEN_SETTINGS, GIVEN_TOOL, type Scene, SOMETHING_BROKE, type StandIn } from "./stand-in";
 
 const SECRET = "a-secret-of-the-host";
@@ -201,6 +203,20 @@ export const describeProvider = (
       const [limited, signedOut] = yield* Effect.all([failureIn("is rate limited"), failureIn("is signed out")], { concurrency: "unbounded" });
       expect(limited.failure).toMatchObject({ reason: "rate_limited", retryable: true });
       expect(signedOut.failure).toMatchObject({ reason: "signed_out", retryable: false });
+    }));
+
+    it.live("answers as a language model of effect/ai, which tells a usage limit and a lost sign-in by their kind", () => Effect.gen(function* () {
+      const asked = (scene: Scene) => Effect.gen(function* () {
+        const { instance, workspacePath, seen } = yield* attempt(scene);
+        const model = yield* languageModelOf(provider, { model: "auto", workspacePath, setup: instance.setup, host: instance.host });
+        const ended = yield* Effect.result(Effect.provideService(LanguageModel.generateText({ prompt: "Say hello" }), LanguageModel.LanguageModel, model));
+        return { ended, seen };
+      });
+      const [answered, limited, signedOut] = yield* Effect.all([asked("answers"), asked("is rate limited"), asked("is signed out")], { concurrency: "unbounded" });
+      expect(Result.getOrThrow(answered.ended).text).toBe(ANSWER);
+      expect(answered.seen()).toContain("Say hello");
+      expect(limited.ended).toMatchObject({ _tag: "Failure", failure: { isRetryable: true, reason: { _tag: "RateLimitError" } } });
+      expect(signedOut.ended).toMatchObject({ _tag: "Failure", failure: { isRetryable: false, reason: { _tag: "AuthenticationError" } } });
     }));
 
     it.live("finds the answer among output that makes no sense", () => Effect.gen(function* () {

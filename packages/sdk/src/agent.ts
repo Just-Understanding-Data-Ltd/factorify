@@ -1,7 +1,7 @@
 /** Agents: who answers a question, what is asked, and how the answer comes back as a typed value. */
 import { Effect, Predicate, Result, Schema, SchemaIssue, SchemaTransformation } from "effect";
 import { isRateLimitSignature } from "@factorify/media-core";
-import { jsonIn } from "@factorify/provider-core";
+import { askedToFit, jsonIn } from "@factorify/provider-core";
 import { acceptedBy, jsonSchemaOf } from "./accepted-value";
 import { type AgentReply, type StandingConversation, StepError, type StepTools } from "./journal";
 import { makeStep, type StepOptions } from "./make-step";
@@ -183,7 +183,7 @@ export const askAgent = <S extends AnswerSchema = never>(options: AgentOptions<S
               ...(feedback ? sentBackWith(feedback) : []),
               // The one before may have come some way until its room was used up.
               ...(startedBefore || isTakingOver ? [CUT_OFF] : []),
-              ...(returns ? [`Answer only with JSON that fits this JSON Schema:\n${JSON.stringify(Schema.toJsonSchemaDocument(returns))}`] : []),
+              ...(returns ? [askedToFit(returns)] : []),
             ].join("\n\n"),
             ...(startedBefore || isTakingOver ? { cutOff: CUT_OFF } : {}),
             ...(thread ? { thread } : {}),

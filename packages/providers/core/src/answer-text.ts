@@ -14,3 +14,9 @@ export const jsonIn = (answer: string): readonly [string, ...ReadonlyArray<strin
   // What is inside JSON that is whole is a part of the answer, and not the answer.
   return second && (second.end > first.end || Option.isNone(wholeJson(text))) ? [text, answer.slice(second.start, second.end)] : [text];
 };
+
+/** What a prompt says of the JSON that an answer has to be. */
+export const askedToFit = (schema: Schema.Top): string => `Answer only with JSON that fits this JSON Schema:\n${JSON.stringify(Schema.toJsonSchemaDocument(schema))}`;
+
+/** The first place in an answer that holds whole JSON, for a reader that tries one place only. The answer itself when there is none. */
+export const wholeJsonIn = (answer: string): string => jsonIn(answer).find((place) => Option.isSome(wholeJson(place))) ?? answer;

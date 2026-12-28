@@ -5,6 +5,7 @@ export * from "./contract";
 export * from "./failure";
 export * from "./http";
 export * from "./instance";
+export * from "./language-model";
 export * from "./limits";
 export * from "./model";
 export * from "./stop";
