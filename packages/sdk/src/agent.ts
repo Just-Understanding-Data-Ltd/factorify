@@ -36,14 +36,16 @@ export type AgentAnswer<A> = {
 /** The same for everybody, or by who answers: a fallback may take no tools, and then has to be told something else. */
 type ForWhom<A> = A | ((who: AgentChoice) => A);
 
-export type AgentQuestion = Whom<Agent> & {
-  readonly prompt: ForWhom<string>;
+/** Whom a question goes to, and what they may use for it. */
+export type AgentToAsk = Whom<Agent> & {
   readonly timeoutSec?: number | undefined;
   /** Functions the agent may call for this question, besides its own. A `thread` carried on has only these. */
   readonly tools?: ForWhom<ReadonlyArray<Tool>> | undefined;
   /** For an agent that keeps one conversation for good, as a supervisor does. Not together with `thread`. */
   readonly standing?: StandingConversation | undefined;
 };
+
+export type AgentQuestion = AgentToAsk & { readonly prompt: ForWhom<string> };
 
 export type AgentOptions<S extends AnswerSchema> = AgentQuestion & {
   /** The shape of the answer. The agent is told it, and what comes back is checked against it. */
@@ -158,18 +160,18 @@ const askInTurn = <A, R>(
   });
 
 /**
- * Ask an agent from inside a step that also does other work. A step that only asks an agent is `agent`.
- * List the agent in the step's `needs`, so that it goes to a worker that has it.
+ * What is said to a question by whoever answers it: the agent it was meant for, or a fallback. `fits` is the shape
+ * that the answer is to have, which the agent is told and held to. Whoever asked checks the answer.
  */
-export const askAgent = <S extends AnswerSchema = never>(options: AgentOptions<S>): Effect.Effect<AgentAnswer<Answered<S>>, StepError, StepContext> =>
+export const replyTo = (options: AgentQuestion, fits?: Schema.Top): Effect.Effect<AgentReply, StepError, StepContext> =>
   StepContext.use(({ arm, feedback, startedBefore, tools }) =>
     Effect.gen(function* () {
-      const { returns, prompt, thread, standing, timeoutSec } = options;
+      const { prompt, thread, standing, timeoutSec } = options;
       const chosen = yield* Effect.fromResult(Result.mapError(choose(arm, options), (message) => new StepError({ signature: "arm_malformed", message })));
       const { instructions } = chosen;
-      const accepted = returns && acceptedBy(returns);
+      const accepted = fits && acceptedBy(fits);
       const previous = feedback?.previous == null ? undefined : answerIn(feedback.previous);
-      const reply = yield* askInTurn(standing ? { ...chosen, fallbacks: [] } : chosen, tools, (who, more, isTakingOver) =>
+      return yield* askInTurn(standing ? { ...chosen, fallbacks: [] } : chosen, tools, (who, more, isTakingOver) =>
         Effect.gen(function* () {
           const ownTools = typeof options.tools === "function" ? options.tools(who) : (options.tools ?? []);
           const lent = yield* lendTools([...(options.agent?.tools ?? []), ...ownTools]);
@@ -183,7 +185,7 @@ export const askAgent = <S extends AnswerSchema = never>(options: AgentOptions<S
               ...(feedback ? sentBackWith(feedback) : []),
               // The one before may have come some way until its room was used up.
               ...(startedBefore || isTakingOver ? [CUT_OFF] : []),
-              ...(returns ? [askedToFit(returns)] : []),
+              ...(fits ? [askedToFit(fits)] : []),
             ].join("\n\n"),
             ...(startedBefore || isTakingOver ? { cutOff: CUT_OFF } : {}),
             ...(thread ? { thread } : {}),
@@ -195,12 +197,22 @@ export const askAgent = <S extends AnswerSchema = never>(options: AgentOptions<S
           return { text, thread: { ...answered, ...more } };
         }),
       );
-      return yield* Effect.mapError(
-        returns ? readIn(returns, reply) : read<S>(returns, { value: reply.text, thread: reply.thread }),
-        (why) => new StepError({ signature: "answer_does_not_fit", message: `The agent's answer does not fit its schema: ${why}`, retryable: true }),
-      );
     }),
   );
+
+/**
+ * Ask an agent from inside a step that also does other work. A step that only asks an agent is `agent`.
+ * List the agent in the step's `needs`, so that it goes to a worker that has it.
+ */
+export const askAgent = <S extends AnswerSchema = never>(options: AgentOptions<S>): Effect.Effect<AgentAnswer<Answered<S>>, StepError, StepContext> => {
+  const { returns } = options;
+  return Effect.flatMap(replyTo(options, returns), (reply) =>
+    Effect.mapError(
+      returns ? readIn(returns, reply) : read<S>(returns, { value: reply.text, thread: reply.thread }),
+      (why) => new StepError({ signature: "answer_does_not_fit", message: `The agent's answer does not fit its schema: ${why}`, retryable: true }),
+    ),
+  );
+};
 
 /**
  * A step that asks an agent. It answers with `value`, which is text unless `returns` gives its shape, and
