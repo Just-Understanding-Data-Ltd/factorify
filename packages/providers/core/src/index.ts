@@ -1,5 +1,6 @@
 /** The provider contract and the parts of it that need no machine. Programs and files are in ./node. */
 export * from "./answer-schema";
+export * from "./answer-text";
 export * from "./contract";
 export * from "./failure";
 export * from "./http";
