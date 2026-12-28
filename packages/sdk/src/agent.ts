@@ -1,6 +1,7 @@
 /** Agents: who answers a question, what is asked, and how the answer comes back as a typed value. */
 import { Effect, Predicate, Result, Schema, SchemaIssue, SchemaTransformation } from "effect";
 import { isRateLimitSignature } from "@factorify/media-core";
+import { askedToFit, jsonIn } from "@factorify/provider-core";
 import { acceptedBy, jsonSchemaOf } from "./accepted-value";
 import { type AgentReply, type StandingConversation, StepError, type StepTools } from "./journal";
 import { makeStep, type StepOptions } from "./make-step";
@@ -8,7 +9,6 @@ import { type AgentChoice, type AgentThread, AgentThreadSchema, answerIn, AT_RES
 import { StepContext } from "./runtime";
 import { agentCapability, choiceOf, choose, type Chosen, type NamedAgent, settled, type Whom, type WrittenSettings } from "./settings";
 import { lendTools, type Tool } from "./tool";
-import { jsonIn } from "./values";
 
 /** An agent with a name, which any step can ask and an arm can set differently. */
 export interface Agent<Name extends string = string> extends NamedAgent<Name> {
@@ -183,7 +183,7 @@ export const askAgent = <S extends AnswerSchema = never>(options: AgentOptions<S
               ...(feedback ? sentBackWith(feedback) : []),
               // The one before may have come some way until its room was used up.
               ...(startedBefore || isTakingOver ? [CUT_OFF] : []),
-              ...(returns ? [`Answer only with JSON that fits this JSON Schema:\n${JSON.stringify(Schema.toJsonSchemaDocument(returns))}`] : []),
+              ...(returns ? [askedToFit(returns)] : []),
             ].join("\n\n"),
             ...(startedBefore || isTakingOver ? { cutOff: CUT_OFF } : {}),
             ...(thread ? { thread } : {}),

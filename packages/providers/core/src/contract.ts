@@ -59,6 +59,17 @@ export interface ChatMessage {
   readonly content: string;
 }
 
+/** A question with the conversation before it, for an agent that no longer has it, or never did. */
+export const withConversation = (said: ReadonlyArray<ChatMessage>, question: string): string =>
+  said.length === 0
+    ? question
+    : [
+        "You are carrying on an earlier conversation. Files you made then may be gone. This is what was said:",
+        ...said.map(({ role, content }) => (role === "user" ? `<question>\n${content}\n</question>` : `<your-answer>\n${content}\n</your-answer>`)),
+        "Now answer this:",
+        question,
+      ].join("\n\n");
+
 /** What a tool made of a call. An error is for the agent to read, and does not end its turn. */
 export interface ToolAnswer {
   readonly text: string;

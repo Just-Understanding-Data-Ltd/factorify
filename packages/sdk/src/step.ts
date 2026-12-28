@@ -1,5 +1,6 @@
 /** Steps: the work a workflow does, each done once and remembered under its name. */
 import { type GeneratedMedia, GeneratedMediaSchema, type MediaAsk, mediaCapability, type MediaKind, mediaRequest, type NoOptions, providerOf } from "@factorify/media-core";
+import { jsonIn } from "@factorify/provider-core";
 import { Effect, Option, Schema, type Scope } from "effect";
 import type { Activity } from "effect/workflow";
 import { type AgentQuestion, askAgent } from "./agent";
@@ -10,7 +11,6 @@ import { asStepError, makeStep, type StepOptions } from "./make-step";
 import { type Artifact, CriterionResultSchema, passes, type PublishedRef, type StoredFolder } from "./protocol";
 import { type Checked, type Criterion, criteriaPrompt, GivenCriteria, listed, misfitOf, readCriteria, verdictOf } from "./rubric";
 import { RunContext, type RunInfo, StepContext } from "./runtime";
-import { jsonIn } from "./values";
 import type { WorkflowServices } from "./workflow";
 
 /** What does a step's work. It may use `StepContext`, and resources that are released when the step ends. */
