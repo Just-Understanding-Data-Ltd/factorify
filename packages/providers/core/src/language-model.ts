@@ -3,9 +3,9 @@
  * A turn's folder, settings, tools and conversation are no part of effect/ai: whoever makes the model gives them.
  */
 import { Effect, Option, Queue, Schema, Stream } from "effect";
-import { AiError, IdGenerator, LanguageModel, type Response } from "effect/ai";
+import { AiError, IdGenerator, LanguageModel, type Response, Tool, type Toolkit } from "effect/ai";
 import { askedToFit, wholeJsonIn } from "./answer-text";
-import { type AgentProvider, type ChatMessage, type TurnFailure, type TurnRequest, type TurnResult, withConversation } from "./contract";
+import { type AgentProvider, type ChatMessage, type TurnFailure, type TurnRequest, type TurnResult, type TurnTool, withConversation } from "./contract";
 
 /** Everything of a turn but the question, which the prompt of effect/ai brings. */
 export interface ModelTurn extends Omit<TurnRequest, "turnId" | "prompt" | "history" | "answerSchema" | "onOutput"> {
@@ -47,7 +47,7 @@ const turnOf = (provider: AgentProvider, turn: ModelTurn, method: Method, { prom
   Effect.gen(function* () {
     const refuse = (parameter: string, description: string) =>
       AiError.make({ module: provider.info.displayName, method, reason: new AiError.InvalidRequestError({ parameter, description }) });
-    if (tools.length > 0) return yield* refuse("toolkit", "An agent calls its tools itself, within its turn. Lend it them with the turn, as `tools`");
+    if (tools.length > 0) return yield* refuse("toolkit", "An agent calls its tools itself, within its turn. Lend it a toolkit with the turn: `tools: yield* turnToolsOf(toolkit)`");
     const system: Array<string> = [];
     const talk: Array<ChatMessage> = [];
     for (const message of prompt.content) {
@@ -72,6 +72,45 @@ const turnOf = (provider: AgentProvider, turn: ModelTurn, method: Method, { prom
       history,
       ...(responseFormat.type === "json" ? { answerSchema: answerSchemaOf(responseFormat.schema) } : {}),
     };
+  });
+
+/** What went wrong in a call, in words for the agent. */
+const saidOf = <E>(error: E): string => (typeof error === "string" ? error : error instanceof Error ? error.message : JSON.stringify(error));
+
+/**
+ * The tools of a toolkit of effect/ai, for an agent to call within its turn: `tools: yield* turnToolsOf(yield* MyToolkit)`.
+ * effect/ai itself runs a tool between two requests, and an agent's turn has no such pause. What a tool
+ * needs is taken from where this is made.
+ */
+export const turnToolsOf = <Tools extends Record<string, Tool.Any>>(
+  toolkit: Toolkit.WithHandler<Tools>,
+): Effect.Effect<ReadonlyArray<TurnTool>, never, Tool.HandlerServices<Tools[keyof Tools]>> =>
+  Effect.map(Effect.context<Tool.HandlerServices<Tools[keyof Tools]>>(), (context) => {
+    const lent: Array<TurnTool> = [];
+    for (const name in toolkit.tools) {
+      const tool = toolkit.tools[name];
+      if (tool === undefined) continue;
+      lent.push({
+        name,
+        description: Tool.getDescription(tool) ?? name,
+        inputSchema: Option.getOrElse(decodeObject(Tool.getJsonSchema(tool)), () => ({ type: "object" })),
+        call: (input) =>
+          toolkit.handle(name, input).pipe(
+            Stream.unwrap,
+            // A handler may say how far it is before it is done. The agent is told the end.
+            Stream.runLast,
+            Effect.map(
+              Option.match({
+                onNone: () => ({ text: `The tool "${name}" gave nothing back`, isError: true }),
+                onSome: ({ encodedResult, isFailure }) => ({ text: typeof encodedResult === "string" ? encodedResult : JSON.stringify(encodedResult ?? null), isError: isFailure }),
+              }),
+            ),
+            Effect.catch((error) => Effect.succeed({ text: saidOf(error), isError: true })),
+            Effect.provide(context),
+          ),
+      });
+    }
+    return lent;
   });
 
 const whole = (count: number | undefined): number | undefined => (count === undefined ? undefined : Math.round(count));
