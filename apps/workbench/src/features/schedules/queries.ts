@@ -3,11 +3,8 @@ import { Effect, Layer } from "effect";
 import { Command, Query } from "effect/ui";
 import * as api from "@wb/lib/api-client";
 import { WorkbenchApiError } from "@wb/lib/errors";
-import { asking } from "@wb/lib/queries";
+import { asking, untilGone } from "@wb/lib/queries";
 import { DashboardTag, EventsTag, QueueTag, SchedulesTag, WebhooksTag, WorkflowsTag } from "@wb/lib/tags";
-
-/** Deletes one. It is as gone when somebody else has deleted it meanwhile. */
-const untilGone = <A>(deletion: Effect.Effect<A, WorkbenchApiError>, gone: A) => Effect.catchIf(deletion, ({ status }) => status === 404, () => Effect.succeed(gone));
 
 export class SchedulesQuery extends Query.Service<SchedulesQuery>()("workbench/Schedules", {
   success: cp.schedules.listSchedules.output,

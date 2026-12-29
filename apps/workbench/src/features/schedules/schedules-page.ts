@@ -10,7 +10,7 @@ import { Button } from "@wb/components/ui/button";
 import { AlertDialog } from "@wb/components/ui/dialog";
 import { ToastProvider, toast } from "@wb/components/ui/sonner";
 import { ActionToast, scheduleTriggerToast } from "@wb/features/schedules/action-outcome";
-import { actionsId } from "@wb/features/schedules/components/list-row";
+import { actionsId } from "@wb/components/shared/list-row";
 import { ScheduleForm } from "@wb/features/schedules/components/schedule-form";
 import { ScheduleRow } from "@wb/features/schedules/components/schedule-row";
 import { DeleteScheduleCommand, SchedulesQuery, TriggerScheduleCommand, UpdateScheduleCommand } from "@wb/features/schedules/queries";

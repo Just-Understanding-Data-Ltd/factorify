@@ -11,6 +11,9 @@ export const asking = <Fields extends Schema.Struct.Fields, Output extends Schem
   stale: ReadonlyArray<Query.Tag>,
 ) => ({ args: input.fields, success: output, error: WorkbenchApiError, invalidates: () => stale });
 
+/** Deletes one. It is as gone when somebody else has deleted it meanwhile. */
+export const untilGone = <A>(deletion: Effect.Effect<A, WorkbenchApiError>, gone: A) => Effect.catchIf(deletion, ({ status }) => status === 404, () => Effect.succeed(gone));
+
 export class FactoriesQuery extends Query.Service<FactoriesQuery>()("workbench/Factories", {
   success: cp.factories.listFactories.output.fields.factories,
   error: WorkbenchApiError,

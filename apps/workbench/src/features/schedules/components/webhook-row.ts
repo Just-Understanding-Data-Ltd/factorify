@@ -4,7 +4,7 @@ import type { Html } from "effect/ui/html";
 import { Button } from "@wb/components/ui/button";
 import { CopyField } from "@wb/components/ui/copy-field";
 import type { MenuAction } from "@wb/components/ui/menu";
-import { FactoryLine, ListRow, type RowControls, RowWarning } from "@wb/features/schedules/components/list-row";
+import { FactoryLine, ListRow, type RowControls, RowWarning } from "@wb/components/shared/list-row";
 import { Sentence } from "@wb/features/schedules/components/sentence";
 import { addressAt, callsInWords, filterInWords, lastCallInWords, obstacleInWords } from "@wb/features/schedules/webhook-words";
 import { Icon } from "@wb/lib/icon";

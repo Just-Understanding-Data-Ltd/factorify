@@ -12,7 +12,7 @@ import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-sele
 import { ToastProvider, toast } from "@wb/components/ui/sonner";
 import { BanditsQuery } from "@wb/features/bandits/queries";
 import { QueuesQuery } from "@wb/features/queues/queries";
-import { actionsId } from "@wb/features/schedules/components/list-row";
+import { actionsId } from "@wb/components/shared/list-row";
 import { ArmField, armName, FactoryAndName, FormNotice, QueueField } from "@wb/features/schedules/components/run-fields";
 import { CreateWebhookCommand, UpdateWebhookCommand, WebhooksListQuery } from "@wb/features/schedules/queries";
 import { changesIn, subjectOf, withFactory } from "@wb/features/schedules/run-target";

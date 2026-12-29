@@ -8,7 +8,7 @@ import { Button } from "@wb/components/ui/button";
 import { Dialog } from "@wb/components/ui/dialog";
 import { LabelledField } from "@wb/components/ui/labelled-field";
 import { Textarea } from "@wb/components/ui/textarea";
-import { actionsId } from "@wb/features/schedules/components/list-row";
+import { actionsId } from "@wb/components/shared/list-row";
 import { FormNotice } from "@wb/features/schedules/components/run-fields";
 import { RunLink } from "@wb/features/schedules/components/run-link";
 import { TestWebhookCommand } from "@wb/features/schedules/queries";
