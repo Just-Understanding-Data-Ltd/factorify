@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "@effect/vitest";
 import { tempDir } from "@factorify/testing/testing";
 import { Effect } from "effect";
-import { classifyAspectRatio, parseFfprobeJson, probeImageBuffer, probeSingleMediaFile } from "./media-probe";
+import { classifyAspectRatio, parseFfprobeJson, probeImageBuffer, probeSingleMediaFile } from "./probe";
 
 const makePngHeader = (width: number, height: number): Uint8Array => {
   const buf = new Uint8Array(24);
@@ -70,7 +70,7 @@ describe("what is measured of a media file", () => {
 
     expect(probeImageBuffer(makePngHeader(1080, 1350))?.width).toBe(1080);
 
-    const items = yield* Effect.forEach([s1, s2, s3], probeSingleMediaFile);
+    const items = yield* Effect.forEach([s1, s2, s3], (file, index) => probeSingleMediaFile(file, index, "image/png"));
     expect(items.length).toBe(3);
     expect(items[0]?.aspectRatioCategory).toBe("4:5");
     expect(items[2]?.aspectRatioCategory).toBe("9:16");
@@ -99,7 +99,7 @@ describe("what is measured of a media file", () => {
     const dir = tempDir();
     const fakeImgDir = join(dir, "folder.png");
     writeFileSync(join(dir, "ok.txt"), "hello");
-    const probed = yield* probeSingleMediaFile(fakeImgDir, 0);
+    const probed = yield* probeSingleMediaFile(fakeImgDir, 0, "image/png");
     expect(probed.sizeBytes).toBe(0);
     expect(probed.mediaKind).toBe("other");
   }));

@@ -32,6 +32,8 @@ const PUBLIC_ENTRIES = new Set([
   // Models that make images, video and audio, and the machine side of asking them.
   "@factorify/media-core",
   "@factorify/media-core/node",
+  // What a picture, a video or a sound on this machine is: its size, its length and what it is made of.
+  "@factorify/media-core/probe",
   "@factorify/media-elevenlabs",
   // The control plane's application layer: its store and every use case. Server only.
   "@factorify/application/control-plane",

@@ -1,7 +1,6 @@
 import { execFile } from "node:child_process";
 import { closeSync, openSync, readSync, statSync } from "node:fs";
 import { basename } from "node:path";
-import { mimeTypeOf } from "@factorify/sdk/protocol";
 import { Effect, Option, Schema } from "effect";
 
 type AspectRatioCategory = "9:16" | "16:9" | "1:1" | "4:5" | "other";
@@ -231,11 +230,10 @@ const firstBytes = (filePath: string, most: number): Uint8Array => {
   }
 };
 
-/** Pictures are read from their first 64 kB, video and audio by ffprobe. */
-export const probeSingleMediaFile = (filePath: string, index: number): Effect.Effect<MediaItemProbe> =>
+/** Pictures are read from their first 64 kB, video and audio by ffprobe. `mimeType` is what the name of the file says it is. */
+export const probeSingleMediaFile = (filePath: string, index: number, mimeType: string): Effect.Effect<MediaItemProbe> =>
   Effect.gen(function* () {
     const filename = basename(filePath);
-    const mimeType = mimeTypeOf(filePath);
     const stat = statSync(filePath, { throwIfNoEntry: false });
     const sizeBytes = stat?.isFile() ? stat.size : 0;
     const still = { index, filename, mimeType, sizeBytes, hasVideo: false, hasAudio: false };
