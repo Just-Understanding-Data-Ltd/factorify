@@ -146,6 +146,33 @@ it("counts and adds up for one workspace only what its runs did, and says which 
   expect((await readJson(fetch(`${base}/v1/workspaces?limit=1`), Workspaces)).workspaces).toHaveLength(1);
 });
 
+// @spec INV-DISPATCH-119
+it("takes the workspace that is asked for as it is written, so that blanks ask for no run of another workspace or of none", async () => {
+  const { base, ids } = await setup();
+  const today = new Date().toISOString().slice(0, 10);
+  const Approvals = Schema.Struct({ approvals: Schema.Array(Schema.Struct({ run_id: Schema.String })) });
+  const Reviews = Schema.Struct({ reviews: Schema.Array(Schema.Struct({ runId: Schema.String })) });
+  const Counts = Schema.Struct({ bucketCounts: Schema.Record(Schema.String, Schema.Number) });
+  const Throughput = Schema.Struct({ all: Schema.Struct({ range: Flow, now: Waiting }) });
+  const Economics = Schema.Struct({ runs: Schema.Struct({ good: Schema.Number }), spentMillicents: Schema.Number });
+  // A blank, a tab and a line end alone, and the name of a workspace with one before or after it.
+  for (const written of ["%20", "%09", "%0A", "%20%20", "%20north", "north%20", "north%0A", "%09north%09"]) {
+    const asked = `workspaceId=${written}`;
+    expect(await ids(asked), asked).toEqual([]);
+    expect(await ids(`${asked}&bucket=human-approval`), asked).toEqual([]);
+    expect((await readJson(fetch(`${base}/v1/approvals?${asked}`), Approvals)).approvals, asked).toEqual([]);
+    expect((await readJson(fetch(`${base}/v1/reviews?${asked}`), Reviews)).reviews, asked).toEqual([]);
+    expect((await readJson(fetch(`${base}/v1/analytics?${asked}`), Counts)).bucketCounts, asked).toMatchObject({ all: 0, "human-approval": 0, unjudged: 0 });
+    expect((await readJson(fetch(`${base}/v1/analytics/outcomes?to=${today}&timeZone=UTC&${asked}`), Schema.Struct({ range: Count }))).range, asked).toEqual({ passed: 0, spentMillicents: 0 });
+    expect((await readJson(fetch(`${base}/v1/analytics/throughput?to=${today}&timeZone=UTC&${asked}`), Throughput)).all, asked).toEqual({ range: { started: 0, passed: 0 }, now: { queued: 0, running: 0, waitingForPerson: 0 } });
+    expect(await readJson(fetch(`${base}/v1/factories/example-editorial/economics?${asked}`), Economics), asked).toEqual({ runs: { good: 0 }, spentMillicents: 0 });
+  }
+  // Only a value of nothing at all asks for no workspace, and one in other letters is another workspace.
+  expect(await ids("workspaceId=")).toHaveLength(5);
+  expect(await ids("workspaceId=NORTH")).toEqual([]);
+  expect(await ids("workspaceId=*")).toEqual([]);
+});
+
 // @spec INV-DISPATCH-118
 it("puts the runs of a file, a schedule and a push in the workspace that is named, and refuses a name that cannot be one", async () => {
   const { base } = await boot();
