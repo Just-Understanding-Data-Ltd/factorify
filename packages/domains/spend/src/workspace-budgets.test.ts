@@ -3,7 +3,7 @@ import { Schema } from "effect";
 import { openTestDb } from "@factorify/testing/testing";
 import { MAX_BUDGET_USD, MAX_CONCURRENT_RUNS, millicentsOf, usdOf, WorkspaceBudgetInputSchema } from "./api";
 import { workspaceBudgets } from "./schema";
-import { changeWorkspaceBudget, dollarsSaid, findWorkspaceBudget, isSpent, putWorkspaceBudget, readWorkspaceBudget, removeWorkspaceBudget, spentCapDetails, spentCapMessage, utcMonthOf } from "./workspace-budgets";
+import { changeWorkspaceBudget, dollarsSaid, findWorkspaceBudget, isSpent, listWorkspaceBudgets, putWorkspaceBudget, readWorkspaceBudget, removeWorkspaceBudget, spentCapDetails, spentCapMessage, utcMonthOf } from "./workspace-budgets";
 
 const AT = "2026-06-01T12:00:00.000Z";
 const isBudget = Schema.is(WorkspaceBudgetInputSchema);
@@ -22,6 +22,23 @@ describe("the budget of a workspace", () => {
     });
     expect(findWorkspaceBudget(db, "north")).toMatchObject({ per_run_cap_millicents: 250_000, monthly_cap_millicents: 10_000_000, max_concurrent_runs: 3 });
     expect(readWorkspaceBudget(db, "south")).toBeUndefined();
+  });
+
+  it("are listed by name, every one that there is, also of a workspace that has no run yet, and no more than were asked for", () => {
+    const { db } = openTestDb(workspaceBudgets);
+    expect(listWorkspaceBudgets(db, 10)).toEqual({ budgets: [], totalCount: 0 });
+    putWorkspaceBudget(db, "south", { monthlyUsdCap: 0 }, AT);
+    putWorkspaceBudget(db, "north", { perRunUsdCap: 2.5, maxConcurrentRuns: 3 }, AT);
+    putWorkspaceBudget(db, "east", { monthlyUsdCap: 12 }, AT);
+    removeWorkspaceBudget(db, "east");
+    expect(listWorkspaceBudgets(db, 10)).toEqual({
+      budgets: [
+        { workspaceId: "north", perRunUsdCap: 2.5, monthlyUsdCap: null, maxConcurrentRuns: 3, createdAt: AT, updatedAt: AT },
+        { workspaceId: "south", perRunUsdCap: null, monthlyUsdCap: 0, maxConcurrentRuns: null, createdAt: AT, updatedAt: AT },
+      ],
+      totalCount: 2,
+    });
+    expect(listWorkspaceBudgets(db, 1)).toMatchObject({ budgets: [{ workspaceId: "north" }], totalCount: 2 });
   });
 
   it("takes the place of the one before: a limit that is left out, or null, is taken off", () => {

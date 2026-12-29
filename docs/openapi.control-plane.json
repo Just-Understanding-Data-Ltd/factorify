@@ -26095,6 +26095,25 @@
         ],
         "additionalProperties": true
       },
+      "WorkspacesListBudgetsOutput": {
+        "type": "object",
+        "properties": {
+          "budgets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkspaceBudget"
+            }
+          },
+          "totalCount": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "budgets",
+          "totalCount"
+        ],
+        "additionalProperties": true
+      },
       "WorkspacesGetBudgetOutput": {
         "type": "object",
         "properties": {
@@ -35925,6 +35944,56 @@
           },
           "409": {
             "description": "A backup is under way already"
+          }
+        }
+      }
+    },
+    "/v1/workspace-budgets": {
+      "get": {
+        "tags": [
+          "Sessions, Bandits & Admin"
+        ],
+        "summary": "List the budgets that workspaces have, by the name of the workspace.",
+        "description": "A workspace can be given a budget before its first run, and workspaces.list has only those that have runs: this has every budget there is. `totalCount` says how many there are when `limit` left some out. workspaces.usage tells what was spent against one. For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "How many, up to 1000. By default 200.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspacesListBudgetsOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
           }
         }
       }

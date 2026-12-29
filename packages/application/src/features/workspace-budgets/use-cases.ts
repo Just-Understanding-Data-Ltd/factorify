@@ -4,10 +4,17 @@
  */
 import { Effect } from "effect";
 import { workspaceUsage } from "@domains/factory-runs";
-import { changeWorkspaceBudget as changeBudget, putWorkspaceBudget, readWorkspaceBudget, removeWorkspaceBudget as takeBudgetOff } from "@domains/spend";
+import { changeWorkspaceBudget as changeBudget, listWorkspaceBudgets as listBudgets, putWorkspaceBudget, readWorkspaceBudget, removeWorkspaceBudget as takeBudgetOff } from "@domains/spend";
 import { attempt, inTransaction } from "@factorify/runtime";
 import { refuse, useCase } from "../../platform/use-case";
 import * as contract from "./contract";
+
+export const listWorkspaceBudgets = useCase({
+  ...contract.listWorkspaceBudgets,
+  deps: ["db"],
+  // One reading of the database, so that the list and how many there are belong together.
+  run: ({ db: { orm } }, { limit }) => inTransaction(orm, (tx) => listBudgets(tx, limit), "deferred"),
+});
 
 export const getWorkspaceBudget = useCase({
   ...contract.getWorkspaceBudget,
@@ -67,4 +74,4 @@ export const getWorkspaceUsage = useCase({
     }),
 });
 
-export const workspaceBudgetUseCases = [getWorkspaceBudget, setWorkspaceBudget, changeWorkspaceBudget, removeWorkspaceBudget, getWorkspaceUsage] as const;
+export const workspaceBudgetUseCases = [listWorkspaceBudgets, getWorkspaceBudget, setWorkspaceBudget, changeWorkspaceBudget, removeWorkspaceBudget, getWorkspaceUsage] as const;

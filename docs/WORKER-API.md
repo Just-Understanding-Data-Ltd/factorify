@@ -252,6 +252,7 @@ Each call about a run names it and the `attempt`, which is the `attempts` of the
 | `GET /health` | anyone | Report liveness with the version, whether the workbench is built, online workers, queue count and live event subscribers |
 | `GET /v1/diagnosis` | operator | Say in plain words whether everything is set up: versions, the workbench's page, dead settings, workers, runs nobody can take, queues, alerts and backups. A check with a todo needs doing |
 | `POST /v1/admin/backup-db` | operator | Snapshot the SQLite database now, check its integrity and keep it in R2 or locally |
+| `GET /v1/workspace-budgets` | operator | List the budgets that workspaces have, by the name of the workspace |
 | `GET /v1/workspaces/{workspaceId}/budget` | operator | Read the budget of a workspace: what one run may cost, what a month may cost and how many runs may run at once |
 | `PUT /v1/workspaces/{workspaceId}/budget` | operator | Give a workspace a budget, in place of the one it had |
 | `PATCH /v1/workspaces/{workspaceId}/budget` | operator | Change some limits of the budget of a workspace, and keep the others |

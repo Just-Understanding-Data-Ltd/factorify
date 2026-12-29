@@ -122,6 +122,29 @@ const receiver = async () => {
   return { got, url: `http://127.0.0.1:${address !== null && typeof address === "object" ? address.port : 0}/hooks/factorify` };
 };
 
+it("lists the budgets that there are over HTTP, also of a workspace without a run, which the list of workspaces leaves out", async () => {
+  const { base } = await boot();
+  const Budgets = Schema.Struct({ budgets: Schema.Array(Schema.Struct({ workspaceId: Schema.String, monthlyUsdCap: Schema.NullOr(Schema.Number), maxConcurrentRuns: Schema.NullOr(Schema.Number) })), totalCount: Schema.Number });
+  const budgets = (query = "") => readJson(fetch(`${base}/v1/workspace-budgets${query}`), Budgets);
+  expect(await budgets()).toEqual({ budgets: [], totalCount: 0 });
+
+  expect((await send(`${base}/v1/workspaces/south/budget`, "PUT", { monthlyUsdCap: 0 })).status).toBe(200);
+  expect((await send(`${base}/v1/workspaces/north/budget`, "PATCH", { maxConcurrentRuns: 2 })).status).toBe(200);
+  expect(await budgets()).toEqual({
+    budgets: [
+      { workspaceId: "north", monthlyUsdCap: null, maxConcurrentRuns: 2 },
+      { workspaceId: "south", monthlyUsdCap: 0, maxConcurrentRuns: null },
+    ],
+    totalCount: 2,
+  });
+  expect(await budgets("?limit=1")).toMatchObject({ budgets: [{ workspaceId: "north" }], totalCount: 2 });
+  // Neither has a run, so neither is a workspace that runs belong to.
+  expect(await readJson(fetch(`${base}/v1/workspaces`), Schema.Struct({ workspaces: Schema.Array(Schema.Struct({ workspaceId: Schema.String })) }))).toEqual({ workspaces: [] });
+
+  expect((await send(`${base}/v1/workspaces/north/budget`, "DELETE")).status).toBe(200);
+  expect(await budgets()).toMatchObject({ budgets: [{ workspaceId: "south" }], totalCount: 1 });
+});
+
 // @spec INV-DISPATCH-127
 it("tells an outbound webhook of a run over HTTP, signed with the secret that only its making told", async () => {
   const { got, url } = await receiver();

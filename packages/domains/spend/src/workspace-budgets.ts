@@ -3,7 +3,7 @@
  * at once. A workspace without one has no limit. What was spent is counted where the runs are, in the factory-runs
  * domain: here is what is kept, and what a number that was counted means against it.
  */
-import { eq } from "drizzle-orm";
+import { asc, count, eq } from "drizzle-orm";
 import { type ControlPlaneError, type ControlPlaneSqlite, refuse } from "@factorify/runtime";
 import { millicentsOf, usdOf, type WorkspaceBudget, type WorkspaceBudgetInput } from "./api";
 import { workspaceBudgets } from "./schema";
@@ -40,6 +40,15 @@ export const readWorkspaceBudget = (db: ControlPlaneSqlite, workspaceId: string)
   const row = findWorkspaceBudget(db, workspaceId);
   return row && toView(row);
 };
+
+/**
+ * The budgets that there are, by the name of their workspace, and how many when `limit` left some out. One is of a
+ * workspace that may have no run yet, which no list of runs knows of.
+ */
+export const listWorkspaceBudgets = (db: ControlPlaneSqlite, limit: number): { readonly budgets: ReadonlyArray<WorkspaceBudget>; readonly totalCount: number } => ({
+  budgets: db.select().from(workspaceBudgets).orderBy(asc(workspaceBudgets.workspace_id)).limit(limit).all().map(toView),
+  totalCount: db.select({ total: count() }).from(workspaceBudgets).get()?.total ?? 0,
+});
 
 /**
  * Give a workspace this budget in place of the one it had. A limit that is left out is taken off. Joins the caller's

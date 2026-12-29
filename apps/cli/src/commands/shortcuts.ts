@@ -139,6 +139,7 @@ export const SHORTCUTS: ReadonlyArray<[string, Command]> = [
     options: { bucket: "bucket", status: "status", factory: "factoryId", workspace: "workspaceId", order: "order", cursor: "cursor", limit: "limit" },
   }),
   shortcut("workspaces list", cp.runTelemetry.listWorkspaces, { usage: "[--limit 200]", options: { limit: "limit" } }),
+  shortcut("workspaces budgets", cp.workspaceBudgets.listWorkspaceBudgets, { usage: "[--limit 200]", options: { limit: "limit" } }),
   shortcut("workspaces budget", cp.workspaceBudgets.getWorkspaceBudget, workspace),
   // A limit that is not named stays as it is, as an option that is left out does everywhere. `cp workspaces.setBudget` gives a whole budget.
   shortcut("workspaces set-budget", cp.workspaceBudgets.changeWorkspaceBudget, {
