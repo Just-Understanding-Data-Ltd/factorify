@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "@effect/vitest";
 import { tempDir } from "@factorify/testing/testing";
 import { Effect, Option } from "effect";
-import { cpuSeconds, HangLimit, makeHangWatch } from "./hang-watch";
+import { cpuSeconds, cpuSecondsOfStat, HangLimit, makeHangWatch } from "./hang-watch";
 import { runProcess } from "./process";
 
 const LIMIT_MS = 2_000;
@@ -40,6 +40,17 @@ describe("a program that does nothing", () => {
         { concurrency: "unbounded" },
       );
       expect(ends).toEqual(ends.map((end) => ({ ...end, exitCode: 7, hungAfterMs: undefined })));
+    }),
+    20_000,
+  );
+
+  // On a machine where many others compute, a program gets a small share of a processor. Linux's `ps` told its time in whole seconds, which it then did not fill within the limit.
+  // @spec INV-DISPATCH-116
+  it.live("is left alone while it computes only a little at a time, as on a busy machine", () =>
+    Effect.gen(function* () {
+      const end = yield* ran("setInterval(()=>{const until=Date.now()+40;while(Date.now()<until);},400)", 5_000);
+      expect(end).toMatchObject({ exitCode: 7 });
+      expect(end?.hungAfterMs).toBeUndefined();
     }),
     20_000,
   );
@@ -87,4 +98,9 @@ it.live("a program that a workflow starts itself can be watched in the same way"
 
 it("reads the processor time as macOS and as Linux write it", () => {
   expect(["0:01.50", "165:28.24", "00:01:05", "2-03:00:01", "?"].map(cpuSeconds)).toEqual([1.5, 9928.24, 65, 183_601, Number.NaN]);
+});
+
+it("reads the processor time to a hundredth where Linux keeps it, whatever the program is called", () => {
+  const rest = "S 1 4242 4242 0 -1 4194304 500 0 0 0 37 5 900 900 20 0 11 0 100 1000000 250";
+  expect([`4242 (node) ${rest}`, `4242 (a (odd) name) ${rest}`, "gone"].map(cpuSecondsOfStat)).toEqual([0.42, 0.42, Number.NaN]);
 });

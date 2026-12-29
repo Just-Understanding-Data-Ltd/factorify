@@ -4,6 +4,7 @@
  * goes on for as long as its own time limit lets it.
  */
 import { execFile } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { Context, Duration, Effect, type Scope } from "effect";
 
 const DEFAULT_LIMIT_MS = 20 * 60_000;
@@ -30,6 +31,19 @@ export const cpuSeconds = (time: string): number => {
   return clock.split(":").reduce((sum, part) => sum * 60 + Number(part), 0) + Number(days) * 86_400;
 };
 
+/** Linux shows the time of a process in hundredths of a second, whatever its kernel counts in. */
+const TICKS_PER_SEC = 100;
+
+/** Seconds from `/proc/<pid>/stat` of Linux: what the process has computed, for itself and in the kernel. */
+export const cpuSecondsOfStat = (stat: string): number => {
+  // The name of the program stands in brackets and may hold spaces and brackets of its own. After it come its state, ten other fields, and the two times.
+  const fields = stat
+    .slice(stat.lastIndexOf(")") + 1)
+    .trim()
+    .split(" ");
+  return (Number(fields[11]) + Number(fields[12])) / TICKS_PER_SEC;
+};
+
 /** What to tell of a program that was stopped because it had hung. */
 export const hungFor = (ms: number): string => `was stopped because it had hung: for ${Duration.format(Duration.millis(ms))} it had printed nothing and computed nothing`;
 
@@ -53,6 +67,21 @@ const withProcesses = (use: (processes: ReadonlyArray<Process> | undefined) => v
   });
 };
 
+/**
+ * The `ps` of Linux tells the time of a process in whole seconds. A program that gets little of a busy machine needs longer
+ * than a short limit to fill one, and so looked as if it computed nothing. Linux itself knows the time to a hundredth.
+ */
+const computedBy = ({ pid, cpuSec }: Process): number => {
+  if (process.platform !== "linux") return cpuSec;
+  try {
+    const exact = cpuSecondsOfStat(readFileSync(`/proc/${pid}/stat`, "utf8"));
+    return Number.isNaN(exact) ? cpuSec : exact;
+  } catch {
+    // It has ended since `ps` saw it.
+    return cpuSec;
+  }
+};
+
 /** A program with all that it started and that started in turn, also in groups of their own. */
 const familyOf = (pid: number, processes: ReadonlyArray<Process>): ReadonlyMap<number, number> => {
   const children = new Map<number, Array<Process>>();
@@ -61,7 +90,7 @@ const familyOf = (pid: number, processes: ReadonlyArray<Process>): ReadonlyMap<n
   const waiting = processes.filter((each) => each.pid === pid || each.group === pid);
   for (let next = waiting.pop(); next !== undefined; next = waiting.pop()) {
     if (family.has(next.pid)) continue;
-    family.set(next.pid, next.cpuSec);
+    family.set(next.pid, computedBy(next));
     waiting.push(...(children.get(next.pid) ?? []));
   }
   return family;
