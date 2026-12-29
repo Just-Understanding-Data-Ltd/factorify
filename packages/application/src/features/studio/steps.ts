@@ -4,6 +4,8 @@ import { type CalendarDays, countDays, daysAround, moveDay } from "../../platfor
 
 export const STEP_UNITS = ["hour", "day", "week", "month"] as const;
 export type StepUnit = (typeof STEP_UNITS)[number];
+/** The steps that throughput is told in. */
+export const THROUGHPUT_UNITS = ["hour", "day"] as const satisfies ReadonlyArray<StepUnit>;
 
 /** The instants at which a step begins, and at which the next one does. */
 export interface Step {

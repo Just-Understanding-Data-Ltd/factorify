@@ -6,6 +6,7 @@ export * from "./instrumentation-schema";
 export { artifactUrl } from "./published-file";
 export * from "./run-answers-schema";
 export * from "./run-outcomes";
+export { RunFailuresSchema, RunFlowSchema, StepTimeSchema, WaitingNowSchema } from "./run-flow";
 export * from "./run-requests";
 export * from "./run-row-schemas";
 export * from "./run-status";

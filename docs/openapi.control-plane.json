@@ -18046,6 +18046,1177 @@
         ],
         "additionalProperties": true
       },
+      "AnalyticsThroughputOutput": {
+        "type": "object",
+        "properties": {
+          "by": {
+            "type": "string",
+            "enum": [
+              "hour",
+              "day"
+            ]
+          },
+          "until": {
+            "type": "string"
+          },
+          "all": {
+            "type": "object",
+            "properties": {
+              "now": {
+                "type": "object",
+                "properties": {
+                  "queued": {
+                    "type": "number"
+                  },
+                  "running": {
+                    "type": "number"
+                  },
+                  "asleep": {
+                    "type": "number"
+                  },
+                  "waitingForPerson": {
+                    "type": "number"
+                  },
+                  "longestQueuedSince": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "queued",
+                  "running",
+                  "asleep",
+                  "waitingForPerson",
+                  "longestQueuedSince"
+                ],
+                "additionalProperties": true
+              },
+              "range": {
+                "type": "object",
+                "properties": {
+                  "started": {
+                    "type": "number"
+                  },
+                  "finished": {
+                    "type": "number"
+                  },
+                  "finishedPerHour": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "passed": {
+                    "type": "number"
+                  },
+                  "failed": {
+                    "type": "number"
+                  },
+                  "calledOff": {
+                    "type": "number"
+                  },
+                  "took": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "count": {
+                            "type": "number"
+                          },
+                          "medianMs": {
+                            "type": "number"
+                          },
+                          "p90Ms": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "count",
+                          "medianMs",
+                          "p90Ms"
+                        ],
+                        "additionalProperties": true
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "waited": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "count": {
+                            "type": "number"
+                          },
+                          "medianMs": {
+                            "type": "number"
+                          },
+                          "p90Ms": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "count",
+                          "medianMs",
+                          "p90Ms"
+                        ],
+                        "additionalProperties": true
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "steps": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "start": {
+                          "type": "string"
+                        },
+                        "started": {
+                          "type": "number"
+                        },
+                        "finished": {
+                          "type": "number"
+                        },
+                        "finishedPerHour": {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "passed": {
+                          "type": "number"
+                        },
+                        "failed": {
+                          "type": "number"
+                        },
+                        "calledOff": {
+                          "type": "number"
+                        },
+                        "took": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "count": {
+                                  "type": "number"
+                                },
+                                "medianMs": {
+                                  "type": "number"
+                                },
+                                "p90Ms": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "count",
+                                "medianMs",
+                                "p90Ms"
+                              ],
+                              "additionalProperties": true
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "waited": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "count": {
+                                  "type": "number"
+                                },
+                                "medianMs": {
+                                  "type": "number"
+                                },
+                                "p90Ms": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "count",
+                                "medianMs",
+                                "p90Ms"
+                              ],
+                              "additionalProperties": true
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "start",
+                        "started",
+                        "finished",
+                        "finishedPerHour",
+                        "passed",
+                        "failed",
+                        "calledOff",
+                        "took",
+                        "waited"
+                      ],
+                      "additionalProperties": true
+                    }
+                  },
+                  "end": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "started",
+                  "finished",
+                  "finishedPerHour",
+                  "passed",
+                  "failed",
+                  "calledOff",
+                  "took",
+                  "waited",
+                  "steps",
+                  "end"
+                ],
+                "additionalProperties": true
+              },
+              "compared": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "started": {
+                        "type": "number"
+                      },
+                      "finished": {
+                        "type": "number"
+                      },
+                      "finishedPerHour": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "passed": {
+                        "type": "number"
+                      },
+                      "failed": {
+                        "type": "number"
+                      },
+                      "calledOff": {
+                        "type": "number"
+                      },
+                      "took": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "count": {
+                                "type": "number"
+                              },
+                              "medianMs": {
+                                "type": "number"
+                              },
+                              "p90Ms": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "count",
+                              "medianMs",
+                              "p90Ms"
+                            ],
+                            "additionalProperties": true
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "waited": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "count": {
+                                "type": "number"
+                              },
+                              "medianMs": {
+                                "type": "number"
+                              },
+                              "p90Ms": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "count",
+                              "medianMs",
+                              "p90Ms"
+                            ],
+                            "additionalProperties": true
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "steps": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "start": {
+                              "type": "string"
+                            },
+                            "started": {
+                              "type": "number"
+                            },
+                            "finished": {
+                              "type": "number"
+                            },
+                            "finishedPerHour": {
+                              "anyOf": [
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "passed": {
+                              "type": "number"
+                            },
+                            "failed": {
+                              "type": "number"
+                            },
+                            "calledOff": {
+                              "type": "number"
+                            },
+                            "took": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "count": {
+                                      "type": "number"
+                                    },
+                                    "medianMs": {
+                                      "type": "number"
+                                    },
+                                    "p90Ms": {
+                                      "type": "number"
+                                    }
+                                  },
+                                  "required": [
+                                    "count",
+                                    "medianMs",
+                                    "p90Ms"
+                                  ],
+                                  "additionalProperties": true
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "waited": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "count": {
+                                      "type": "number"
+                                    },
+                                    "medianMs": {
+                                      "type": "number"
+                                    },
+                                    "p90Ms": {
+                                      "type": "number"
+                                    }
+                                  },
+                                  "required": [
+                                    "count",
+                                    "medianMs",
+                                    "p90Ms"
+                                  ],
+                                  "additionalProperties": true
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "start",
+                            "started",
+                            "finished",
+                            "finishedPerHour",
+                            "passed",
+                            "failed",
+                            "calledOff",
+                            "took",
+                            "waited"
+                          ],
+                          "additionalProperties": true
+                        }
+                      },
+                      "end": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "started",
+                      "finished",
+                      "finishedPerHour",
+                      "passed",
+                      "failed",
+                      "calledOff",
+                      "took",
+                      "waited",
+                      "steps",
+                      "end"
+                    ],
+                    "additionalProperties": true
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "now",
+              "range",
+              "compared"
+            ],
+            "additionalProperties": true
+          },
+          "factories": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "factoryId": {
+                  "type": "string"
+                },
+                "now": {
+                  "type": "object",
+                  "properties": {
+                    "queued": {
+                      "type": "number"
+                    },
+                    "running": {
+                      "type": "number"
+                    },
+                    "asleep": {
+                      "type": "number"
+                    },
+                    "waitingForPerson": {
+                      "type": "number"
+                    },
+                    "longestQueuedSince": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "queued",
+                    "running",
+                    "asleep",
+                    "waitingForPerson",
+                    "longestQueuedSince"
+                  ],
+                  "additionalProperties": true
+                },
+                "range": {
+                  "type": "object",
+                  "properties": {
+                    "started": {
+                      "type": "number"
+                    },
+                    "finished": {
+                      "type": "number"
+                    },
+                    "finishedPerHour": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "passed": {
+                      "type": "number"
+                    },
+                    "failed": {
+                      "type": "number"
+                    },
+                    "calledOff": {
+                      "type": "number"
+                    },
+                    "took": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "count": {
+                              "type": "number"
+                            },
+                            "medianMs": {
+                              "type": "number"
+                            },
+                            "p90Ms": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "count",
+                            "medianMs",
+                            "p90Ms"
+                          ],
+                          "additionalProperties": true
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "waited": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "count": {
+                              "type": "number"
+                            },
+                            "medianMs": {
+                              "type": "number"
+                            },
+                            "p90Ms": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "count",
+                            "medianMs",
+                            "p90Ms"
+                          ],
+                          "additionalProperties": true
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "steps": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "start": {
+                            "type": "string"
+                          },
+                          "started": {
+                            "type": "number"
+                          },
+                          "finished": {
+                            "type": "number"
+                          },
+                          "finishedPerHour": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "passed": {
+                            "type": "number"
+                          },
+                          "failed": {
+                            "type": "number"
+                          },
+                          "calledOff": {
+                            "type": "number"
+                          },
+                          "took": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "count": {
+                                    "type": "number"
+                                  },
+                                  "medianMs": {
+                                    "type": "number"
+                                  },
+                                  "p90Ms": {
+                                    "type": "number"
+                                  }
+                                },
+                                "required": [
+                                  "count",
+                                  "medianMs",
+                                  "p90Ms"
+                                ],
+                                "additionalProperties": true
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "waited": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "count": {
+                                    "type": "number"
+                                  },
+                                  "medianMs": {
+                                    "type": "number"
+                                  },
+                                  "p90Ms": {
+                                    "type": "number"
+                                  }
+                                },
+                                "required": [
+                                  "count",
+                                  "medianMs",
+                                  "p90Ms"
+                                ],
+                                "additionalProperties": true
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "start",
+                          "started",
+                          "finished",
+                          "finishedPerHour",
+                          "passed",
+                          "failed",
+                          "calledOff",
+                          "took",
+                          "waited"
+                        ],
+                        "additionalProperties": true
+                      }
+                    },
+                    "end": {
+                      "type": "string"
+                    },
+                    "workflowSteps": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "step": {
+                            "type": "string"
+                          },
+                          "ended": {
+                            "type": "number"
+                          },
+                          "failed": {
+                            "type": "number"
+                          },
+                          "took": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "count": {
+                                    "type": "number"
+                                  },
+                                  "medianMs": {
+                                    "type": "number"
+                                  },
+                                  "p90Ms": {
+                                    "type": "number"
+                                  }
+                                },
+                                "required": [
+                                  "count",
+                                  "medianMs",
+                                  "p90Ms"
+                                ],
+                                "additionalProperties": true
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "totalMs": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "step",
+                          "ended",
+                          "failed",
+                          "took",
+                          "totalMs"
+                        ],
+                        "additionalProperties": true
+                      }
+                    },
+                    "failures": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "step": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "ending": {
+                            "type": "string",
+                            "enum": [
+                              "failed",
+                              "rejected",
+                              "timed_out"
+                            ]
+                          },
+                          "cause": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "count": {
+                            "type": "number"
+                          },
+                          "lastAt": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "step",
+                          "ending",
+                          "cause",
+                          "count",
+                          "lastAt"
+                        ],
+                        "additionalProperties": true
+                      }
+                    }
+                  },
+                  "required": [
+                    "started",
+                    "finished",
+                    "finishedPerHour",
+                    "passed",
+                    "failed",
+                    "calledOff",
+                    "took",
+                    "waited",
+                    "steps",
+                    "end",
+                    "workflowSteps",
+                    "failures"
+                  ],
+                  "additionalProperties": true
+                },
+                "compared": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "started": {
+                          "type": "number"
+                        },
+                        "finished": {
+                          "type": "number"
+                        },
+                        "finishedPerHour": {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "passed": {
+                          "type": "number"
+                        },
+                        "failed": {
+                          "type": "number"
+                        },
+                        "calledOff": {
+                          "type": "number"
+                        },
+                        "took": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "count": {
+                                  "type": "number"
+                                },
+                                "medianMs": {
+                                  "type": "number"
+                                },
+                                "p90Ms": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "count",
+                                "medianMs",
+                                "p90Ms"
+                              ],
+                              "additionalProperties": true
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "waited": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "count": {
+                                  "type": "number"
+                                },
+                                "medianMs": {
+                                  "type": "number"
+                                },
+                                "p90Ms": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "count",
+                                "medianMs",
+                                "p90Ms"
+                              ],
+                              "additionalProperties": true
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "steps": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "start": {
+                                "type": "string"
+                              },
+                              "started": {
+                                "type": "number"
+                              },
+                              "finished": {
+                                "type": "number"
+                              },
+                              "finishedPerHour": {
+                                "anyOf": [
+                                  {
+                                    "type": "number"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "passed": {
+                                "type": "number"
+                              },
+                              "failed": {
+                                "type": "number"
+                              },
+                              "calledOff": {
+                                "type": "number"
+                              },
+                              "took": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "count": {
+                                        "type": "number"
+                                      },
+                                      "medianMs": {
+                                        "type": "number"
+                                      },
+                                      "p90Ms": {
+                                        "type": "number"
+                                      }
+                                    },
+                                    "required": [
+                                      "count",
+                                      "medianMs",
+                                      "p90Ms"
+                                    ],
+                                    "additionalProperties": true
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "waited": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "count": {
+                                        "type": "number"
+                                      },
+                                      "medianMs": {
+                                        "type": "number"
+                                      },
+                                      "p90Ms": {
+                                        "type": "number"
+                                      }
+                                    },
+                                    "required": [
+                                      "count",
+                                      "medianMs",
+                                      "p90Ms"
+                                    ],
+                                    "additionalProperties": true
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "start",
+                              "started",
+                              "finished",
+                              "finishedPerHour",
+                              "passed",
+                              "failed",
+                              "calledOff",
+                              "took",
+                              "waited"
+                            ],
+                            "additionalProperties": true
+                          }
+                        },
+                        "end": {
+                          "type": "string"
+                        },
+                        "workflowSteps": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "step": {
+                                "type": "string"
+                              },
+                              "ended": {
+                                "type": "number"
+                              },
+                              "failed": {
+                                "type": "number"
+                              },
+                              "took": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "count": {
+                                        "type": "number"
+                                      },
+                                      "medianMs": {
+                                        "type": "number"
+                                      },
+                                      "p90Ms": {
+                                        "type": "number"
+                                      }
+                                    },
+                                    "required": [
+                                      "count",
+                                      "medianMs",
+                                      "p90Ms"
+                                    ],
+                                    "additionalProperties": true
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "totalMs": {
+                                "anyOf": [
+                                  {
+                                    "type": "number"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "step",
+                              "ended",
+                              "failed",
+                              "took",
+                              "totalMs"
+                            ],
+                            "additionalProperties": true
+                          }
+                        },
+                        "failures": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "step": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "ending": {
+                                "type": "string",
+                                "enum": [
+                                  "failed",
+                                  "rejected",
+                                  "timed_out"
+                                ]
+                              },
+                              "cause": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "count": {
+                                "type": "number"
+                              },
+                              "lastAt": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "step",
+                              "ending",
+                              "cause",
+                              "count",
+                              "lastAt"
+                            ],
+                            "additionalProperties": true
+                          }
+                        }
+                      },
+                      "required": [
+                        "started",
+                        "finished",
+                        "finishedPerHour",
+                        "passed",
+                        "failed",
+                        "calledOff",
+                        "took",
+                        "waited",
+                        "steps",
+                        "end",
+                        "workflowSteps",
+                        "failures"
+                      ],
+                      "additionalProperties": true
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "factoryId",
+                "now",
+                "range",
+                "compared"
+              ],
+              "additionalProperties": true
+            }
+          }
+        },
+        "required": [
+          "by",
+          "until",
+          "all",
+          "factories"
+        ],
+        "additionalProperties": true
+      },
       "AuditListOutput": {
         "type": "object",
         "properties": {
@@ -30442,6 +31613,110 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AnalyticsOutcomesOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          }
+        }
+      }
+    },
+    "/v1/analytics/throughput": {
+      "get": {
+        "tags": [
+          "Sessions, Bandits & Admin"
+        ],
+        "summary": "Read how much work went through each factory in a range of days, and through all together: runs started, finished, passed and failed, how long a run took and waited, each step of the workflow, and what waits now.",
+        "description": "For every hour of up to 7 days or every day of up to 92, also one in which nothing happened. Without `by`, hours for one or two days and days for more. A run counts in the step in which it happened: it is started where a worker first took it up, and finished, passed or failed where that was, with the whole time it took. A run that was reopened and made again counts each time. Work that waits for a person is `finished` and not `passed`, and the time a person takes is in neither `took` nor `waited`. A run that another run started counts for its own factory. Factorify's own factories are left out. A time is in milliseconds, and null where nobody recorded it: never 0. `compareFrom` and `compareTo` name other days to hold the range against, as in `analytics.outcomes`: while the range is not over, the figures of `compared` stop as far into those days as `until` is into the range, and its steps are whole. To see which factory became slower or fails more, hold `took`, `failed`, `workflowSteps` and `failures` of `range` against those of `compared`, and read in `steps` since when. What the runs cost is in `economics.get`, their scores in `analytics.outcomes`, and how busy the machines and queues are in `queues.saturation`. For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "The first day, such as 2026-12-17. By default the last day, so that one day is read.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "description": "The last day.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "timeZone",
+            "in": "query",
+            "required": true,
+            "description": "Where the days begin and end, such as Europe/London.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "by",
+            "in": "query",
+            "required": false,
+            "description": "How long a step is: hour or day.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "compareFrom",
+            "in": "query",
+            "required": false,
+            "description": "The first of the days to compare with.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "compareTo",
+            "in": "query",
+            "required": false,
+            "description": "The last of them.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "factoryId",
+            "in": "query",
+            "required": false,
+            "description": "Only this factory.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyticsThroughputOutput"
                 }
               }
             }

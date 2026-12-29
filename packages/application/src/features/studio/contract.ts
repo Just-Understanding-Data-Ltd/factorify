@@ -1,11 +1,11 @@
 import { Schema, Struct } from "effect";
 import { AlertSchema, AuditLogRowSchema } from "@domains/audit/api";
-import { RunOutcomesSchema } from "@domains/factory-runs/api";
+import { RunFailuresSchema, RunFlowSchema, RunOutcomesSchema, StepTimeSchema, WaitingNowSchema } from "@domains/factory-runs/api";
 import { SpendSummarySchema } from "@domains/spend/api";
 import { ConfigWarningSchema, FactorifyConfigSchema } from "@factorify/config/schema";
 import { calendarDay, CalendarDaySchema } from "../../platform/calendar";
-import { contract, PageEndFields, QueryCursor, QueryPageSize, WRITE_IDEMPOTENT } from "../../platform/contract";
-import { STEP_UNITS } from "./steps";
+import { contract, PageEndFields, QueryCursor, QueryPageSize, QueryText, WRITE_IDEMPOTENT } from "../../platform/contract";
+import { STEP_UNITS, THROUGHPUT_UNITS } from "./steps";
 
 export const getConfig = contract({
   id: "config.get",
@@ -98,6 +98,66 @@ export const getOutcomes = contract({
   }),
 });
 
+/** What went through in a time: in all, and in each of its steps, also one in which nothing happened. */
+const FlowPeriodSchema = Schema.Struct({
+  ...RunFlowSchema.fields,
+  steps: Schema.Array(Schema.Struct({ start: Schema.String, ...RunFlowSchema.fields })),
+  /** When its last step ends. */
+  end: Schema.String,
+});
+
+const FactoryFlowPeriodSchema = Schema.Struct({
+  ...FlowPeriodSchema.fields,
+  /** The steps of the factory's workflow whose tries ended in that time, the one that took the most time of all first. */
+  workflowSteps: Schema.Array(StepTimeSchema),
+  /** The runs in `failed`, by the step they were at and by the cause, the most frequent first. At most 50 kinds. */
+  failures: Schema.Array(RunFailuresSchema),
+});
+
+const flowOf = <Period extends Schema.Top>(period: Period) =>
+  Schema.Struct({
+    /** As it is when it is asked, whatever days are asked about. */
+    now: WaitingNowSchema,
+    range: period,
+    /** The same for the days to compare with; null when none were named. */
+    compared: Schema.NullOr(period),
+  });
+
+export const getThroughput = contract({
+  id: "analytics.throughput",
+  summary: "Read how much work went through each factory in a range of days, and through all together: runs started, finished, passed and failed, how long a run took and waited, each step of the workflow, and what waits now.",
+  details:
+    "For every hour of up to 7 days or every day of up to 92, also one in which nothing happened. Without `by`, hours for one or two days and days for more. " +
+    "A run counts in the step in which it happened: it is started where a worker first took it up, and finished, passed or failed where that was, with the whole time it took. A run that was reopened and made again counts each time. " +
+    "Work that waits for a person is `finished` and not `passed`, and the time a person takes is in neither `took` nor `waited`. " +
+    "A run that another run started counts for its own factory. Factorify's own factories are left out. " +
+    "A time is in milliseconds, and null where nobody recorded it: never 0. " +
+    "`compareFrom` and `compareTo` name other days to hold the range against, as in `analytics.outcomes`: while the range is not over, the figures of `compared` stop as far into those days as `until` is into the range, and its steps are whole. " +
+    "To see which factory became slower or fails more, hold `took`, `failed`, `workflowSteps` and `failures` of `range` against those of `compared`, and read in `steps` since when. " +
+    "What the runs cost is in `economics.get`, their scores in `analytics.outcomes`, and how busy the machines and queues are in `queues.saturation`.",
+  auth: "tailscale-operator",
+  http: { method: "GET", path: "/v1/analytics/throughput" },
+  input: Schema.Struct({
+    from: Day("The first day, such as 2026-12-17. By default the last day, so that one day is read."),
+    to: calendarDay("The last day."),
+    timeZone: Schema.String.annotate({ description: "Where the days begin and end, such as Europe/London." }),
+    by: Schema.optional(Schema.Literals(THROUGHPUT_UNITS)).annotate({ description: "How long a step is: hour or day." }),
+    compareFrom: Day("The first of the days to compare with."),
+    compareTo: Day("The last of them."),
+    factoryId: QueryText("Only this factory."),
+  }),
+  output: Schema.Struct({
+    /** How long a step is. */
+    by: Schema.Literals(THROUGHPUT_UNITS),
+    /** Now, or the end of the range when it is over. */
+    until: Schema.String,
+    /** All factories together, or the one that was asked for. */
+    all: flowOf(FlowPeriodSchema),
+    /** Every factory that has a run which is not over, or of which something was recorded in the range or the days to compare with, by its id. */
+    factories: Schema.Array(Schema.Struct({ factoryId: Schema.String, ...flowOf(FactoryFlowPeriodSchema).fields })),
+  }),
+});
+
 export const listAudit = contract({
   id: "audit.list",
   summary: "Page through the audit log, newest first, by keyset cursor.",
@@ -146,4 +206,4 @@ export const acknowledgeAllAlerts = contract({
   effects: WRITE_IDEMPOTENT,
 });
 
-export const contracts = [getConfig, getRuntimeMetrics, getAnalytics, getOutcomes, listAudit, getSpend, listAlerts, acknowledgeAlert, acknowledgeAllAlerts] as const;
+export const contracts = [getConfig, getRuntimeMetrics, getAnalytics, getOutcomes, getThroughput, listAudit, getSpend, listAlerts, acknowledgeAlert, acknowledgeAllAlerts] as const;
