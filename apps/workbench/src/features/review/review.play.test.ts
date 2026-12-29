@@ -42,6 +42,37 @@ it("goes through the runs that wait, each on the page of its factory", () => {
   );
 });
 
+it("goes through the runs of the workspace that is chosen, and keeps to it in the address", () => {
+  stubControlPlane([
+    { run: { id: "tides", title: "Tides", factoryId: "letters", workspaceId: "north" }, show: "The moon pulls the sea." },
+    { run: { id: "moons", title: "Moons", factoryId: "letters", workspaceId: "south" }, show: "Dear moon" },
+    { run: { id: "stars", title: "Stars", factoryId: "letters" }, show: "Dear stars" },
+  ]);
+  const workspace = Locator.attr("aria-label", "Workspace");
+  const badge = Locator.attr("title", "The workspace it belongs to");
+  return inWorkbench("/annotate", (play) =>
+    Effect.gen(function* () {
+      yield* play.expect(underReview).toHaveText(/Tides.*1 of 3/);
+      yield* play.expect(Locator.inside(underReview, badge)).toHaveText("Workspace north");
+      yield* play.expect(workspace).toHaveValue("");
+
+      yield* play.change(workspace, "south");
+      yield* play.expect(underReview).toHaveText(/Moons.*Workspace south.*1 of 1/);
+      yield* play.expect(button("Waiting for you (1)")).toExist();
+      expect(yield* Router.currentRoute(WorkbenchRoute)).toMatchObject({ _tag: "AnnotateRun", params: { runId: "moons" }, search: { workspace: "south" } });
+
+      // Nothing else of it waits once this one is decided, whatever waits elsewhere.
+      yield* play.click(button(/^Approve/));
+      yield* play.expect(button("Waiting for you (0)")).toExist();
+      yield* play.expect(workspace).toHaveValue("south");
+
+      yield* play.change(workspace, "");
+      yield* play.expect(underReview).toHaveText(/Tides.*1 of 2/);
+      expect((yield* Router.currentRoute(WorkbenchRoute)).search).not.toHaveProperty("workspace");
+    }),
+  );
+});
+
 const waiting = [
   { run: { id: "tides", title: "Tides", factoryId: "letters" }, review: { name: "approve", steps: ["research"] }, show: "The moon pulls the sea." },
   { run: { id: "moons", title: "Moons", factoryId: "letters" }, show: "Dear moon" },

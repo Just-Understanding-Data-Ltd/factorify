@@ -631,6 +631,28 @@ When this run ends before its child, the child is cancelled. With `parentClosePo
 
 A run that you resume goes on with the same child: the child tries again what failed, and its finished steps keep their values. One that a judge turned down has nothing to try again: resume that child from one of its steps first. A new child starts when you send the run back to a step before the child, when the child's input has changed, or when the child cannot go on, because its history was deleted or no worker has its version any more.
 
+## Workspaces
+
+One control plane can carry the work of several tenants, teams or projects. Say which one a run is for when you start it, as `workspaceId`: a name of your own, of 1 to 128 letters, digits and `. _ - : @`. Factorify gives it no meaning.
+
+```sh
+pnpm factorify queues push --factory note --workspace acme --file items.json
+pnpm factorify cp queues.push --queueId default \
+  --json '{"factoryId":"note","workspaceId":"acme","items":[{"title":"Tides","payloadJson":"{\"topic\":\"tides\"}"}]}'
+```
+
+- A run keeps its workspace for good. One that is started without a `workspaceId` belongs to none.
+- A schedule or a webhook with a `workspaceId` puts each run that it starts in it.
+- A child run belongs to the workspace of its parent. To put it in another, name it: `runChild("clip", clips, { title, input, workspaceId: "acme" })`, or `workspaceId` in `RunAs`.
+- A workflow reads its own as `run.workspaceId`, or `(yield* RunContext).workspaceId`. It is undefined for a run that belongs to none.
+- An item is a duplicate only of a run of the same workspace, so each workspace may run the same input once. Two results are set side by side only when both are of one workspace.
+
+Every list and figure takes `workspaceId`, and then has nothing of another workspace, and nothing of a run that belongs to none: `runs.list` with any `bucket`, `approvals.list`, `runs.reviews`, `analytics.get`, `analytics.outcomes`, `analytics.throughput` and `economics.get`. `pnpm factorify runs list --workspace acme` and `pnpm factorify review --workspace acme` do the same. `workspaces.list` says which workspaces there are, with how many runs each has and how many of them wait for a person.
+
+Once a run belongs to a workspace, the workbench's Workflows and Review pages have a list of the workspaces beside that of the factories. What you choose there stays in the address, and each run says which workspace it is of.
+
+A workspace keeps work apart, not people: whoever may call the control plane can ask for any of them. A program that serves several customers asks for each customer's own, and gives nobody the control plane itself.
+
 ## Files
 
 Commands and agents start in the run's folder. **Do not count on a file from an earlier step:** another worker starts with an empty folder. Make and publish a file in one step, and pass on its address:

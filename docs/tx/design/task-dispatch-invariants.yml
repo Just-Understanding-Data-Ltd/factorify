@@ -55,6 +55,8 @@ architecture: |
   - factory-runs/src: run-leases.ts (renewing and releasing a lease, and who may complete a run),
     run-inputs.ts (whether an input has run already), run-attempts.ts (one record for each attempt),
     retry-policy.ts (the backoff) and run-retention.ts (INV-DISPATCH-002 to 004, 009 to 011, 022, 024 to 026).
+    run-workspace.ts: the workspace that a run belongs to, and how a list asks for the runs of one
+    (INV-DISPATCH-118, 119).
   - agents/src: the conversations of a run's agents: agent-transcripts.ts (messages and stream items) and
     agent-sessions.ts (INV-DISPATCH-060, 063, 065). A trigger in the application layer's db/migrations.ts closes
     what an attempt left open (INV-DISPATCH-064).
@@ -591,6 +593,16 @@ invariants:
     enforcement: integration_test
     subsystem: stopping
     test_ref: apps/control-plane/src/program.e2e.test.ts
+  - id: INV-DISPATCH-118
+    rule: "When a run is started for a workspace, by a push, a file, a topic proposal, a schedule or a webhook, the control plane shall keep that workspace with the run, and it shall never change. A run that another run starts shall have the workspace of its parent, unless the start names another. A run that is started for none shall belong to none, and a name that cannot be one of a workspace shall start nothing."
+    enforcement: integration_test
+    subsystem: workspaces
+    test_ref: packages/domains/factory-runs/src/child-runs.test.ts
+  - id: INV-DISPATCH-119
+    rule: "When a list, a count, a figure or a check for a duplicate names a workspace, the control plane shall take only the runs of that workspace for it: none of another workspace, and none of a run that belongs to none. So the same input may be run once in each workspace, and two results are compared only when both are of one."
+    enforcement: integration_test
+    subsystem: workspaces
+    test_ref: packages/domains/factory-runs/src/run-workspace.test.ts
 
 failure_modes:
   - "A worker that a workflow's code has blocked does not hear a stop signal, and never came back by itself. It now ends itself after ten minutes (INV-DISPATCH-117). The other runs it held lose a try each time (INV-DISPATCH-059)."

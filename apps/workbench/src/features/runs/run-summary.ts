@@ -106,6 +106,7 @@ export const runFacts = (
     modelsOf(agents),
     fallbackOf(answers),
     { label: "Factory", value: factoryName ?? run.factory_id },
+    run.workspace_id ? { label: "Workspace", value: run.workspace_id } : null,
     began === null ? { label: "Queued", value: fmtDateTime(run.created_at) } : { label: "Started", value: fmtDateTime(began) },
     ...fields.map(({ label, jsonPath }): RunFact | null => {
       const value = readJsonPath(manifest, jsonPath) ?? null;

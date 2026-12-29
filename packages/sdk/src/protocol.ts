@@ -53,6 +53,17 @@ export const EntryNameSchema = Schema.String.pipe(
   Schema.check(Schema.isPattern(/^[A-Za-z0-9](?:[A-Za-z0-9 ._\-/#:@+=,]{0,118}[A-Za-z0-9._\-/#:@+=,])?$/)),
 );
 
+/** What a workspace id has, in words. */
+export const WORKSPACE_ID_HAS = "1 to 128 letters, digits and . _ - : @";
+
+/**
+ * The workspace that a run belongs to: the caller's own name for a tenant, a team or a project. Factorify gives it no
+ * meaning: it keeps it with the run, hands it to the run's workflow and lists by it. A run without one belongs to none.
+ */
+export const WorkspaceIdSchema = Schema.String.pipe(
+  Schema.check(Schema.isPattern(/^[A-Za-z0-9._:@-]{1,128}$/, { message: `A workspace id has ${WORKSPACE_ID_HAS}` })),
+);
+
 /** What a step failed with whose last attempt was lost with its worker. */
 export const WORKER_LOST = "worker_lost";
 
@@ -328,6 +339,8 @@ export const OpenRunSchema = Schema.Struct({
   /** The rubric's criteria, as the JSON text its factory gave. */
   rubric: Schema.optional(Schema.String),
   passMark: Schema.Finite,
+  /** The workspace that the run belongs to. Absent when it belongs to none, and from an older control plane. */
+  workspaceId: Schema.optional(Schema.String),
   /** Every finished entry, in the order they finished. */
   finished: Schema.Array(Schema.Struct({ name: Schema.String, kind: EntryKindSchema, outcome: EntryOutcomeSchema })),
   /** What the run was last sent back with. For workers that do not read it from the answer to a step's start. */
@@ -583,6 +596,8 @@ export const WaitSchema = Schema.Union([
     armId: Schema.optional(Schema.String),
     /** By the control plane's settings when absent. */
     parentClosePolicy: Schema.optional(Schema.Literals(PARENT_CLOSE_POLICIES)),
+    /** The workspace of the child. That of its parent when absent. */
+    workspaceId: Schema.optional(Schema.String),
   }),
 ]);
 export type Wait = typeof WaitSchema.Type;
@@ -764,6 +779,8 @@ export const ReviewSubjectSchema = Schema.Struct({
     /** Its latest score, 0 to 100. */
     score: Schema.NullOr(Schema.Finite),
     createdAt: Schema.String,
+    /** The workspace that it belongs to. Absent when it belongs to none. */
+    workspaceId: Schema.optionalKey(Schema.String),
   }),
   /** The page the workflow asks for; null for the factory's own. */
   page: Schema.NullOr(Schema.String),

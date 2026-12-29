@@ -83,6 +83,7 @@ const toView = (db: ControlPlaneSqlite, row: WebhookTrigger): WebhookTriggerView
   createdAt: row.created_at,
   updatedAt: row.updated_at,
   obstacle: obstacleOf(db, row.factory_id, payloadMapOf(row)) ?? null,
+  workspaceId: row.workspace_id,
 });
 
 const selectTrigger = (db: ControlPlaneSqlite, id: string): WebhookTrigger | undefined =>
@@ -208,6 +209,7 @@ const ingestInTx = (
       payload: mapped,
       createdAt: now,
     }),
+    workspaceId: trigger.workspace_id,
     createdAt: now,
   });
 
@@ -261,6 +263,7 @@ export const makeWebhookTriggers = (db: ControlPlaneSqlite, cipher: SecretsCiphe
           idempotency_header: idempotencyHeader,
           filter_rules_json: JSON.stringify(input.filterRules ?? []),
           payload_map_json: JSON.stringify(input.payloadMap ?? []),
+          workspace_id: input.workspaceId ?? null,
           enabled: true,
           created_at: now,
           updated_at: now,
@@ -288,6 +291,8 @@ export const makeWebhookTriggers = (db: ControlPlaneSqlite, cipher: SecretsCiphe
           ...target,
           filter_rules_json: patch.filterRules ? JSON.stringify(patch.filterRules) : existing.filter_rules_json,
           payload_map_json: patch.payloadMap ? JSON.stringify(patch.payloadMap) : existing.payload_map_json,
+          // Null takes it away, and a patch that does not name it keeps it.
+          workspace_id: patch.workspaceId === undefined ? existing.workspace_id : patch.workspaceId,
           enabled: patch.enabled ?? existing.enabled,
           updated_at: new Date().toISOString(),
         })

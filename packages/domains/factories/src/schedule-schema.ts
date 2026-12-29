@@ -61,6 +61,8 @@ export const WorkflowScheduleViewSchema = Schema.Struct({
   /** Those of its runs that have not ended. */
   openRuns: Schema.optionalKey(Schema.Struct({ count: Schema.Finite, oldest: Schema.NullOr(ScheduledRunSchema) })),
   obstacle: Schema.optionalKey(Schema.NullOr(ScheduleObstacleSchema)),
+  /** The workspace that its runs belong to; null when they belong to none. */
+  workspace_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 export type WorkflowScheduleView = typeof WorkflowScheduleViewSchema.Type;
 

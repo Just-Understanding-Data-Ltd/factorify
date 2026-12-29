@@ -65,6 +65,8 @@ export interface MemoryRunOptions {
   readonly armId?: string;
   readonly rubric?: string;
   readonly passMark?: number;
+  /** The workspace that the run belongs to. None by default. */
+  readonly workspaceId?: string;
   /** Who approves the work: a person by default, as in `defineFactory`. */
   readonly approvalMode?: ApprovalMode;
   /** The score a review needs to pass by itself, as in `defineFactory`. */
@@ -281,6 +283,7 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
           armId: options.armId,
           rubric: options.rubric,
           passMark,
+          workspaceId: options.workspaceId,
           finished: inOrder().flatMap(({ name, kind, outcome }) => (outcome ? [{ name, kind, outcome }] : [])),
           feedback: feedback(),
         }),

@@ -272,7 +272,7 @@ export const testWorkflow = <I, O>(workflow: Workflow<I, O>, { layer, ...options
   });
 
 /** What a test of a factory says. The rest comes from the factory. */
-export interface FactoryTestOptions<I, ArmName extends string> extends TestHostOptions, OtherServices, Pick<MemoryRunOptions, "runId" | "title" | "maxAttempts"> {
+export interface FactoryTestOptions<I, ArmName extends string> extends TestHostOptions, OtherServices, Pick<MemoryRunOptions, "runId" | "title" | "maxAttempts" | "workspaceId"> {
   readonly input: I;
   /** The arm that the run tries. The first one by default. */
   readonly arm?: ArmName;
@@ -305,7 +305,7 @@ export const testFactory = <I, O, ArmName extends string>(
   });
 
 /** What a run has done, as `runs.entries` or `memoryRun` lists it. */
-export interface RunHistory extends Pick<MemoryRunOptions, "arm" | "rubric" | "passMark"> {
+export interface RunHistory extends Pick<MemoryRunOptions, "arm" | "rubric" | "passMark" | "workspaceId"> {
   readonly input: Schema.Json;
   readonly entries: ReadonlyArray<{
     readonly name: string;

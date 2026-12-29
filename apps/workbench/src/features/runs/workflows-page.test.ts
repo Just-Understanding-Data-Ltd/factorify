@@ -7,7 +7,7 @@ import { refresh } from "../../lib/queries";
 import { navigatePush, navigateReplace, openRun, reviewRun, WorkbenchRoute } from "../../lib/routes";
 import type { RunRow, RunsPageData } from "../../lib/types";
 import { button, choice, click, link, row } from "../../testing";
-import { armRow, banditsData, busy, factories, factoryRow, runRow, runsPage } from "../../testing/fixtures";
+import { armRow, banditsData, busy, factories, factoryRow, runRow, runsPage, workspaceRow } from "../../testing/fixtures";
 import { StartRun, StartRunEvents } from "./start-run";
 import { WorkflowsPage } from "./workflows-page";
 
@@ -21,9 +21,10 @@ const after = (seconds: number) => ({ _tag: "Ticked" as const, now: Date.parse("
 
 const listing = (...runs: ReadonlyArray<RunRow>): RunsPageData => ({ runs, nextCursor: null, hasMore: false, totalCount: runs.length });
 const arms = banditsData([armRow({ id: "arm_dry", slug: "dry-humour" })]);
+const workspaces = [workspaceRow("north"), workspaceRow("south")];
 
 const open = (props: Component.Props<typeof WorkflowsPage> = {}, page: RunsPageData = runsPage) =>
-  HtmlScene.start(WorkflowsPage, props).loaded("factories", factories).loaded("arms", arms).loaded("runs", page).subscription(CLOCK, after(0));
+  HtmlScene.start(WorkflowsPage, props).loaded("factories", factories).loaded("workspaces", workspaces).loaded("arms", arms).loaded("runs", page).subscription(CLOCK, after(0));
 
 const running = runRow({
   id: "run_1", title: "Tides", status: "running", current_stage: "voice", arm_id: "arm_dry", cost_millicents: 42_000,
@@ -39,6 +40,14 @@ describe("a run in the list", () => {
     open({}, listing(running))
       .expect(row("Tides")).toHaveText(/Articles.*dry-humour.*running.*Step 3 of 7: voice.*12 minutes ago.*11m 0s so far.*\$0\.42/)
       .expect(inside(row("Tides"), Locator.attr("datetime", "2026-12-21T07:48:00Z"))).toHaveAttribute("title", /Dec.*21/);
+  });
+
+  it("says which workspace it belongs to, beside its factory, and nothing of it when it belongs to none", () => {
+    const badge = Locator.attr("title", "The workspace it belongs to");
+    open({}, listing(runRow({ title: "Tides", workspace_id: "north" }), runRow({ id: "run_2", title: "Moons" }), runRow({ id: "run_3", title: "Stars", workspace_id: null })))
+      .expect(inside(row("Tides"), badge)).toHaveText("Workspace north")
+      .expect(row("Tides")).toHaveText(/Articles\s*Workspace north/)
+      .expect(badge).toHaveCount(1);
   });
 
   it("says nothing of time or money before it has begun, only since when it is queued", () => {
@@ -85,7 +94,8 @@ describe("a run in the list", () => {
 });
 
 describe("the filters", () => {
-  const filters = { factory: "articles", status: "failed", q: "tide", rootsOnly: "true" };
+  const filters = { factory: "articles", workspace: "north", status: "failed", q: "tide", rootsOnly: "true" };
+  const workspace = Locator.attr("aria-label", "Workspace");
   const ordered = { ...filters, sort: "run", dir: "asc" };
   const later = { ...ordered, cursor: "c1" };
   const goesTo = (search: Component.Props<typeof WorkflowsPage>) => navigatePush(Workflows({ search }));
@@ -93,11 +103,28 @@ describe("the filters", () => {
   it("keep each other and the order when one changes, and start again at the first page", () => {
     open(later).change(choice("clips"), "clips").expectHas(goesTo({ ...ordered, factory: "clips" }));
     open(later).change(choice("passed"), "passed").expectHas(goesTo({ ...ordered, status: "passed" }));
+    open(later).change(workspace, "south").expectHas(goesTo({ ...ordered, workspace: "south" }));
+    const { workspace: _north, ...everywhere } = ordered;
+    open(later).change(workspace, "").expectHas(goesTo(everywhere));
     open(later).click(button(/^Waiting for you/)).expectHas(goesTo({ ...ordered, status: "waiting-human-review" }));
     open(later).type(placeholder("Search by title, step or id"), " moon ").expectHas(navigateReplace(Workflows({ search: { ...ordered, q: " moon " } })));
     const { rootsOnly: _, ...withChildren } = ordered;
     open(later).click(role("switch")).expectHas(goesTo(withChildren));
     open(withChildren).click(role("switch")).expectHas(goesTo(ordered));
+  });
+
+  it("ask for the runs of the workspace that is chosen, of those that runs belong to", () => {
+    const asked = (props: Component.Props<typeof WorkflowsPage>) => open(props).queryInfo.find(({ name }) => name === "runs")?.args;
+    expect(asked({ workspace: "north", factory: "articles" })).toMatchObject({ workspaceId: "north", factoryId: "articles" });
+    expect(asked({})).toMatchObject({ workspaceId: undefined });
+    open({ workspace: "north" })
+      .expect(workspace).toHaveValue("north")
+      .expect(inside(workspace, Locator.tag("option"))).toHaveCount(3)
+      .expect(inside(workspace, Locator.attr("value", ""))).toHaveText("All workspaces");
+    // Where no run belongs to one, there is nothing to choose.
+    open().loaded("workspaces", []).expect(workspace).toBeAbsent();
+    open({}, listing()).loaded("workspaces", []).expect(text("No runs yet")).toExist();
+    open({ workspace: "north" }, listing()).expect(text("No run matches these filters")).toExist();
   });
 
   it("show how many runs stand how, one click away, and which one is on", () => {
@@ -134,7 +161,7 @@ describe("starting a run", () => {
   const ready = [factoryRow("articles", { name: "Articles", workflow_name: "article", workflow_version: 1 })];
   const start = button("Start a run");
   const openWith = (page: RunsPageData, props: Component.Props<typeof WorkflowsPage> = {}) =>
-    HtmlScene.start(WorkflowsPage, props).loaded("factories", ready).loaded("arms", arms).loaded("runs", page).subscription(CLOCK, after(0));
+    HtmlScene.start(WorkflowsPage, props).loaded("factories", ready).loaded("workspaces", workspaces).loaded("arms", arms).loaded("runs", page).subscription(CLOCK, after(0));
   const forms = (scene: ReturnType<typeof openWith>) => Scene.children(scene.view, StartRun).map(({ props }) => props);
 
   it("opens a form for the factory in view, or else that of the newest run, until that is left", () => {
@@ -142,6 +169,10 @@ describe("starting a run", () => {
     const opened = openWith(listing(waiting, running)).click(start);
     expect(forms(opened)).toEqual([{ factoryId: "clips" }]);
     expect(forms(opened.childEmit(StartRun, StartRunEvents.Closed()).expectNone())).toEqual([]);
+  });
+
+  it("starts it in the workspace whose runs are in view", () => {
+    expect(forms(openWith(listing(waiting, running), { factory: "articles", workspace: "north" }).click(start))).toEqual([{ factoryId: "articles", workspaceId: "north" }]);
   });
 
   it("is offered once there is a factory to start one of, on an empty list too", () => {
@@ -216,7 +247,7 @@ describe("a list that is live", () => {
   it("keeps the last rows when they can't be read again, and says from when they are", () => {
     const failed = open({}, listing(older)).loadFailed("runs", busy);
     failed.expect(row("Tides")).toExist().expect(role("status")).toHaveText(/Not up to date/).click(button("Try again")).expectExact(refresh("workflows"));
-    const never = HtmlScene.start(WorkflowsPage, {}).loaded("factories", factories).loaded("arms", arms).loadFailed("runs", busy);
+    const never = HtmlScene.start(WorkflowsPage, {}).loaded("factories", factories).loaded("workspaces", workspaces).loaded("arms", arms).loadFailed("runs", busy);
     never.expect(text("The runs can't be read")).toExist().click(button("Try again")).expectHas(refresh("workflows"));
   });
 });

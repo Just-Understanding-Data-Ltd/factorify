@@ -1,6 +1,6 @@
 import { QueueSaturationReportSchema, QueueSchema } from "@domains/queues/api";
 import { Schema } from "effect";
-import { MAX_BATCH_ITEMS, QueueCreateInputSchema, QueuePushBodySchema, TopicProposalInputSchema } from "../../platform/schemas";
+import { MAX_BATCH_ITEMS, QueueCreateInputSchema, QueuePushBodySchema, RunWorkspace, TopicProposalInputSchema } from "../../platform/schemas";
 import { contract, QueryText, QueryWholeNumber, SPENDS, WRITE } from "../../platform/contract";
 
 const QueueIdInput = Schema.Struct({ queueId: Schema.String });
@@ -56,12 +56,12 @@ export const createQueue = contract({
 export const pushToQueue = contract({
   id: "queues.push",
   summary: `Push a batch of up to ${MAX_BATCH_ITEMS} items onto a queue as new runs of a factory.`,
-  details: "An item is skipped when a run of the factory had the same title and input, and `duplicateRunIds` names that run. A run that failed, timed out, was cancelled or was terminated does not count, so its input can be pushed again. One input that the factory cannot take refuses the whole batch: `input` of factories.get says what it takes.",
+  details: "An item is skipped when a run of the factory had the same title and input, and `duplicateRunIds` names that run. A run that failed, timed out, was cancelled or was terminated does not count, so its input can be pushed again. One input that the factory cannot take refuses the whole batch: `input` of factories.get says what it takes. With `workspaceId` the runs belong to that workspace, and only its own runs count as duplicates.",
   auth: "tailscale-operator",
   http: {
     method: "POST",
     path: "/v1/queues/:queueId/push",
-    otherStatuses: { 409: "A `runId` exists already with another factory, title, input or arm. Nothing was queued" },
+    otherStatuses: { 409: "A `runId` exists already with another factory, title, input, arm or workspace. Nothing was queued" },
   },
   input: Schema.Struct({ ...QueuePushBodySchema.fields, ...QueueIdInput.fields }),
   output: RunsPushed,
@@ -80,6 +80,7 @@ export const pushCsvToQueue = contract({
     csv: Schema.String.annotate({ contentMediaType: "text/csv" }),
     factoryId: Schema.String.annotate({ description: "The factory to make runs of." }),
     armId: QueryText("The arm the runs use. By default one is chosen for each run."),
+    workspaceId: RunWorkspace,
   }),
   output: RunsPushed,
   effects: SPENDS,

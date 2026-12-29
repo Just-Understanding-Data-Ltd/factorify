@@ -5,11 +5,12 @@ import { Clock, Effect } from "effect";
 import { type Command, misuse, printed, refuse } from "./command";
 import { doing, findRun, isOver, nameOf } from "./runs";
 
-const oneReview = ({ runId, title, factoryId, review, since, score, passMark, blockers, steps, goesBackTo }: WaitingReview, now: number): string => {
+const oneReview = ({ runId, title, factoryId, workspaceId, review, since, score, passMark, blockers, steps, goesBackTo }: WaitingReview, now: number): string => {
   const scored = score === null ? "Nothing scored it." : scoredText(score, passMark, blockers);
   const back = goesBackTo === null ? "" : ` Without --to it goes back to ${goesBackTo}.`;
+  const where = workspaceId === undefined || workspaceId === null ? factoryId : `${factoryId}, workspace ${workspaceId}`;
   return [
-    `${runId}  "${title}"  (${factoryId})`,
+    `${runId}  "${title}"  (${where})`,
     `  Has waited ${duration(now - Date.parse(since))} for "${review}". ${scored}`,
     steps.length === 0 ? "  There is no step to send it back to." : `  May go back to ${listed(steps)}.${back}`,
   ].join("\n");
@@ -17,17 +18,18 @@ const oneReview = ({ runId, title, factoryId, review, since, score, passMark, bl
 
 export const review: Command = {
   usage: [
-    "Usage: factorify review [--factory <id>] [--json]",
+    "Usage: factorify review [--factory <id>] [--workspace <id>] [--json]",
     "",
-    "Lists what waits for a person, the longest first.",
+    "Lists what waits for a person, the longest first. With --workspace, only the runs of that workspace.",
   ],
-  takes: { words: [0, 0], values: ["factory"], switches: ["json"] },
+  takes: { words: [0, 0], values: ["factory", "workspace"], switches: ["json"] },
   run: Effect.fnUntraced(function* ({ values, switches }, { plane }) {
-    const factoryId = values.get("factory");
-    const { text, value } = yield* plane.ask(cp.runs.listWaitingReviews, factoryId === undefined ? {} : { factoryId });
+    const [factoryId, workspaceId] = [values.get("factory"), values.get("workspace")];
+    const { text, value } = yield* plane.ask(cp.runs.listWaitingReviews, { ...(factoryId === undefined ? {} : { factoryId }), ...(workspaceId === undefined ? {} : { workspaceId }) });
     if (switches.has("json")) return printed(text);
     const { reviews } = value;
-    if (reviews.length === 0) return printed(`Nothing${factoryId === undefined ? "" : ` of "${factoryId}"`} waits for a person.`);
+    const of = [factoryId === undefined ? [] : [` of "${factoryId}"`], workspaceId === undefined ? [] : [` in workspace "${workspaceId}"`]].flat().join("");
+    if (reviews.length === 0) return printed(`Nothing${of} waits for a person.`);
     const now = yield* Clock.currentTimeMillis;
     const waits = `${counted(reviews.length, "run")} ${reviews.length === 1 ? "waits" : "wait"}`;
     const how = 'To decide: pnpm factorify approve <run>, reject <run>, or send-back <run> --note "what to change"';

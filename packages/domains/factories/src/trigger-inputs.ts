@@ -1,7 +1,17 @@
 /** What a person gives to create or change what starts runs by itself: a schedule or a webhook trigger. */
 import { Schema } from "effect";
 import { RunPayloadJsonSchema, RunPrioritySchema } from "@domains/factory-runs/api";
+import { WORKSPACE_ID_HAS, WorkspaceIdSchema } from "@factorify/sdk/protocol";
 import { WebhookFilterRuleSchema, WebhookPayloadMapEntrySchema } from "./webhook-trigger-schema";
+
+/** The workspace that the runs it starts belong to. */
+const StartsIn = Schema.optionalKey(WorkspaceIdSchema).annotate({
+  description: `The workspace that its runs belong to: a name of your own for a tenant, a team or a project, of ${WORKSPACE_ID_HAS}. Left out, they belong to none.`,
+});
+/** The same when it is changed: null takes the workspace away, so that its runs belong to none from then on. */
+const StartsInFromNowOn = Schema.optionalKey(Schema.NullOr(WorkspaceIdSchema)).annotate({
+  description: "The workspace that its runs belong to from now on. Null for none. The runs it has started keep theirs.",
+});
 
 /** The most runs that a schedule starts each time. */
 export const MAX_BATCH_SIZE = 50;
@@ -27,6 +37,7 @@ export const ScheduleCreateInputSchema = Schema.Struct({
   queueId: Schema.optional(Schema.String),
   armId: Schema.optional(Schema.String),
   cronExpr: Schema.String,
+  workspaceId: StartsIn,
   ...ScheduleOptions,
 });
 export type CreateScheduleInput = typeof ScheduleCreateInputSchema.Type;
@@ -38,6 +49,7 @@ export const ScheduleUpdateInputSchema = Schema.Struct({
   queueId: Schema.optional(Schema.String),
   armId: Schema.optional(Schema.String),
   cronExpr: Schema.optional(Schema.String),
+  workspaceId: StartsInFromNowOn,
   ...ScheduleOptions,
 });
 export type UpdateScheduleInput = typeof ScheduleUpdateInputSchema.Type;
@@ -47,6 +59,7 @@ export const WebhookCreateInputSchema = Schema.Struct({
   factoryId: Schema.String,
   queueId: Schema.optionalKey(Schema.String),
   armId: Schema.optionalKey(Schema.String),
+  workspaceId: StartsIn,
   signingSecret: Schema.optionalKey(Schema.String),
   signatureHeader: Schema.optionalKey(Schema.String),
   idempotencyHeader: Schema.optionalKey(Schema.String),
@@ -62,6 +75,7 @@ export const WebhookUpdateInputSchema = Schema.Struct({
   factoryId: Schema.optionalKey(Schema.String),
   queueId: Schema.optionalKey(Schema.String),
   armId: Schema.optionalKey(Schema.String),
+  workspaceId: StartsInFromNowOn,
   filterRules: Schema.optionalKey(Schema.Array(WebhookFilterRuleSchema)),
   payloadMap: Schema.optionalKey(Schema.Array(WebhookPayloadMapEntrySchema)),
 });

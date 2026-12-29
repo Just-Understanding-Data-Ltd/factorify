@@ -27,6 +27,8 @@ export type FactoryEventRow = RunHierarchy["events"][number];
 export type RunsPageData = AnswerOf<typeof cp.runTelemetry.listRuns>;
 /** A run as it is listed. */
 export type RunRow = RunsPageData["runs"][number];
+/** A workspace that runs belong to, with how many there are of them and how many wait. */
+export type WorkspaceRow = AnswerOf<typeof cp.runTelemetry.listWorkspaces>["workspaces"][number];
 
 export type BanditsPageData = AnswerOf<typeof cp.bandits.listBandits>;
 export type BanditArmRow = BanditsPageData["arms"][number];

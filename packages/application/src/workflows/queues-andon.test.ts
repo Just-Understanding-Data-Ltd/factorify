@@ -676,6 +676,58 @@ describe("pushBatch with explicit run ids", () => {
   }));
 });
 
+describe("pushing runs for a workspace", () => {
+  // @spec INV-DISPATCH-118
+  it.effect("puts every run of the push in it, says so when it tells of each, and leaves a push without one in none", () => Effect.gen(function* () {
+    const { deps, row, eventsOf } = yield* setup();
+    const items = ["a", "b"].map((title) => ({ title, payloadJson: "{}" }));
+    const { enqueued: north } = yield* deps.queueAndon.pushBatch("default", { factoryId: FACTORY, workspaceId: "north", items });
+    const { accepted } = yield* proposeUniqueTopics(deps, "default", { factoryId: FACTORY, workspaceId: "north", topics: [{ title: "a topic", payloadJson: "{}" }] });
+    const topic = accepted[0]?.runId ?? "";
+    const { enqueued: [free = ""] } = yield* deps.queueAndon.pushBatch("default", { factoryId: FACTORY, items: [{ title: "c", payloadJson: "{}" }] });
+    expect([...north, topic, free].map((runId) => row(runId)?.["workspace_id"])).toEqual(["north", "north", "north", null]);
+    expect(eventsOf(north[0] ?? "", "run_created")).toMatchObject([{ workspaceId: "north" }]);
+    expect(eventsOf(free, "run_created")[0]).not.toHaveProperty("workspaceId");
+  }));
+
+  // @spec INV-DISPATCH-119
+  it.effect("takes an input that another workspace has run, or none, for new work, and one of its own for a duplicate", () => Effect.gen(function* () {
+    const { deps, runCount } = yield* setup();
+    const pushTo = (workspaceId?: string) => deps.queueAndon.pushBatch("default", { factoryId: FACTORY, ...(workspaceId === undefined ? {} : { workspaceId }), items: [{ title: "Rivers", payloadJson: "{}" }] });
+    const { enqueued: [free = ""] } = yield* pushTo();
+    const { enqueued: [north = ""] } = yield* pushTo("north");
+    const { enqueued: [south = ""] } = yield* pushTo("south");
+    expect(new Set([free, north, south]).size).toBe(3);
+    expect(yield* pushTo("north")).toEqual({ enqueued: [], skippedDuplicates: 1, duplicateRunIds: [north] });
+    expect(yield* pushTo()).toEqual({ enqueued: [], skippedDuplicates: 1, duplicateRunIds: [free] });
+    const proposeTo = (workspaceId?: string) => proposeUniqueTopics(deps, "default", { factoryId: FACTORY, ...(workspaceId === undefined ? {} : { workspaceId }), topics: [{ title: "Rivers", payloadJson: "{}" }] });
+    expect(yield* proposeTo("south")).toMatchObject({ accepted: [], rejected: [{ existingRunId: south }] });
+    expect(yield* proposeTo("west")).toMatchObject({ accepted: [{ title: "Rivers" }], rejected: [] });
+    expect(runCount()).toBe(4);
+  }));
+
+  // @spec INV-DISPATCH-118
+  it.effect("refuses a run id that is taken in another workspace, since a run never moves", () => Effect.gen(function* () {
+    const { deps, row } = yield* setup();
+    const pushAs = (workspaceId?: string) => deps.queueAndon.pushBatch("default", { factoryId: FACTORY, ...(workspaceId === undefined ? {} : { workspaceId }), items: [{ runId: "r1", title: "r1", payloadJson: "{}" }] });
+    yield* pushAs("north");
+    expect(yield* pushAs("north")).toEqual({ enqueued: [], skippedDuplicates: 1, duplicateRunIds: ["r1"] });
+    for (const other of ["south", undefined]) {
+      const refusal = yield* Effect.flip(pushAs(other));
+      expect([refusal.code, refusal.message.includes('"r1"')], refusal.message).toEqual(["conflict", true]);
+    }
+    expect(row("r1")?.["workspace_id"]).toBe("north");
+  }));
+
+  it("is refused when the name cannot be one of a workspace", () => {
+    const decode = Schema.decodeUnknownExit(QueuePushBodySchema);
+    const body = (workspaceId: string) => ({ factoryId: FACTORY, workspaceId, items: [{ title: "a", payloadJson: "{}" }] });
+    expect(Exit.isSuccess(decode(body("team:42")))).toBe(true);
+    expect(Exit.isFailure(decode(body("two words")))).toBe(true);
+    expect(Exit.isFailure(decode(body("")))).toBe(true);
+  });
+});
+
 describe("pushing an input that has already run", () => {
   // @spec INV-DISPATCH-026
   it.effect("queues it again only when every earlier run of it ended without a result", () => Effect.gen(function* () {

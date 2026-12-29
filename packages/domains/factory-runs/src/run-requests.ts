@@ -1,6 +1,6 @@
 /** What is sent to a run from outside: a child to start, a signal, a decision, a remark, a number or a finding. */
 import { Schema } from "effect";
-import { ATTACHMENT_TYPES, MomentSchema, PARENT_CLOSE_POLICIES, RemarksSchema } from "@factorify/sdk/protocol";
+import { ATTACHMENT_TYPES, MomentSchema, PARENT_CLOSE_POLICIES, RemarksSchema, WorkspaceIdSchema } from "@factorify/sdk/protocol";
 import { RunPrioritySchema } from "./run-status";
 
 /**
@@ -23,6 +23,8 @@ export const ChildWorkflowSpawnInputSchema = Schema.Struct({
   /** What the child does when this parent closes first; config [runs] parent_close_policy when absent. */
   parentClosePolicy: Schema.optional(Schema.Literals(PARENT_CLOSE_POLICIES)),
   executionTimeoutSec: ExecutionTimeoutSecSchema,
+  /** The workspace of the child; that of its parent when absent. */
+  workspaceId: Schema.optional(WorkspaceIdSchema),
 });
 export type ChildWorkflowSpawnInput = typeof ChildWorkflowSpawnInputSchema.Type;
 

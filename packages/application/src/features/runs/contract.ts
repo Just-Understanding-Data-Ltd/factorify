@@ -1,11 +1,11 @@
 import { AgentMessageSchema, AgentSessionSchema, AgentStreamItemSchema } from "@domains/agents/api";
 import { WorkflowDetailViewConfigSchema } from "@domains/factories/api";
 import {
-  ApprovalGateSchema,
   AttachmentRefSchema,
   ChildWorkflowNodeSchema,
   ChildWorkflowSpawnInputSchema,
   FactoryEventRowSchema,
+  PendingApprovalSchema,
   PlannedAgentSchema,
   RUN_STATUSES,
   RunActivitySchema,
@@ -20,7 +20,7 @@ import { Schema } from "effect";
 import { ReviewSubjectSchema, RunEntrySchema } from "@factorify/sdk/protocol";
 import { RunDiagnosisSchema, WaitingReviewsSchema } from "../../platform/schemas-diagnosis";
 import { RunControlInputSchema, RunFields, RunResumeInputSchema } from "../../platform/schemas-execution";
-import { contract, DELETE, QueryFlag, QueryText, QueryWholeNumber, RunIdInput, SPENDS } from "../../platform/contract";
+import { contract, DELETE, QueryFlag, QueryText, QueryWholeNumber, QueryWorkspace, RunIdInput, SPENDS } from "../../platform/contract";
 
 const RunWithPassMarkSchema = Schema.Struct({ ...RunFields, pass_threshold: Schema.Finite }).annotate({ identifier: "RunWithPassMark" });
 const Activities = Schema.Array(RunActivitySchema);
@@ -88,7 +88,7 @@ export const getRunHierarchy = contract({
     streamItems: Schema.Array(AgentStreamItemSchema),
     signals: Schema.Array(WorkflowSignalSchema),
     workflowViewConfig: Schema.toType(WorkflowDetailViewConfigSchema),
-    pendingApprovals: Schema.Array(ApprovalGateSchema),
+    pendingApprovals: Schema.Array(PendingApprovalSchema),
   }),
 });
 
@@ -127,14 +127,14 @@ export const listWaitingReviews = contract({
   summary: "List the runs that wait for a person to decide, the longest first, with their score and the steps each may be sent back to.",
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/reviews" },
-  input: Schema.Struct({ factoryId: QueryText("Only the runs of this factory.") }),
+  input: Schema.Struct({ factoryId: QueryText("Only the runs of this factory."), workspaceId: QueryWorkspace }),
   output: WaitingReviewsSchema,
 });
 
 export const spawnChildRun = contract({
   id: "runs.spawnChild",
   summary: "Spawn a sub-workflow run under a parent run's step.",
-  details: "Children go up to 8 levels deep. The same child again answers with the run there is, and creates nothing. An input that the child's factory cannot take is refused: `input` of factories.get says what it takes.",
+  details: "Children go up to 8 levels deep. The same child again answers with the run there is, and creates nothing. An input that the child's factory cannot take is refused: `input` of factories.get says what it takes. The child belongs to the workspace of its parent, unless `workspaceId` names another.",
   auth: "tailscale-operator",
   // The body's runId names the child, so the parent's path parameter has its own name.
   http: {

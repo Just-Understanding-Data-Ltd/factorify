@@ -16,6 +16,8 @@ export const EXTRA_COLUMNS: Readonly<Record<string, ReadonlyArray<readonly [stri
     ["arm_reward", "REAL"],
     ["answered_by_json", "TEXT"],
     ["counted_arm_id", "TEXT"],
+    // The workspace that the run belongs to. Null: none.
+    ["workspace_id", "TEXT"],
   ],
   queues: [
     ["spend_cap_millicents", "INTEGER"],
@@ -99,6 +101,9 @@ export const EXTRA_COLUMNS: Readonly<Record<string, ReadonlyArray<readonly [stri
     ["limits_reported_at", "TEXT"],
   ],
   webhook_deliveries: [["signed_sha256", "TEXT"]],
+  // The workspace that the runs they start belong to. Null: none.
+  workflow_schedules: [["workspace_id", "TEXT"]],
+  webhook_triggers: [["workspace_id", "TEXT"]],
   // A sender's id for one send, so a retried send is answered with the first signal.
   workflow_signals: [["request_id", "TEXT"]],
 };

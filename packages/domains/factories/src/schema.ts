@@ -33,6 +33,8 @@ export const workflowSchedules = sqliteTable(
     last_error: text("last_error"),
     created_at: text("created_at").notNull(),
     updated_at: text("updated_at").notNull(),
+    /** The workspace that its runs belong to. Null when they belong to none. */
+    workspace_id: text("workspace_id"),
   },
   (t) => [index("idx_workflow_schedules_due").on(t.status, t.next_run_at)],
 );
@@ -56,6 +58,8 @@ export const webhookTriggers = sqliteTable("webhook_triggers", {
   last_delivery_at: text("last_delivery_at"),
   created_at: text("created_at").notNull(),
   updated_at: text("updated_at").notNull(),
+  /** The workspace that its runs belong to. Null when they belong to none. */
+  workspace_id: text("workspace_id"),
 });
 
 /** One row per accepted delivery key of a trigger, so a replayed delivery is recognised. */

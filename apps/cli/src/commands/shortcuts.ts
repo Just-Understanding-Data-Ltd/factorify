@@ -46,7 +46,7 @@ const push = (name: string, usage: string, isCsv: boolean): [string, Command] =>
   name,
   {
     usage: [`Usage: factorify ${name} ${usage}`],
-    takes: { words: [0, isCsv ? 3 : 0], values: ["file", "queue", "factory"], switches: [] },
+    takes: { words: [0, isCsv ? 3 : 0], values: ["file", "queue", "factory", "workspace"], switches: [] },
     run: Effect.fnUntraced(function* ({ words, values }, { plane }) {
       const left = [...words];
       const path = values.get("file") ?? left.shift();
@@ -54,19 +54,21 @@ const push = (name: string, usage: string, isCsv: boolean): [string, Command] =>
       const factoryId = values.get("factory") ?? left.shift();
       if (left.length > 0) return yield* misuse(`Unexpected argument: ${left.join(" ")}`);
       if (path === undefined || factoryId === undefined) return yield* misuse(MISSING);
+      const workspaceId = values.get("workspace");
+      const whose = workspaceId === undefined ? {} : { workspaceId };
 
       const fs = yield* FileSystem.FileSystem;
       const text = yield* fs.readFileString(path).pipe(Effect.mapError(({ message }) => misuse(`Failed to read ${path}: ${message}`)));
       if (isCsv || path.toLowerCase().endsWith(".csv")) {
-        return yield* relay(plane, plane.call(cp.queues.pushCsvToQueue, { queueId, csv: text, factoryId }, { "Content-Type": "text/csv" }));
+        return yield* relay(plane, plane.call(cp.queues.pushCsvToQueue, { queueId, csv: text, factoryId, ...whose }, { "Content-Type": "text/csv" }));
       }
       const held = Option.getOrUndefined(decodeJson(text));
       if (held === undefined) return yield* misuse(`Invalid JSON in ${path}`);
       if (held === null || typeof held !== "object") return yield* misuse(`JSON input in ${path} must be an array or object`);
-      // The option wins over a factoryId in the file. The client checks what the file holds against the
+      // An option wins over a factoryId or a workspaceId in the file. The client checks what the file holds against the
       // use case's input, so it goes through the untyped contract.
       const entry: UseCaseContract = cp.queues.pushToQueue;
-      return yield* relay(plane, plane.call(entry, { ...(Array.isArray(held) ? { items: held } : held), factoryId, queueId }));
+      return yield* relay(plane, plane.call(entry, { ...(Array.isArray(held) ? { items: held } : held), factoryId, queueId, ...whose }));
     }),
   },
 ];
@@ -89,16 +91,17 @@ export const SHORTCUTS: ReadonlyArray<[string, Command]> = [
   shortcut("health", cp.admin.checkHealth),
   shortcut("backup-db", cp.admin.backupDatabase),
   shortcut("queues list", cp.queues.listQueues),
-  push("queues push", "[--queue <id>] --factory <id> --file <items.json|items.csv>", false),
-  push("queues push-csv", "<file.csv> <queueId> <factoryId>", true),
+  push("queues push", "[--queue <id>] --factory <id> [--workspace <id>] --file <items.json|items.csv>", false),
+  push("queues push-csv", "<file.csv> <queueId> <factoryId> [--workspace <id>]", true),
   shortcut("queues pause", cp.queues.pauseQueue, queue),
   shortcut("queues resume", cp.queues.resumeQueue, queue),
   shortcut("queues drain", cp.queues.drainQueue, queue),
   // The answer has nextCursor: with --cursor it gives the next page.
   shortcut("runs list", cp.runTelemetry.listRuns, {
-    usage: "[--bucket human-approval] [--status <status>] [--factory <id>] [--order best] [--limit 25] [--cursor <nextCursor>]",
-    options: { bucket: "bucket", status: "status", factory: "factoryId", order: "order", cursor: "cursor", limit: "limit" },
+    usage: "[--bucket human-approval] [--status <status>] [--factory <id>] [--workspace <id>] [--order best] [--limit 25] [--cursor <nextCursor>]",
+    options: { bucket: "bucket", status: "status", factory: "factoryId", workspace: "workspaceId", order: "order", cursor: "cursor", limit: "limit" },
   }),
+  shortcut("workspaces list", cp.runTelemetry.listWorkspaces, { usage: "[--limit 200]", options: { limit: "limit" } }),
   shortcut("runs show", cp.runs.getRun, { usage: "<runId>", words: ["runId"] }),
   shortcut("runs resume", cp.runs.resumeRun, { usage: "<runId> [--from <step>]", words: ["runId"], options: { from: "fromStage" }, fixed: { invalidateDownstream: true } }),
   shortcut("workers list", cp.workers.listWorkers),

@@ -36,6 +36,7 @@ it.effect("lists what waits for a person, the longest first, with the steps it m
       since: new Date(T0).toISOString(),
       steps: ["write"],
       goesBackTo: "write",
+      workspaceId: null,
     },
     {
       approvalId: two,
@@ -49,6 +50,7 @@ it.effect("lists what waits for a person, the longest first, with the steps it m
       since: new Date(T0 + 60_000).toISOString(),
       steps: [],
       goesBackTo: null,
+      workspaceId: null,
     },
   ]);
   expect((yield* reviews({ factoryId: "auto" })).map(({ runId }) => runId)).toEqual(["r2"]);

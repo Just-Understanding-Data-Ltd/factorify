@@ -8,6 +8,7 @@ import { CompareWith } from "@wb/features/review/components/compare-with";
 import { loading, notice, onItsPage } from "@wb/features/review/components/its-page";
 import { ReviewSettingsForm } from "@wb/features/review/components/review-settings-form";
 import { RunComparison } from "@wb/features/review/components/run-comparison";
+import { WorkspaceBadge } from "@wb/components/shared/factory-filter";
 import { OutOfDate, QueryView } from "@wb/components/shared/query-view";
 import { StatusBadge } from "@wb/components/shared/status-badge";
 import { Button } from "@wb/components/ui/button";
@@ -290,6 +291,7 @@ export const RunReview = Html.component({
           !compared && StatusBadge(h, run.status),
           h.h2.ref(Title).attr("tabindex", "-1").class("min-w-0 break-words text-sm font-medium outline-none").children(run.title),
           h.span.class("font-mono text-xs text-muted-foreground").children(run.factoryId),
+          run.workspaceId !== undefined && WorkspaceBadge(h, run.workspaceId),
           h.props.entry !== undefined && h.span.class("text-xs text-muted-foreground").children("Review ", h.span.class("font-mono").children(h.props.entry)),
         ),
         h.div.class("flex flex-wrap items-center gap-1.5").children(

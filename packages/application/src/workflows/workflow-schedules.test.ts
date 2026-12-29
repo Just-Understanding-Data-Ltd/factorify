@@ -66,6 +66,23 @@ const runCount = (db: SqliteDb, scheduleId: string): number =>
   );
 
 describe("workflow schedules on the control-plane database", () => {
+  // @spec INV-DISPATCH-118
+  it.effect("puts each run in the workspace that the schedule has when it fires, and the runs it has started keep theirs", () => Effect.gen(function* () {
+    const { db, repo, schedule, tick } = yield* openSchedules();
+    yield* schedule("sch_north", "2026-12-21T09:00:00.000Z", { cronExpr: "*/5 * * * *", workspaceId: "north", overlapPolicy: "allow" });
+    yield* schedule("sch_free", "2026-12-21T09:00:00.000Z", { cronExpr: "*/5 * * * *", overlapPolicy: "allow" });
+    expect(yield* repo.listSchedules()).toMatchObject([{ id: "sch_free", workspace_id: null }, { id: "sch_north", workspace_id: "north" }]);
+    yield* tick("2026-12-21T09:01:00.000Z");
+    // A change that says nothing of it keeps it, and null takes it away.
+    expect(yield* repo.updateSchedule("sch_north", { name: "Renamed" })).toMatchObject({ workspace_id: "north" });
+    expect(yield* repo.updateSchedule("sch_north", { workspaceId: null })).toMatchObject({ workspace_id: null });
+    expect(yield* repo.updateSchedule("sch_free", { workspaceId: "south" })).toMatchObject({ workspace_id: "south" });
+    for (const id of ["sch_north", "sch_free"]) makeDue(db, id, "2026-12-21T09:05:00.000Z");
+    yield* tick("2026-12-21T09:06:00.000Z");
+    const started = db.raw.prepare(`SELECT json_extract(manifest_json, '$.scheduleId') AS schedule, workspace_id FROM factory_runs ORDER BY created_at, schedule`).all();
+    expect(started.map((run) => [run["schedule"], run["workspace_id"]])).toEqual([["sch_free", null], ["sch_north", "north"], ["sch_free", "south"], ["sch_north", null]]);
+  }));
+
   // @spec INV-DISPATCH-019
   it.effect("rechecks a schedule inside the firing transaction: one paused or deleted after the read fires nothing", () => Effect.gen(function* () {
     const { db, schedule } = yield* openSchedules();

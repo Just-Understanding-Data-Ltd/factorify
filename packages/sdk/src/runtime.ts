@@ -17,6 +17,8 @@ export interface RunInfo {
   readonly rubric: string | undefined;
   /** The score from which a verdict passes, as it stood when the run was created. */
   readonly passMark: number;
+  /** The workspace that the run belongs to, as whoever started it named it. Undefined when it belongs to none. */
+  readonly workspaceId: string | undefined;
 }
 
 /** A run as the code of its workflow is given it. */

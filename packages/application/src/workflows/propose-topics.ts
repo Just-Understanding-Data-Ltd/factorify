@@ -27,14 +27,15 @@ const inputOf = (payloadJson: string): Schema.Json => {
 export const proposeUniqueTopics = (
   { db, configStore }: Pick<ControlPlaneDeps, "db" | "configStore">,
   queueId: string,
-  { factoryId, armId: armRef = "auto", topics }: TopicProposalInput,
+  { factoryId, armId: armRef = "auto", workspaceId, topics }: TopicProposalInput,
 ): Effect.Effect<TopicsProposed, ControlPlaneError> =>
   Effect.gen(function* () {
     if (topics.length > MAX_BATCH_ITEMS) return yield* refuse("bad_request", `Topic proposal exceeds maximum of ${MAX_BATCH_ITEMS} items per request`);
     return yield* inTransaction(db.orm, (tx): TopicsProposed | ControlPlaneError => {
       const refusal = factoryRefusal(tx, factoryId);
       if (refusal !== undefined) return refuse("bad_request", refusal);
-      const existingRunOf = topicFinder(tx, factoryId);
+      // Only among the runs of the same workspace: the same topic for another is other work.
+      const existingRunOf = topicFinder(tx, factoryId, workspaceId ?? null);
       const misfit = inputMisfit(tx, factoryId);
       const fresh: Array<{ readonly title: string; readonly topicHash: string; readonly payload: Schema.Json }> = [];
       const rejected: Array<TopicsProposed["rejected"][number]> = [];
@@ -76,6 +77,7 @@ export const proposeUniqueTopics = (
           inputSha256: topicHash,
           priority: "normal",
           manifestJson: JSON.stringify({ runId, factoryId, armId, ...why, topicHash, runConfig, runConfigSha256: hashRunConfig(runConfig), config, payload }),
+          workspaceId,
           createdAt,
         });
         return { runId, title, topicHash };

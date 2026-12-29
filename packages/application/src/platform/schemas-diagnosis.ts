@@ -73,6 +73,8 @@ const WaitingReviewSchema = Schema.Struct({
   steps: Schema.Array(Schema.String),
   /** Where it goes back to when nobody names a step; null when there is nothing before the review. */
   goesBackTo: Schema.NullOr(Schema.String),
+  /** The workspace that its run belongs to; null when to none. Absent from an older control plane. */
+  workspaceId: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 export type WaitingReview = typeof WaitingReviewSchema.Type;
 

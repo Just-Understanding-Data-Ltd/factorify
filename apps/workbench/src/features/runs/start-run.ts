@@ -63,6 +63,8 @@ export const StartRun = Html.component({
   props: Schema.Struct({
     /** The factory that is chosen at first. */
     factoryId: optStr,
+    /** The workspace that the run is put in: the one whose runs are in view. */
+    workspaceId: optStr,
   }),
   model: Schema.Struct({
     factoryId: Schema.String,
@@ -144,6 +146,7 @@ export const StartRun = Html.component({
             queueId: queueId || (like?.queueId ?? USUAL_QUEUE),
             factoryId: factory.id,
             ...(armId ? { armId } : {}),
+            ...($.props.workspaceId ? { workspaceId: $.props.workspaceId } : {}),
             items: [{ title: title.trim(), payloadJson: JSON.stringify(input) }],
           }).pipe(ends((answer) => Message.Started({ answer }))),
         );
@@ -190,7 +193,7 @@ export const StartRun = Html.component({
         h,
         {
           title: "Start a run",
-          text: "It starts as soon as a worker is free.",
+          text: h.props.workspaceId === undefined ? "It starts as soon as a worker is free." : `It starts as soon as a worker is free, and belongs to the workspace ${h.props.workspaceId}.`,
           onClose: Message.Closed(),
           onSubmit: Message.Submitted(),
           send: isStarting ? "Starting..." : "Start the run",

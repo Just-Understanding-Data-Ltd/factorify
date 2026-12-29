@@ -17,6 +17,7 @@ import { findRunRow } from "./run-list";
 import type { RunRemark } from "./run-requests";
 import { isTerminalRunStatus } from "./run-status";
 import { runInput } from "./run-version-pin";
+import { askedWorkspace } from "./run-workspace";
 import { approvalGates, artifacts, factoryRuns, runEnrichments, workflowJournal } from "./schema";
 
 /** What a run that is judged has to show. */
@@ -32,8 +33,15 @@ export const waitingGate = (db: ControlPlaneSqlite, runId: string, entry?: strin
     .limit(1)
     .get();
 
+/** Which reviews are asked for: those of one factory, of one workspace, of both or of all. */
+interface AskedReviews {
+  readonly factoryId?: string | undefined;
+  /** Only those of the runs of this workspace: none of another, and none of a run that belongs to none. */
+  readonly workspaceId?: string | undefined;
+}
+
 /** The reviews that wait for a person, the longest first, each with where it may send its run back to. */
-const waitingReviews = (db: ControlPlaneSqlite, factoryId: string | undefined) => {
+const waitingReviews = (db: ControlPlaneSqlite, { factoryId, workspaceId }: AskedReviews) => {
   const reviews = db
     .select({
       approvalId: approvalGates.id,
@@ -45,11 +53,19 @@ const waitingReviews = (db: ControlPlaneSqlite, factoryId: string | undefined) =
       passMark: sql.raw(RUN_PASS_THRESHOLD_SQL).mapWith(Number),
       blockers: sql`COALESCE(${factoryRuns.blocker_count}, 0)`.mapWith(Number),
       since: approvalGates.created_at,
+      workspaceId: factoryRuns.workspace_id,
     })
     .from(approvalGates)
     .innerJoin(factoryRuns, eq(factoryRuns.id, approvalGates.run_id))
     // A run that went on without its answer takes none any more.
-    .where(and(eq(approvalGates.status, "pending"), eq(factoryRuns.status, "waiting-human-review"), factoryId === undefined ? undefined : eq(approvalGates.factory_id, factoryId)))
+    .where(
+      and(
+        eq(approvalGates.status, "pending"),
+        eq(factoryRuns.status, "waiting-human-review"),
+        factoryId === undefined ? undefined : eq(approvalGates.factory_id, factoryId),
+        askedWorkspace(workspaceId),
+      ),
+    )
     .orderBy(asc(approvalGates.created_at), asc(sql`${approvalGates}.rowid`))
     .all();
   const { run_id, activity_name, kind, status, started_seq, finished_seq, wait_json } = workflowJournal;
@@ -182,6 +198,7 @@ export const findRunUnderReview = (db: ControlPlaneSqlite, runId: string, entry?
       input: runInput(run.manifest_json),
       score: run.rubric_score,
       createdAt: run.created_at,
+      ...(run.workspace_id === null ? {} : { workspaceId: run.workspace_id }),
     },
     page,
     show,
@@ -227,8 +244,8 @@ export const makeRunReviews = (db: ControlPlaneSqlite) => ({
   subject: (runId: string, entry?: string): Effect.Effect<RunUnderReview | undefined, ControlPlaneError> =>
     inTransaction(db, (tx) => findRunUnderReview(tx, runId, entry), "deferred"),
 
-  /** Every review that waits, of one factory or of all. */
-  waiting: (factoryId?: string) => attempt("all", () => waitingReviews(db, factoryId)),
+  /** Every review that waits: of one factory, of one workspace, of both or of all. */
+  waiting: (asked: AskedReviews = {}) => attempt("all", () => waitingReviews(db, asked)),
 });
 
 export type RunReviews = ReturnType<typeof makeRunReviews>;

@@ -9,6 +9,7 @@ import { isNote } from "@factorify/sdk/protocol";
 import { BUILT_IN_FACTORIES } from "./built-in";
 import { failuresOf, factsOfRun, type FlowFact, flowOf, type RunFailures, type RunFlow, type StepTime, stepTimesOf, type WaitingNow } from "./run-flow";
 import { CLOSING_EVENTS, OPEN_RUN_STATUSES } from "./run-status";
+import { askedWorkspace, runsOfWorkspace } from "./run-workspace";
 import { factoryEvents, factoryRuns } from "./schema";
 
 /** The lines of the log that say how a run began and what status it went to. */
@@ -28,7 +29,12 @@ export interface ThroughputPeriod {
   readonly now: number;
   /** Only this factory. */
   readonly factoryId?: string | undefined;
+  /** Only the runs of this workspace: none of another, and none that belongs to none. */
+  readonly workspaceId?: string | undefined;
 }
+
+/** Whose runs are asked about. */
+type Whose = Pick<ThroughputPeriod, "factoryId" | "workspaceId">;
 
 /** The figures of a time, in all and for each of its steps. */
 export interface FlowOverTime extends RunFlow {
@@ -58,19 +64,24 @@ const TryRows = Schema.Array(Schema.Struct({ factoryId: Schema.String, step: Sch
 /** SQLite takes no more values than this in one list. */
 const MOST_IDS = 500;
 
-/** What the control plane itself wrote of the runs of the factories that people work with, or of one of them. */
-const written = (factoryId: string | undefined): SQL | undefined =>
-  and(eq(factoryEvents.source, "control-plane"), isNotNull(factoryEvents.factory_id), factoryId === undefined ? notInArray(factoryEvents.factory_id, [...BUILT_IN_FACTORIES]) : eq(factoryEvents.factory_id, factoryId));
+/** What the control plane itself wrote of the runs of the factories that people work with, or of one of them, and with a workspace only of its runs. */
+const written = (db: ControlPlaneSqlite, { factoryId, workspaceId }: Whose): SQL | undefined =>
+  and(
+    eq(factoryEvents.source, "control-plane"),
+    isNotNull(factoryEvents.factory_id),
+    factoryId === undefined ? notInArray(factoryEvents.factory_id, [...BUILT_IN_FACTORIES]) : eq(factoryEvents.factory_id, factoryId),
+    workspaceId === undefined ? undefined : inArray(factoryEvents.run_id, runsOfWorkspace(db, workspaceId)),
+  );
 
 /**
  * What counts of every run that changed between two instants. A run is followed from its beginning, which may lie long
  * before: so this takes as long as those runs have lines in the log.
  */
-const factsBetween = (db: ControlPlaneSqlite, from: string, until: string, factoryId: string | undefined): ReadonlyArray<FlowFact> => {
+const factsBetween = (db: ControlPlaneSqlite, from: string, until: string, whose: Whose): ReadonlyArray<FlowFact> => {
   const changed = db
     .selectDistinct({ runId: factoryEvents.run_id })
     .from(factoryEvents)
-    .where(and(inArray(factoryEvents.event_type, CHANGES), written(factoryId), gte(factoryEvents.occurred_at, from), lt(factoryEvents.occurred_at, until)))
+    .where(and(inArray(factoryEvents.event_type, CHANGES), written(db, whose), gte(factoryEvents.occurred_at, from), lt(factoryEvents.occurred_at, until)))
     .all()
     .flatMap(({ runId }) => (runId === null ? [] : [runId]));
   return Arr.chunksOf(changed, MOST_IDS).flatMap((runIds) => {
@@ -88,7 +99,7 @@ const factsBetween = (db: ControlPlaneSqlite, from: string, until: string, facto
           reason: payload("reason"),
         })
         .from(factoryEvents)
-        .where(and(inArray(factoryEvents.run_id, runIds), inArray(factoryEvents.event_type, CHANGES), written(factoryId), lt(factoryEvents.occurred_at, until)))
+        .where(and(inArray(factoryEvents.run_id, runIds), inArray(factoryEvents.event_type, CHANGES), written(db, whose), lt(factoryEvents.occurred_at, until)))
         // Of two lines of one instant, the one that was written first.
         .orderBy(asc(factoryEvents.occurred_at), asc(sql`rowid`))
         .all(),
@@ -98,12 +109,12 @@ const factsBetween = (db: ControlPlaneSqlite, from: string, until: string, facto
 };
 
 /** The tries of workflows' steps that ended between two instants, by factory. What a step only noted down is none. */
-const triesBetween = (db: ControlPlaneSqlite, from: string, until: string, factoryId: string | undefined) =>
+const triesBetween = (db: ControlPlaneSqlite, from: string, until: string, whose: Whose) =>
   Schema.decodeUnknownSync(TryRows)(
     db
       .select({ factoryId: factoryEvents.factory_id, step: factoryEvents.stage_id, ok: payload("ok"), durationMs: payload("durationMs") })
       .from(factoryEvents)
-      .where(and(eq(factoryEvents.event_type, "run_stage_completed"), isNotNull(factoryEvents.stage_id), written(factoryId), gte(factoryEvents.occurred_at, from), lt(factoryEvents.occurred_at, until)))
+      .where(and(eq(factoryEvents.event_type, "run_stage_completed"), isNotNull(factoryEvents.stage_id), written(db, whose), gte(factoryEvents.occurred_at, from), lt(factoryEvents.occurred_at, until)))
       .all(),
   ).filter(({ step }) => !isNote(step));
 
@@ -122,10 +133,10 @@ export const makeRunThroughput = (db: ControlPlaneSqlite) => ({
   /** What went through each factory in a time, and through all of them together. */
   between: (period: ThroughputPeriod): Effect.Effect<Throughput, ControlPlaneError> =>
     attempt("all", () => {
-      const { steps, until, factoryId } = period;
+      const { steps, until } = period;
       const [from, end] = [iso(steps[0]?.start ?? until), iso(steps.at(-1)?.end ?? until)];
-      const facts = factsBetween(db, from, end, factoryId).filter(({ at }) => at >= Date.parse(from));
-      const tries = triesBetween(db, from, iso(until), factoryId);
+      const facts = factsBetween(db, from, end, period).filter(({ at }) => at >= Date.parse(from));
+      const tries = triesBetween(db, from, iso(until), period);
       const factoryIds = [...new Set([...facts.map((fact) => fact.factoryId), ...tries.map((each) => each.factoryId)])].sort();
       return {
         all: overTime(facts, period),
@@ -142,7 +153,7 @@ export const makeRunThroughput = (db: ControlPlaneSqlite) => ({
     }),
 
   /** The runs of each factory that are not over, by what they wait for. A factory without one is not among them. */
-  waitingNow: (factoryId?: string): Effect.Effect<ReadonlyArray<WaitingNow & { readonly factoryId: string }>, ControlPlaneError> =>
+  waitingNow: ({ factoryId, workspaceId }: Whose = {}): Effect.Effect<ReadonlyArray<WaitingNow & { readonly factoryId: string }>, ControlPlaneError> =>
     attempt("all", () =>
       db
         .select({
@@ -155,7 +166,13 @@ export const makeRunThroughput = (db: ControlPlaneSqlite) => ({
           open: count(),
         })
         .from(factoryRuns)
-        .where(and(inArray(factoryRuns.status, [...OPEN_RUN_STATUSES]), factoryId === undefined ? notInArray(factoryRuns.factory_id, [...BUILT_IN_FACTORIES]) : eq(factoryRuns.factory_id, factoryId)))
+        .where(
+          and(
+            inArray(factoryRuns.status, [...OPEN_RUN_STATUSES]),
+            factoryId === undefined ? notInArray(factoryRuns.factory_id, [...BUILT_IN_FACTORIES]) : eq(factoryRuns.factory_id, factoryId),
+            askedWorkspace(workspaceId),
+          ),
+        )
         .groupBy(factoryRuns.factory_id)
         .orderBy(asc(factoryRuns.factory_id))
         .all()

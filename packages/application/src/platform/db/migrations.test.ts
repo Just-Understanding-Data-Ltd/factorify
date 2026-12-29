@@ -90,7 +90,33 @@ it.effect("has another SCHEMA_VERSION when the tables have other columns", () =>
     .prepare(`SELECT t.name || '.' || c.name AS col FROM sqlite_master t, pragma_table_info(t.name) c WHERE t.type = 'table' ORDER BY col`)
     .all()
     .map((row) => String(row["col"]));
-  expect([SCHEMA_VERSION, createHash("sha256").update(columns.join()).digest("hex").slice(0, 12)]).toEqual([6, "dfdac465f939"]);
+  expect([SCHEMA_VERSION, createHash("sha256").update(columns.join()).digest("hex").slice(0, 12)]).toEqual([7, "813b14a2866d"]);
+}));
+
+// @spec INV-DISPATCH-118
+it.effect("gives a database from before workspaces the column and its index, and leaves its runs, schedules and webhooks in none", () => Effect.gen(function* () {
+  const db = yield* openTestDb();
+  yield* addFactories(db, "old");
+  const TABLES = ["factory_runs", "workflow_schedules", "webhook_triggers"];
+  const withColumn = () => TABLES.filter((table) => db.raw.prepare(`SELECT name FROM pragma_table_info(?) WHERE name = 'workspace_id'`).all(table).length === 1);
+  const indexes = () => db.raw.prepare(`SELECT name FROM pragma_index_list('factory_runs') WHERE name = 'idx_runs_workspace'`).all().length;
+  expect([withColumn(), indexes()]).toEqual([TABLES, 1]);
+  // As such a database was.
+  db.raw.exec(`DROP INDEX idx_runs_workspace; ${TABLES.map((table) => `ALTER TABLE ${table} DROP COLUMN workspace_id;`).join(" ")}`);
+  db.raw
+    .prepare(`INSERT INTO factory_runs (id, factory_id, queue_id, title, input_sha256, manifest_json, status, created_at, updated_at) VALUES ('run_old', 'old', 'default', 'Old', 'sha', '{}', 'passed', ?, ?)`)
+    .run(now, now);
+  expect([withColumn(), indexes()]).toEqual([[], 0]);
+
+  yield* runMigrations(db);
+  expect([withColumn(), indexes()]).toEqual([TABLES, 1]);
+  expect(db.raw.prepare(`SELECT workspace_id FROM factory_runs WHERE id = 'run_old'`).get()).toEqual({ workspace_id: null });
+  // The runs of a workspace are found by it, the newest first, without reading the others.
+  const plan = db.raw.prepare(`EXPLAIN QUERY PLAN SELECT id FROM factory_runs WHERE workspace_id = 'north' ORDER BY created_at DESC, id DESC LIMIT 10`).all().map((row) => String(row["detail"]));
+  expect(plan).toEqual(["SEARCH factory_runs USING COVERING INDEX idx_runs_workspace (workspace_id=?)"]);
+  // Once more changes nothing.
+  yield* runMigrations(db);
+  expect([withColumn(), indexes()]).toEqual([TABLES, 1]);
 }));
 
 // @spec INV-WF-041

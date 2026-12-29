@@ -49,6 +49,8 @@ interface ChildRun<I> {
   readonly input: I;
   /** What the child does when this run ends first: "request_cancel", unless the control plane's settings say otherwise. */
   readonly parentClosePolicy?: ParentClosePolicy | undefined;
+  /** The workspace of the child. That of this run by default. */
+  readonly workspaceId?: string | undefined;
 }
 interface OfFactory<ArmName> {
   /** One of the factory's arms. Its bandit chooses one by default. */
@@ -73,7 +75,7 @@ export const runChild = <I, O, ArmName extends string | undefined = undefined>(
   options: ChildRun<NoInfer<I>> & (undefined extends ArmName ? OfWorkflow : OfFactory<NoInfer<ArmName>>),
 ): Effect.Effect<O, StepFailed, WorkflowRun> => {
   const { arm, factoryId = child.name, armId }: Partial<OfWorkflow & OfFactory<string>> = options;
-  const { title, parentClosePolicy } = options;
+  const { title, parentClosePolicy, workspaceId } = options;
   const { workflow, of } =
     "workflow" in child
       ? { workflow: child.workflow, of: arm === undefined ? Effect.succeed({ factoryId: child.id }) : Effect.map(armNamed(child, arm), ({ id }) => ({ factoryId: child.id, armId: id })) }
@@ -82,7 +84,7 @@ export const runChild = <I, O, ArmName extends string | undefined = undefined>(
     const run = yield* WorkflowRun;
     // An input its own schema refuses is a mistake in the calling workflow.
     const input = yield* Effect.orDie(workflow.input.encode(options.input));
-    const value = yield* run.wait({ kind: "child", name, title, input, parentClosePolicy, ...(yield* of) });
+    const value = yield* run.wait({ kind: "child", name, title, input, parentClosePolicy, workspaceId, ...(yield* of) });
     return yield* workflow.output.decode(value, name);
   });
 };

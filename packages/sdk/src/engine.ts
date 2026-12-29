@@ -39,7 +39,7 @@ const valueOf = (step: string, outcome: EntryOutcome): Effect.Effect<Schema.Json
 const callOnce = (workflow: AnyWorkflow, open: OpenRun, machine: Machine): Effect.Effect<Ended | Stop, JournalError> => {
   const { runId } = machine.journal;
   const { shown = identity } = machine;
-  const info: RunInfo = { runId, title: open.title, arm: open.arm, armId: open.armId, rubric: open.rubric, passMark: open.passMark };
+  const info: RunInfo = { runId, title: open.title, arm: open.arm, armId: open.armId, rubric: open.rubric, passMark: open.passMark, workspaceId: open.workspaceId };
   const definition = workflow.effect?.definition ?? EffectWorkflow.make(workflow.name, { payload: {}, idempotencyKey: () => runId });
   return Effect.acquireUseRelease(
     Effect.sync(() => ({

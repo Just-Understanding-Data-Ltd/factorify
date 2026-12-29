@@ -132,6 +132,29 @@ describe("what an older run cost", () => {
   }));
 });
 
+describe("what the runs of one workspace cost", () => {
+  // @spec INV-DISPATCH-119
+  it.effect("is asked of those runs only, with the runs that they started, and what was paid for them", () => Effect.gen(function* () {
+    const child = (id: string, parent: string, workspace_id: string | null): RunRow => ({ id, parent_run_id: parent, root_run_id: parent, parent_stage_id: "cover", factory_id: "f2", workspace_id });
+    const { db, paid } = setup({ id: "north", workspace_id: "north" }, { id: "south", workspace_id: "south" }, { id: "free" }, child("north-cover", "north", "north"), child("free-cover", "free", null));
+    paid("spd_north_a1_write", 10, { run_id: "north" });
+    paid("spd_south_a1_write", 200, { run_id: "south" });
+    paid("spd_free_a1_write", 3000, { run_id: "free" });
+    paid("spd_north-cover_a1_paint", 5, { run_id: "north-cover", factory_id: "f2" });
+    paid("spd_free-cover_a1_paint", 40_000, { run_id: "free-cover", factory_id: "f2" });
+    const read = (workspaceId?: string) =>
+      readEconomics(db, { factoryId: "f1", workspaceId }).pipe(
+        Effect.map(({ own, byArm }) => ({ ...tellEconomics(TotalsSum.combineAll(byArm.values()), true), own: tellEconomics(own, true) })),
+      );
+    expect(yield* read("north")).toMatchObject({ runs: { good: 1 }, making: { billed: 15 }, own: { total: { billed: 10 } } });
+    expect(yield* read("south")).toMatchObject({ runs: { good: 1 }, making: { billed: 200 }, own: { total: { billed: 200 } } });
+    expect(yield* read("nobody")).toMatchObject({ runs: { good: 0 }, making: { billed: 0 } });
+    expect(yield* read()).toMatchObject({ runs: { good: 3 }, making: { billed: 43_215 } });
+    const billed = (workspaceId?: string) => billedOfFactory(db, { factoryId: "f1", workspaceId });
+    expect([billed("north"), billed("south"), billed("nobody"), billed()]).toEqual([10, 200, 0, 3210]);
+  }));
+});
+
 // @spec INV-DISPATCH-102
 it("looks up what belongs to each run, and never reads all of the log or of the ledger", () => {
   // With one run or a few SQLite would look its events up by the run by itself.

@@ -5,6 +5,7 @@
 import { Clock, DateTime, Effect, Option } from "effect";
 import { configWarnings } from "../../workflows/configured-queues";
 import { type CalendarDays, countDays } from "../../platform/calendar";
+import { namedWorkspace } from "../../platform/contract";
 import { keysetPage, readKeysetCursor } from "../../platform/db/keyset";
 import { refuse, useCase } from "../../platform/use-case";
 import * as contract from "./contract";
@@ -33,7 +34,7 @@ export const getRuntimeMetrics = useCase({
 export const getAnalytics = useCase({
   ...contract.getAnalytics,
   deps: ["runList"],
-  run: (deps) => deps.runList.analytics(),
+  run: (deps, { workspaceId }) => deps.runList.analytics(namedWorkspace(workspaceId)),
 });
 
 /** More points than this are a blur in any line, and hold up everybody else while they are counted. */
@@ -42,14 +43,15 @@ const MOST_STEPS = 1000;
 export const getOutcomes = useCase({
   ...contract.getOutcomes,
   deps: ["runList", "spendLedger"],
-  run: (deps, { from, to, timeZone, compareFrom, compareTo }) =>
+  run: (deps, { from, to, timeZone, compareFrom, compareTo, ...asked }) =>
     Effect.gen(function* () {
+      const workspaceId = namedWorkspace(asked.workspaceId);
       const zone = Option.getOrUndefined(DateTime.zoneMakeNamed(timeZone));
       if (zone === undefined) return yield* refuse("bad_request", `No time zone is called "${timeZone}". Give one such as Europe/London.`);
       if ((compareFrom === undefined) !== (compareTo === undefined)) return yield* refuse("bad_request", "Give both compareFrom and compareTo, or neither.");
 
       const dayOf = (at: string) => DateTime.formatIsoDate(DateTime.setZone(DateTime.makeUnsafe(at), zone));
-      const firstRun = from === undefined ? yield* deps.runList.firstRunAt() : null;
+      const firstRun = from === undefined ? yield* deps.runList.firstRunAt(workspaceId) : null;
       const range = { from: from ?? (firstRun === null ? to : dayOf(firstRun)), to };
       const unit = stepUnitFor(countDays(range));
       const cut = (days: CalendarDays) => {
@@ -61,14 +63,14 @@ export const getOutcomes = useCase({
       const now = yield* Clock.currentTimeMillis;
       const steps = yield* cut(range);
       const end = steps.at(-1)?.end ?? now;
-      const counted = yield* countSteps(deps, steps, { now, until: end });
+      const counted = yield* countSteps(deps, steps, { now, until: end, workspaceId });
       const comparedSteps = compareFrom === undefined || compareTo === undefined ? null : yield* cut({ from: compareFrom, to: compareTo });
       return {
         by: unit,
         until: new Date(Math.min(now, end)).toISOString(),
         passMarks: yield* deps.runList.passMarks(counted.judged),
         range: counted,
-        compared: comparedSteps === null ? null : yield* countSteps(deps, comparedSteps, { now, until: asFarInto(steps, comparedSteps, now) }),
+        compared: comparedSteps === null ? null : yield* countSteps(deps, comparedSteps, { now, until: asFarInto(steps, comparedSteps, now), workspaceId }),
       };
     }),
 });

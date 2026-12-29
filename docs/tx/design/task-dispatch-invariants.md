@@ -58,6 +58,8 @@ In packages/domains:
 - factory-runs/src: run-leases.ts (renewing and releasing a lease, and who may complete a run),
   run-inputs.ts (whether an input has run already), run-attempts.ts (one record for each attempt),
   retry-policy.ts (the backoff) and run-retention.ts (INV-DISPATCH-002 to 004, 009 to 011, 022, 024 to 026).
+  run-workspace.ts: the workspace that a run belongs to, and how a list asks for the runs of one
+  (INV-DISPATCH-118, 119).
 - agents/src: the conversations of a run's agents: agent-transcripts.ts (messages and stream items) and
   agent-sessions.ts (INV-DISPATCH-060, 063, 065). A trigger in the application layer's db/migrations.ts closes
   what an attempt left open (INV-DISPATCH-064).
@@ -190,6 +192,8 @@ A completion may say `retryable`, which is false by default (INV-DISPATCH-010).
 | INV-DISPATCH-116 | When a program that a step or an agent's turn runs has printed nothing for [workers] hung_after_min, and it and all that it started have used less than a thousandth of one processor in that time, the worker shall stop it with all of that and say that it had hung. The step may then be tried again, unless what hung may already have paid for something. Time in which the machine slept, or in which a tool of the step works for the agent, shall not count. 0, or hungAfterSec: 0 for one command, shall leave a program to its time limit. (worker-runtime) | integration_test | packages/providers/core/src/hang-watch.test.ts |
 | INV-DISPATCH-117 | When the code of a workflow has blocked a `factorify worker start` for FACTORIFY_BLOCKED_MS, ten minutes by default, the process shall say so and end itself with all the programs that it runs, so that its service manager starts it again. (stopping) | integration_test | apps/cli/src/worker-process.e2e.test.ts |
 | INV-DISPATCH-101 | If what the control plane or a worker prints cannot be written, because its disk is full or nobody reads it any more, then it shall go on with its work. (stopping) | integration_test | apps/control-plane/src/program.e2e.test.ts |
+| INV-DISPATCH-118 | When a run is started for a workspace, by a push, a file, a topic proposal, a schedule or a webhook, the control plane shall keep that workspace with the run, and it shall never change. A run that another run starts shall have the workspace of its parent, unless the start names another. A run that is started for none shall belong to none, and a name that cannot be one of a workspace shall start nothing. (workspaces) | integration_test | packages/domains/factory-runs/src/child-runs.test.ts |
+| INV-DISPATCH-119 | When a list, a count, a figure or a check for a duplicate names a workspace, the control plane shall take only the runs of that workspace for it: none of another workspace, and none of a run that belongs to none. So the same input may be run once in each workspace, and two results are compared only when both are of one. (workspaces) | integration_test | packages/domains/factory-runs/src/run-workspace.test.ts |
 
 ## Failure Modes
 

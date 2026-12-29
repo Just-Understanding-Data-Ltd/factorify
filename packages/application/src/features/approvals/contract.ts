@@ -1,14 +1,14 @@
-import { ApprovalGateSchema, ApprovalResolveInputSchema } from "@domains/factory-runs/api";
+import { ApprovalResolveInputSchema, PendingApprovalSchema } from "@domains/factory-runs/api";
 import { Schema } from "effect";
-import { contract, SPENDS } from "../../platform/contract";
+import { contract, QueryWorkspace, SPENDS } from "../../platform/contract";
 
 export const listApprovals = contract({
   id: "approvals.list",
-  summary: "List approval gates waiting for a reviewer.",
+  summary: "List approval gates waiting for a reviewer, of every run or of the runs of one workspace.",
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/approvals" },
-  input: Schema.Struct({}),
-  output: Schema.Struct({ approvals: Schema.Array(ApprovalGateSchema) }),
+  input: Schema.Struct({ workspaceId: QueryWorkspace }),
+  output: Schema.Struct({ approvals: Schema.Array(PendingApprovalSchema) }),
 });
 
 export const resolveApproval = contract({

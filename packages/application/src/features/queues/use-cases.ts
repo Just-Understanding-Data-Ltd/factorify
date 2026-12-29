@@ -81,10 +81,10 @@ export const pushToQueue = useCase({
 export const pushCsvToQueue = useCase({
   ...contract.pushCsvToQueue,
   deps: ["db", "queueAndon"],
-  run: (deps, { queueId, csv, factoryId, armId }) =>
+  run: (deps, { queueId, csv, factoryId, armId, workspaceId }) =>
     Effect.gen(function* () {
       const items = yield* parseCsvToItems(csv, inputFromTexts(deps.db.orm, factoryId));
-      const out = yield* deps.queueAndon.pushBatch(queueId, { factoryId, ...(armId ? { armId } : {}), items });
+      const out = yield* deps.queueAndon.pushBatch(queueId, { factoryId, ...(armId ? { armId } : {}), workspaceId, items });
       return { ok: true as const, ...out };
     }),
 });
@@ -102,7 +102,7 @@ export const proposeTopics = useCase({
           runId: accepted.runId,
           factoryId: body.factoryId,
           queueId,
-          payload: { title: accepted.title, topicHash: accepted.topicHash, via: "propose-topics" },
+          payload: { title: accepted.title, topicHash: accepted.topicHash, via: "propose-topics", ...(body.workspaceId === undefined ? {} : { workspaceId: body.workspaceId }) },
         });
       }
       yield* deps.auditLog.record({

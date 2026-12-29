@@ -668,6 +668,7 @@ CREATE INDEX IF NOT EXISTS idx_artifacts_place ON artifacts(${PLACE_SQL});
 CREATE INDEX IF NOT EXISTS idx_runs_claimable ON factory_runs(status, not_before);
 CREATE INDEX IF NOT EXISTS idx_runs_counted_arm ON factory_runs(factory_id, counted_arm_id, created_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_runs_title ON factory_runs(factory_id, title);
+CREATE INDEX IF NOT EXISTS idx_runs_workspace ON factory_runs(workspace_id, created_at DESC, id DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_workflow_signals_request
   ON workflow_signals(run_id, request_id) WHERE request_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_annotations_factory ON annotations(factory_id, created_at DESC);
@@ -778,7 +779,7 @@ const SPEND_GUARDS = immutable("spend_entries", "spend") + immutable("step_usage
  * Which tables this program knows, kept in the file as user_version. Raise it with every migration: a
  * program that knows a lower number refuses to open the file (INV-DUR-035).
  */
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 
 export const runMigrations = (db: SqliteDb): Effect.Effect<void, ControlPlaneError> =>
   Effect.gen(function* () {

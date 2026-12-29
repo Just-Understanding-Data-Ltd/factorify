@@ -272,6 +272,28 @@ describe("a child run of a factory", () => {
       expect(test.entries()[1]?.wait).toEqual({ ...wait, name: "any", title: "Ending" });
       expect(yield* test.finishChild("any", { seconds: 7 })).toEqual({ status: "finished", value: 12 });
     }));
+
+  // @spec INV-DISPATCH-118
+  it.effect("is of the workspace that its start names, or else left to that of the run that starts it, which the run's code can read", () =>
+    Effect.gen(function* () {
+      const at = new Date("2026-02-03T00:00:00.000Z");
+      const film = workflow("film", { version: 1, input: Schema.Null, output: Schema.String }, (_input, run) =>
+        Effect.gen(function* () {
+          yield* runChild("same", clips, { title: "Opening", input: { at } });
+          yield* runChild("other", clips, { title: "Ending", input: { at }, workspaceId: "south" });
+          return run.workspaceId ?? "none";
+        }),
+      );
+      const wait = { kind: "child", factoryId: "clips", input: { at: at.toISOString() } };
+      for (const [workspaceId, read] of [["north", "north"], [undefined, "none"]] as const) {
+        const test = yield* testWorkflow(film, { input: null, ...(workspaceId === undefined ? {} : { workspaceId }) });
+        // Nothing is said of it, so that the control plane gives the child what its parent has.
+        expect(test.entries()[0]?.wait).toEqual({ ...wait, name: "same", title: "Opening" });
+        yield* test.finishChild("same", { seconds: 5 });
+        expect(test.entries()[1]?.wait).toEqual({ ...wait, name: "other", title: "Ending", workspaceId: "south" });
+        expect(yield* test.finishChild("other", { seconds: 7 })).toEqual({ status: "finished", value: read });
+      }
+    }));
 });
 
 describe("types", () => {

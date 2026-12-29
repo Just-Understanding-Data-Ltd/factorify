@@ -4,13 +4,14 @@ import { billedOfFactory, readEconomics } from "@domains/factory-runs";
 import { tellCosts, tellEconomics, type Totals, TotalsSum } from "@domains/spend";
 import { attempt } from "@factorify/runtime";
 import { moveDay } from "../../platform/calendar";
+import { namedWorkspace } from "../../platform/contract";
 import { refuse, useCase } from "../../platform/use-case";
 import * as contract from "./contract";
 
 export const getEconomics = useCase({
   ...contract.getEconomics,
   deps: ["db", "factoryDefinitions", "arms"],
-  run: ({ db: { orm }, factoryDefinitions, arms }, { factoryId, armId, from, to, timeZone = "UTC" }) =>
+  run: ({ db: { orm }, factoryDefinitions, arms }, { factoryId, armId, from, to, timeZone = "UTC", workspaceId }) =>
     Effect.gen(function* () {
       const factory = yield* factoryDefinitions.find(factoryId);
       if (!factory) return yield* refuse("not_found", `There is no factory "${factoryId}"`);
@@ -28,6 +29,7 @@ export const getEconomics = useCase({
         armRefs: arm ? [arm.id, arm.slug] : armId === undefined ? undefined : [armId],
         from: from === undefined ? undefined : beginningOf(from),
         until: to === undefined ? undefined : beginningOf(moveDay(to, { days: 1 })),
+        workspaceId: namedWorkspace(workspaceId),
       };
       const { own, byArm } = yield* readEconomics(orm, asked);
       const ofArms = new Map<string, Totals>();

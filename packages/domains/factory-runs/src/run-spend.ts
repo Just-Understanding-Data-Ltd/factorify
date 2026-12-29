@@ -3,6 +3,7 @@ import { and, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import { spendEntries } from "@domains/spend/schema";
 import type { ControlPlaneSqlite } from "@factorify/runtime";
 import { addToArm, countedArmSql } from "./fallback-arms";
+import { askedWorkspace, runsOfWorkspace } from "./run-workspace";
 import { factoryRuns } from "./schema";
 
 interface RunSpend {
@@ -36,7 +37,20 @@ export const billedOfRuns = (db: ControlPlaneSqlite, runIds: ReadonlyArray<strin
 /** What was paid for the runs of a factory from one instant until another, which is left out, whenever each run started. */
 export const billedOfFactory = (
   db: ControlPlaneSqlite,
-  { factoryId, armRefs, from, until }: { readonly factoryId: string; readonly armRefs?: ReadonlyArray<string> | undefined; readonly from?: string | undefined; readonly until?: string | undefined },
+  {
+    factoryId,
+    armRefs,
+    from,
+    until,
+    workspaceId,
+  }: {
+    readonly factoryId: string;
+    readonly armRefs?: ReadonlyArray<string> | undefined;
+    readonly from?: string | undefined;
+    readonly until?: string | undefined;
+    /** Only what was paid for the runs of this workspace. */
+    readonly workspaceId?: string | undefined;
+  },
 ): number =>
   db
     .select({ total: sql`COALESCE(SUM(${spendEntries.millicents}), 0)`.mapWith(Number) })
@@ -47,9 +61,36 @@ export const billedOfFactory = (
         eq(spendEntries.cost_kind, "billed"),
         from === undefined ? undefined : gte(spendEntries.created_at, from),
         until === undefined ? undefined : lt(spendEntries.created_at, until),
-        armRefs === undefined
+        armRefs === undefined && workspaceId === undefined
           ? undefined
-          : inArray(spendEntries.run_id, db.select({ id: factoryRuns.id }).from(factoryRuns).where(and(eq(factoryRuns.factory_id, factoryId), inArray(countedArmSql, [...armRefs])))),
+          : inArray(
+              spendEntries.run_id,
+              db
+                .select({ id: factoryRuns.id })
+                .from(factoryRuns)
+                .where(
+                  and(
+                    eq(factoryRuns.factory_id, factoryId),
+                    armRefs === undefined ? undefined : inArray(countedArmSql, [...armRefs]),
+                    askedWorkspace(workspaceId),
+                  ),
+                ),
+            ),
+      ),
+    )
+    .get()?.total ?? 0;
+
+/** What was paid for the runs of a workspace from one instant until another, which is left out, whenever each run started. */
+export const billedOfWorkspace = (db: ControlPlaneSqlite, { workspaceId, from, until }: { readonly workspaceId: string; readonly from: string; readonly until: string }): number =>
+  db
+    .select({ total: sql`COALESCE(SUM(${spendEntries.millicents}), 0)`.mapWith(Number) })
+    .from(spendEntries)
+    .where(
+      and(
+        eq(spendEntries.cost_kind, "billed"),
+        gte(spendEntries.created_at, from),
+        lt(spendEntries.created_at, until),
+        inArray(spendEntries.run_id, runsOfWorkspace(db, workspaceId)),
       ),
     )
     .get()?.total ?? 0;

@@ -26,6 +26,7 @@ import { type FactoryRunRow, findRunRow, PASSED_UNJUDGED } from "./run-list";
 import { findRunUnderReview, type RunUnderReview, waitingGate } from "./run-reviews";
 import { isMade, isTerminalRunStatus, TERMINAL_RUN_STATUSES } from "./run-status";
 import { madeWith } from "./run-version-pin";
+import { inWorkspace } from "./run-workspace";
 import { approvalGates, factoryRuns, runComparisons } from "./schema";
 
 type ComparisonRow = typeof runComparisons.$inferSelect;
@@ -59,6 +60,10 @@ const openComparison = (
   const [one, other] = [findRunRow(db, runId), findRunRow(db, withRunId)];
   if (!one || !other) return refuse("not_found", `Run ${one ? withRunId : runId} not found`);
   if (one.factory_id !== other.factory_id) return refuse("bad_request", `Run ${runId} belongs to factory ${one.factory_id} and run ${withRunId} to ${other.factory_id}. Compare two runs of one factory`);
+  if (one.workspace_id !== other.workspace_id) {
+    const place = ({ workspace_id }: FactoryRunRow) => (workspace_id === null ? "no workspace" : `workspace ${workspace_id}`);
+    return refuse("bad_request", `Run ${runId} belongs to ${place(one)} and run ${withRunId} to ${place(other)}. Compare two runs of one workspace`);
+  }
   const unfinished = [one, other].find((run) => !isMade(run));
   if (unfinished) return refuse("conflict", `Run ${unfinished.id} is ${unfinished.status}, so there is nothing to compare yet`);
   const unanswered = db.select().from(runComparisons).where(and(isNull(runComparisons.better), isPairOf(runId, withRunId))).all();
@@ -150,6 +155,7 @@ const outcomeOf = (db: ControlPlaneSqlite, { better, reviewer, answered_at, a_at
     toJudge: countRuns(
       db,
       eq(factoryRuns.factory_id, a.factory_id),
+      inWorkspace(a.workspace_id),
       inArray(factoryRuns.title, [a.title, b.title]),
       notInArray(factoryRuns.id, [a.id, b.id]),
       or(PASSED_UNJUDGED, waitsForReview(db)),
@@ -243,7 +249,8 @@ const findOthers = (db: ControlPlaneSqlite, runId: string): OtherResults => {
   // Neither waits nor passed unjudged: nothing is at the same point.
   const isUnjudged = countRuns(db, eq(factoryRuns.id, runId), PASSED_UNJUDGED) > 0;
   const atSamePoint = gate ? waitsForReview(db, gate.gate_id) : isUnjudged ? PASSED_UNJUDGED : sql`0`;
-  const ofTitle = and(eq(factoryRuns.factory_id, run.factory_id), eq(factoryRuns.title, run.title), ne(factoryRuns.id, runId));
+  // Of its own workspace only: a reviewer of one is shown nothing of another's.
+  const ofTitle = and(eq(factoryRuns.factory_id, run.factory_id), inWorkspace(run.workspace_id), eq(factoryRuns.title, run.title), ne(factoryRuns.id, runId));
   const compared = db
     .select({ id: runComparisons.id })
     .from(runComparisons)
@@ -317,7 +324,7 @@ const countContests = (db: ControlPlaneSqlite, factoryId: string | undefined): R
 export const makeRunComparisons = (db: ControlPlaneSqlite) => ({
   /**
    * Put two runs side by side, or find where they are already and wait for an answer. `not_found` for an unknown
-   * run, `bad_request` for one run twice or two factories, and `conflict` for a run that is still being made.
+   * run, `bad_request` for one run twice, two factories or two workspaces, and `conflict` for a run that is still being made.
    */
   open: ({ runId, withRunId }: { readonly runId: string; readonly withRunId: string }): Effect.Effect<{ readonly id: string; readonly created: boolean }, ControlPlaneError> =>
     inTransaction(db, (tx) => openComparison(tx, [runId, withRunId], new Date().toISOString())),

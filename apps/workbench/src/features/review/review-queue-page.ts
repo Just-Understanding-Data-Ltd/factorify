@@ -3,7 +3,7 @@ import { Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { RunReview } from "@wb/features/review/components/run-review";
 import { QueryView } from "@wb/components/shared/query-view";
-import { ChoiceFilter, FactoryFilter } from "@wb/components/shared/factory-filter";
+import { ChoiceFilter, FactoryFilter, WorkspaceFilter } from "@wb/components/shared/factory-filter";
 import { PageTitle } from "@wb/components/shared/page-title";
 import { Button } from "@wb/components/ui/button";
 import { optStr } from "@wb/lib/field-schemas";
@@ -12,7 +12,7 @@ import { Settings2Icon } from "@wb/lib/icons";
 import { filled } from "@wb/lib/table-url-state";
 import type { RunsPageData } from "@wb/lib/types";
 import { RunsListQuery } from "@wb/features/runs/queries";
-import { FactoriesQuery, refresh } from "@wb/lib/queries";
+import { FactoriesQuery, refresh, WorkspacesQuery } from "@wb/lib/queries";
 import { lastLoaded, loadedOr } from "@wb/lib/results";
 import { navigatePush, navigateReplace, WorkbenchRoute } from "@wb/lib/routes";
 
@@ -34,6 +34,7 @@ const Message = UiSchema.TaggedEnum({
   Listed: {},
   PickedQueue: { queue: QueueName },
   PickedFactory: { factory: Schema.String },
+  PickedWorkspace: { workspace: Schema.String },
   PickedOrder: { order: Schema.String },
   WentOn: { runId: Schema.String },
   OpenedApprovals: {},
@@ -45,12 +46,14 @@ const props = Schema.Struct({
   /** The one review of the run that is asked for, by its name. */
   entry: optStr,
   factory: optStr,
+  /** Only the runs of this workspace are gone through. */
+  workspace: optStr,
   queue: optStr,
   order: optStr,
 });
 
 /** What the address keeps while the reviewer goes through a list. */
-const listAddress = ({ factory, order, queue }: typeof props.Type) => filled({ factory, order, queue });
+const listAddress = ({ factory, order, queue, workspace }: typeof props.Type) => filled({ factory, workspace, order, queue });
 
 const idsOf = (list: Pick<RunsPageData, "runs"> | null): ReadonlyArray<string> => list?.runs.map(({ id }) => id) ?? [];
 
@@ -72,13 +75,14 @@ const placeOf = (runId: string, list: Pick<RunsPageData, "runs" | "totalCount"> 
 /** The runs of a list; of the one that is not looked at, only how many there are. */
 const listOf = (name: QueueName) => ({
   query: RunsListQuery,
-  args: ({ props: { factory, order, queue } }: { readonly props: typeof props.Type }) => ({
+  args: ({ props: { factory, order, queue, workspace } }: { readonly props: typeof props.Type }) => ({
     bucket: QUEUES[name].bucket,
     ...(factory ? { factoryId: factory } : {}),
+    ...(workspace ? { workspaceId: workspace } : {}),
     ...filled({ order }),
     limit: queueOf({ queue }) === name ? 100 : 1,
   }),
-  // Another factory's runs are not the ones to show while this one's load.
+  // The runs of another factory or workspace are not the ones to show while those asked for load.
   dropPrevious: true as const,
   onChange: (result: { readonly _tag: string; readonly waiting: boolean }) => (result._tag === "Success" && !result.waiting ? Message.Listed() : undefined),
 });
@@ -91,12 +95,17 @@ export const ReviewQueuePage = Html.component({
     before: Schema.Array(Schema.String),
   }),
   message: Message,
-  queries: { factories: { query: FactoriesQuery, args: () => ({}) }, waiting: listOf("waiting"), unjudged: listOf("unjudged") },
+  queries: {
+    factories: { query: FactoriesQuery, args: () => ({}) },
+    workspaces: { query: WorkspacesQuery, args: () => ({}) },
+    waiting: listOf("waiting"),
+    unjudged: listOf("unjudged"),
+  },
 }).make({
   init: () => ({ before: [] }),
   // Another list says itself when it is there; what is loaded now is still the old one.
   onPropsChange: (now, before) =>
-    now.factory === before.factory && now.order === before.order && queueOf(now) === queueOf(before) ? Message.Listed() : undefined,
+    now.factory === before.factory && now.workspace === before.workspace && now.order === before.order && queueOf(now) === queueOf(before) ? Message.Listed() : undefined,
   head: () => [Head.title("Review · Factorify")],
   update: {
     // The run stays put from then on: one that joins the list later does not take its place under the reviewer's hands.
@@ -115,6 +124,7 @@ export const ReviewQueuePage = Html.component({
     },
     PickedQueue: ($, { queue }) => $.run(navigatePush(WorkbenchRoute.Annotate({ search: listAddress({ ...$.props, queue }) }))),
     PickedFactory: ($, { factory }) => $.run(navigatePush(WorkbenchRoute.Annotate({ search: listAddress({ ...$.props, factory }) }))),
+    PickedWorkspace: ($, { workspace }) => $.run(navigatePush(WorkbenchRoute.Annotate({ search: listAddress({ ...$.props, workspace }) }))),
     PickedOrder: ($, { order }) => $.run(navigatePush(WorkbenchRoute.Annotate({ search: listAddress({ ...$.props, order }) }))),
     WentOn: ($, { runId }) => $.run(navigatePush(WorkbenchRoute.AnnotateRun({ params: { runId }, search: listAddress($.props) }))),
     OpenedApprovals: ($) => $.run(navigatePush(WorkbenchRoute.Approvals())),
@@ -142,6 +152,7 @@ export const ReviewQueuePage = Html.component({
             ),
           ),
           FactoryFilter(h, loadedOr(h.queries.factories, []), h.props.factory, ({ value }) => Message.PickedFactory({ factory: value })),
+          WorkspaceFilter(h, loadedOr(h.queries.workspaces, []), h.props.workspace, ({ value }) => Message.PickedWorkspace({ workspace: value })),
           ChoiceFilter(h, { label: "Order", all: "Newest first", choices: ORDERS, value: h.props.order, onChange: ({ value }) => Message.PickedOrder({ order: value }), class: "w-40" }),
           Button(h, { variant: "ghost", size: "xs" }).on("click", Message.OpenedApprovals()).children(Icon(h, Settings2Icon), "When runs wait"),
         ),

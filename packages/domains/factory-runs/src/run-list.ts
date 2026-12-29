@@ -1,5 +1,5 @@
 /** Runs as the pages show them: one run, the filtered list, and the counts behind the dashboard. */
-import { and, asc, avg, count, desc, eq, getColumns, gte, inArray, isNotNull, isNull, lt, max, min, ne, not, notInArray, notLike, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, avg, count, countDistinct, desc, eq, getColumns, gte, inArray, isNotNull, isNull, lt, max, min, ne, not, notInArray, notLike, or, type SQL, sql } from "drizzle-orm";
 import { type Effect, Record, Schema, Struct } from "effect";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite } from "@factorify/runtime";
 import { NOTE_MARK } from "@factorify/sdk/protocol";
@@ -7,8 +7,11 @@ import { BUILT_IN_FACTORIES } from "./built-in";
 import { RUN_AI_PASSED_SQL, RUN_HAS_PENDING_APPROVAL_SQL, RUN_MANIFEST_IN_LIST_SQL, RUN_PASS_THRESHOLD_SQL } from "./control-plane-runs";
 import { ATTEMPT_ACTIVITY_KIND } from "./run-attempts";
 import type { RunOutcomes } from "./run-outcomes";
-import { CLOSING_EVENTS, type TerminalRunStatus } from "./run-status";
+import { billedOfWorkspace } from "./run-spend";
+import { CLOSING_EVENTS, OPEN_RUN_STATUSES, type TerminalRunStatus } from "./run-status";
 import { factoryPassMark } from "./run-version-pin";
+import { askedWorkspace, runsOfWorkspace } from "./run-workspace";
+import type { WorkspaceSummary } from "./run-workspace-schema";
 import { factoryEvents, factoryRuns, runActivities, workflowJournal } from "./schema";
 
 export type FactoryRunRow = typeof factoryRuns.$inferSelect;
@@ -75,6 +78,8 @@ export interface RunListFilter {
   readonly onlyDisagreements?: boolean | undefined;
   /** Text that is part of the title, the id or the step. */
   readonly search?: string | undefined;
+  /** Only the runs of this workspace: none of another, and none that belongs to none. */
+  readonly workspaceId?: string | undefined;
 }
 
 /** The text is looked for as it stands: `%` and `_` in it are no wildcards. */
@@ -129,6 +134,7 @@ export const makeRunList = (db: ControlPlaneSqlite) => {
     return and(
       // Our own are listed by themselves, or as the runs of their factory.
       filter.factoryId ? eq(factoryRuns.factory_id, filter.factoryId) : notOurOwn,
+      askedWorkspace(filter.workspaceId),
       filter.status ? eq(factoryRuns.status, filter.status) : undefined,
       filter.bucket && filter.bucket !== "all" ? BUCKETS[filter.bucket] : undefined,
       filter.stage ? eq(factoryRuns.current_stage, filter.stage) : undefined,
@@ -201,8 +207,9 @@ export const makeRunList = (db: ControlPlaneSqlite) => {
     /**
      * What came of the runs of each factory from one instant until another, which is left out. The log says when a run
      * ended and when the judge gave a score, and is read by type and time: this takes as long as that time held runs.
+     * With a workspace, only what came of its runs.
      */
-    outcomes: (from: string, until: string): Effect.Effect<ReadonlyArray<RunOutcomes & { readonly factoryId: string }>, ControlPlaneError> =>
+    outcomes: (from: string, until: string, workspaceId?: string): Effect.Effect<ReadonlyArray<RunOutcomes & { readonly factoryId: string }>, ControlPlaneError> =>
       attempt("all", () =>
         db
           .select({
@@ -223,6 +230,7 @@ export const makeRunList = (db: ControlPlaneSqlite) => {
               gte(factoryEvents.occurred_at, from),
               lt(factoryEvents.occurred_at, until),
               notInArray(factoryEvents.factory_id, [...BUILT_IN_FACTORIES]),
+              workspaceId === undefined ? undefined : inArray(factoryEvents.run_id, runsOfWorkspace(db, workspaceId)),
             ),
           )
           .groupBy(factoryEvents.factory_id)
@@ -239,12 +247,54 @@ export const makeRunList = (db: ControlPlaneSqlite) => {
     passMarks: (factoryIds: ReadonlyArray<string>): Effect.Effect<ReadonlyArray<number>, ControlPlaneError> =>
       attempt("all", () => [...new Set(factoryIds.map((id) => factoryPassMark(db, id)))].sort((a, b) => a - b)),
 
-    /** When the first run was created, or null when there is none. */
-    firstRunAt: (): Effect.Effect<string | null, ControlPlaneError> =>
-      attempt("get", () => db.select({ at: factoryRuns.created_at }).from(factoryRuns).where(notOurOwn).orderBy(asc(factoryRuns.created_at)).limit(1).get()?.at ?? null),
+    /** When the first run was created, of a workspace or of all, or null when there is none. */
+    firstRunAt: (workspaceId?: string): Effect.Effect<string | null, ControlPlaneError> =>
+      attempt(
+        "get",
+        () => db.select({ at: factoryRuns.created_at }).from(factoryRuns).where(and(notOurOwn, askedWorkspace(workspaceId))).orderBy(asc(factoryRuns.created_at)).limit(1).get()?.at ?? null,
+      ),
 
-    /** How many runs there are in each bucket, and in all. */
-    analytics: () => attempt("all", () => ({ bucketCounts: db.select({ ...Record.map(BUCKETS, countIf), all: count() }).from(factoryRuns).where(notOurOwn).get() ?? {} })),
+    /** How many runs there are in each bucket, and in all: of a workspace, or of every one and of none. */
+    analytics: (workspaceId?: string) =>
+      attempt("all", () => ({
+        bucketCounts: db.select({ ...Record.map(BUCKETS, countIf), all: count() }).from(factoryRuns).where(and(notOurOwn, askedWorkspace(workspaceId))).get() ?? {},
+      })),
+
+    /** What was paid for the runs of a workspace from one instant until another, which is left out. */
+    billedOfWorkspace: (workspaceId: string, from: string, until: string): Effect.Effect<number, ControlPlaneError> =>
+      attempt("get", () => billedOfWorkspace(db, { workspaceId, from, until })),
+
+    /**
+     * The workspaces that runs belong to, the one of the newest run first, and how many there are. A run that belongs
+     * to none is in none of them, and is counted by itself.
+     */
+    workspaces: (
+      limit: number,
+    ): Effect.Effect<{ readonly workspaces: ReadonlyArray<WorkspaceSummary>; readonly totalCount: number; readonly runsWithoutWorkspace: number }, ControlPlaneError> =>
+      attempt("all", () => {
+        // Every group has a run, so it is never null.
+        const lastRunAt = sql`MAX(${factoryRuns.created_at})`.mapWith(String);
+        const named = and(notOurOwn, isNotNull(factoryRuns.workspace_id));
+        return {
+          workspaces: db
+            .select({
+              workspaceId: sql`${factoryRuns.workspace_id}`.mapWith(String),
+              runs: count(),
+              open: countIf(inArray(factoryRuns.status, [...OPEN_RUN_STATUSES])),
+              waitingForPerson: countIf(BUCKETS["human-approval"]),
+              unjudged: countIf(BUCKETS.unjudged),
+              lastRunAt,
+            })
+            .from(factoryRuns)
+            .where(named)
+            .groupBy(factoryRuns.workspace_id)
+            .orderBy(desc(lastRunAt), asc(factoryRuns.workspace_id))
+            .limit(limit)
+            .all(),
+          totalCount: db.select({ n: countDistinct(factoryRuns.workspace_id) }).from(factoryRuns).where(named).get()?.n ?? 0,
+          runsWithoutWorkspace: db.$count(factoryRuns, and(notOurOwn, isNull(factoryRuns.workspace_id))).sync(),
+        };
+      }),
   };
 };
 

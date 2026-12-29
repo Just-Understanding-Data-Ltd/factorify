@@ -125,6 +125,12 @@ export const RunIdInput = Schema.Struct({ runId: Schema.String });
 /** An optional text field of a query, and what it does. */
 export const QueryText = (description: string) => Schema.optional(Schema.String).annotate({ description });
 
+/** The workspace that a list or a count is narrowed to. Without one it takes every run. */
+export const QueryWorkspace = QueryText("Only what belongs to this workspace: nothing of another workspace, and nothing of a run that belongs to none.");
+
+/** The workspace that was asked for. An empty query value asks for none, as with every other filter. */
+export const namedWorkspace = (workspaceId: string | undefined): string | undefined => workspaceId?.trim() || undefined;
+
 /** The end of a page: whether there is another, and the cursor that asks for it. */
 export const PageEndFields = { hasMore: Schema.Boolean, nextCursor: Schema.NullOr(Schema.String) };
 
