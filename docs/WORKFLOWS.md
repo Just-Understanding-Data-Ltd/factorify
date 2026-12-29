@@ -214,6 +214,22 @@ Activity.make({
 
 `Needs` must name the agent, so that the run goes to a worker that has it and has room for it. A test fails without that.
 
+### Asking through effect/ai
+
+What is written with `LanguageModel` of `effect/ai` can ask an agent too. `throughAgent` says whom, as `askAgent` does, and asks in the same way: on the agent's own sign-in or a key, with its fallbacks, its reserve and the journal.
+
+```ts
+execute: LanguageModel.generateObject({ prompt, schema: Facts }).pipe(
+  Effect.map(({ value }) => value),
+  throughAgent({ agent: Researcher }),
+),
+```
+
+- **The prompt** is text. What the system says goes before the question, and a prompt with a conversation tells the agent what was said before.
+- **A failure** is an `AiError` to the code inside, by its kind: `RateLimitError`, `AuthenticationError` and so on. The step fails with the `StepError` that the agent failed with, so it waits for room and is tried again as any step is.
+- **Tools** are lent with `tools`, as for `askAgent`. A `toolkit` in the request is refused, since an agent calls its tools within its turn.
+- **A stream** has the whole answer once the agent gave it.
+
 ### Whose account answers
 
 `instanceId` is a provider on the workbench's Providers page, each with a login of its own. The built-in ones are `claude`, `codex`, `pi`, `opencode`, `agy` (Antigravity), `cursor`, `kiro`, `openai-compat` and `t3`. `model`, `reasoning` and the model's other `options` can be set on the step, by the arm, or on the agent, and the first of these that says so decides. A setting that the model does not have fails the step before anything is spent, and the message says what it takes.

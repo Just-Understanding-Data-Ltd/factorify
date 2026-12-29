@@ -2,7 +2,7 @@
  * Any agent as a language model of effect/ai, so that what is written for effect/ai runs on an agent's own sign-in.
  * A turn's folder, settings, tools and conversation are no part of effect/ai: whoever makes the model gives them.
  */
-import { Effect, Option, Queue, Schema, Stream } from "effect";
+import { Effect, Option, Queue, Result, Schema, Stream } from "effect";
 import { AiError, IdGenerator, LanguageModel, type Response, Tool, type Toolkit } from "effect/ai";
 import { askedToFit, wholeJsonIn } from "./answer-text";
 import { type AgentProvider, type ChatMessage, type TurnFailure, type TurnRequest, type TurnResult, type TurnTool, withConversation } from "./contract";
@@ -42,27 +42,38 @@ const answerSchemaOf = (schema: Schema.Top): Schema.JsonObject | undefined =>
     Option.getOrUndefined,
   );
 
-/** The turn that a request of effect/ai asks for. An agent reads text, and is lent its tools with the turn. */
-const turnOf = (provider: AgentProvider, turn: ModelTurn, method: Method, { prompt, tools, responseFormat }: LanguageModel.ProviderOptions) =>
-  Effect.gen(function* () {
-    const refuse = (parameter: string, description: string) =>
-      AiError.make({ module: provider.info.displayName, method, reason: new AiError.InvalidRequestError({ parameter, description }) });
-    if (tools.length > 0) return yield* refuse("toolkit", "An agent calls its tools itself, within its turn. Lend it a toolkit with the turn: `tools: yield* turnToolsOf(toolkit)`");
-    const system: Array<string> = [];
-    const talk: Array<ChatMessage> = [];
-    for (const message of prompt.content) {
-      if (message.role === "system") {
-        system.push(message.content);
-        continue;
-      }
-      const texts = message.role === "tool" ? [] : message.content.flatMap((part) => (part.type === "text" ? [part.text] : []));
-      if (message.role === "tool" || texts.length !== message.content.length) return yield* refuse("prompt", "An agent is asked in text. Put files in the folder of its turn");
-      talk.push({ role: message.role, content: texts.join("") });
+/** Why an agent cannot be asked what a request of effect/ai asks, by the parameter that is in the way. */
+export interface Unaskable {
+  readonly parameter: string;
+  readonly description: string;
+}
+
+/** What a request of effect/ai asks an agent, which reads text and calls its tools itself: the question, and what was said before. */
+export const askedOf = ({ prompt, tools, responseFormat }: Pick<LanguageModel.ProviderOptions, "prompt" | "tools" | "responseFormat">): Result.Result<{ readonly question: string; readonly history: ReadonlyArray<ChatMessage> }, Unaskable> => {
+  if (tools.length > 0) return Result.fail({ parameter: "toolkit", description: "An agent calls its tools itself, within its turn. Lend it a toolkit with the turn: `tools: yield* turnToolsOf(toolkit)`" });
+  const system: Array<string> = [];
+  const talk: Array<ChatMessage> = [];
+  for (const message of prompt.content) {
+    if (message.role === "system") {
+      system.push(message.content);
+      continue;
     }
-    const last = talk.at(-1);
-    if (last?.role !== "user") return yield* refuse("prompt", "The prompt has to end with what the user asks");
-    const history = talk.slice(0, -1);
-    const question = [...system, last.content, ...(responseFormat.type === "json" ? [askedToFit(responseFormat.schema)] : [])].join("\n\n");
+    const texts = message.role === "tool" ? [] : message.content.flatMap((part) => (part.type === "text" ? [part.text] : []));
+    if (message.role === "tool" || texts.length !== message.content.length) return Result.fail({ parameter: "prompt", description: "An agent is asked in text. Put files in the folder of its turn" });
+    talk.push({ role: message.role, content: texts.join("") });
+  }
+  const last = talk.at(-1);
+  if (last?.role !== "user") return Result.fail({ parameter: "prompt", description: "The prompt has to end with what the user asks" });
+  return Result.succeed({ question: [...system, last.content, ...(responseFormat.type === "json" ? [askedToFit(responseFormat.schema)] : [])].join("\n\n"), history: talk.slice(0, -1) });
+};
+
+/** The turn that a request of effect/ai asks for. An agent is lent its tools with the turn. */
+const turnOf = (provider: AgentProvider, turn: ModelTurn, method: Method, options: LanguageModel.ProviderOptions) =>
+  Effect.gen(function* () {
+    const { question, history } = yield* Effect.mapError(Effect.fromResult(askedOf(options)), (unaskable) =>
+      AiError.make({ module: provider.info.displayName, method, reason: new AiError.InvalidRequestError(unaskable) }),
+    );
+    const { responseFormat } = options;
     const ids = yield* IdGenerator.IdGenerator;
     return {
       ...turn,
