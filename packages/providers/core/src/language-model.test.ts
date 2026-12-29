@@ -1,9 +1,9 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, Schema, Stream } from "effect";
+import { Context, Effect, Schema, Stream } from "effect";
 import { AiError, LanguageModel, Tool, Toolkit } from "effect/ai";
 import type { AgentProvider, TurnFailureReason, TurnRequest, TurnResult } from "./contract";
 import { turnFailure } from "./failure";
-import { languageModelOf, type ModelTurn } from "./language-model";
+import { languageModelOf, type ModelTurn, turnToolsOf } from "./language-model";
 import { messageEvent } from "./stream-line";
 
 const TURN: ModelTurn = { model: "a-model", workspacePath: "/work", setup: {}, host: { env: {}, home: "/home", isolatedHome: "/isolated" } };
@@ -27,6 +27,16 @@ const failing = (reason: TurnFailureReason, message = "It went wrong") => agentT
 /** Ask an agent through effect/ai. */
 const through = <A, E>(provider: AgentProvider, ask: Effect.Effect<A, E, LanguageModel.LanguageModel>, turn: ModelTurn = TURN) =>
   Effect.flatMap(languageModelOf(provider, turn), (model) => Effect.provideService(ask, LanguageModel.LanguageModel, model));
+
+class Stock extends Context.Service<Stock, Record<string, number>>()("@factorify/provider-core/language-model.test/Stock") {}
+const LookUp = Tool.make("LookUp", {
+  description: "Looks up what a thing costs",
+  parameters: Schema.Struct({ sku: Schema.String }),
+  success: Schema.Struct({ sku: Schema.String, pence: Schema.Number }),
+  dependencies: [Stock],
+});
+const Order = Tool.make("Order", { description: "Orders a thing", parameters: Schema.Struct({ sku: Schema.String }), success: Schema.String, failure: Schema.String });
+const Prices = Toolkit.make(LookUp, Order);
 
 const City = Schema.Struct({ city: Schema.String, people: Schema.Number });
 
@@ -100,13 +110,42 @@ describe("an agent as a language model of effect/ai", () => {
     expect(asked).toHaveLength(0);
   }));
 
-  it.effect("refuses tools of effect/ai, which an agent cannot be lent that way", () => Effect.gen(function* () {
+  it.effect("refuses a toolkit in the request, and says how an agent is lent one", () => Effect.gen(function* () {
     const { provider, asked } = saying("Hello there");
-    const LookUp = Tool.make("LookUp", { description: "Looks up", parameters: Schema.Struct({ sku: Schema.String }), success: Schema.String });
     const ask = LanguageModel.generateText({ prompt: "How much?", toolkit: Toolkit.make(LookUp), disableToolCallResolution: true });
     const error = yield* Effect.flip(through(provider, ask));
     expect(error.reason).toMatchObject({ _tag: "InvalidRequestError", parameter: "toolkit" });
+    expect(error.message).toContain("turnToolsOf");
     expect(asked).toHaveLength(0);
+  }));
+
+  it.effect("lends an agent the tools of a toolkit of effect/ai, which it calls within its turn", () => Effect.gen(function* () {
+    // An agent that calls each tool it was lent, with what `inputs` says, and answers with what came back.
+    const calling = (inputs: Record<string, Schema.Json>) =>
+      agentThat(({ tools = [] }) =>
+        Effect.map(Effect.forEach(tools, (tool) => tool.call(inputs[tool.name] ?? {})), (answers) => ({ text: JSON.stringify(answers) })),
+      );
+    const handlers = yield* Prices.toHandlers({
+      LookUp: ({ sku }) => Effect.map(Stock, (stock) => ({ sku, pence: stock[sku] ?? 0 })),
+      Order: ({ sku }) => Effect.fail(`${sku} is sold out`),
+    });
+    const asked = (inputs: Record<string, Schema.Json>) =>
+      Effect.gen(function* () {
+        const { provider, last } = calling(inputs);
+        const tools = yield* turnToolsOf(yield* Prices);
+        const { text } = yield* through(provider, LanguageModel.generateText({ prompt: "How much?" }), { ...TURN, tools });
+        return { text, lent: last().tools ?? [] };
+      }).pipe(Effect.provide(handlers), Effect.provideService(Stock, { "A-1": 250 }));
+
+    const { text, lent } = yield* asked({ LookUp: { sku: "A-1" }, Order: { sku: "A-1" } });
+    expect(lent.map(({ name, description }) => [name, description])).toEqual([["LookUp", "Looks up what a thing costs"], ["Order", "Orders a thing"]]);
+    expect(lent[0]?.inputSchema).toMatchObject({ type: "object", properties: { sku: { type: "string" } }, required: ["sku"] });
+    // What a tool gives is told as it encodes it, and what goes wrong in one is for the agent to read.
+    expect(text).toBe(JSON.stringify([{ text: '{"sku":"A-1","pence":250}', isError: false }, { text: "A-1 is sold out", isError: true }]));
+
+    const wrong = yield* asked({ LookUp: { sku: 7 }, Order: { sku: "A-1" } });
+    expect(wrong.text).toContain('"isError":true');
+    expect(wrong.text).toContain("sku");
   }));
 
   it.effect("has an object by its schema: the agent is told the schema and held to it, and the JSON is found in what it says", () => Effect.gen(function* () {
