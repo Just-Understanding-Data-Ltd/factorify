@@ -1,9 +1,11 @@
 /**
  * Any agent as a language model of effect/ai, so that what is written for effect/ai runs on an agent's own sign-in.
  * A turn's folder, settings, tools and conversation are no part of effect/ai: whoever makes the model gives them.
+ * A picture or a file of a prompt is put in that folder, where the agent opens it.
  */
-import { Effect, Option, Queue, Result, Schema, Stream } from "effect";
-import { AiError, IdGenerator, LanguageModel, type Response, Tool, type Toolkit } from "effect/ai";
+import { Effect, FileSystem, Option, Queue, Result, Schema, Stream } from "effect";
+import { AiError, IdGenerator, LanguageModel, type Prompt, type Response, Tool, type Toolkit } from "effect/ai";
+import { Base64 } from "effect/encoding";
 import { askedToFit, wholeJsonIn } from "./answer-text";
 import { type AgentProvider, type ChatMessage, type TurnFailure, type TurnRequest, type TurnResult, type TurnTool, withConversation } from "./contract";
 
@@ -48,31 +50,103 @@ export interface Unaskable {
   readonly description: string;
 }
 
-/** What a request of effect/ai asks an agent, which reads text and calls its tools itself: the question, and what was said before. */
-export const askedOf = ({ prompt, tools, responseFormat }: Pick<LanguageModel.ProviderOptions, "prompt" | "tools" | "responseFormat">): Result.Result<{ readonly question: string; readonly history: ReadonlyArray<ChatMessage> }, Unaskable> => {
+/** A file of a prompt, to be put where the agent reads it. */
+export interface AskedFile {
+  /** Where it goes, from the folder the agent works in. */
+  readonly path: string;
+  readonly bytes: Uint8Array;
+}
+
+/** Told apart by what is in them, so that two turns in one folder never write over each other's file. */
+const markOf = (bytes: Uint8Array): string => {
+  let hash = 0x811c9dc5;
+  for (const byte of bytes) hash = Math.imul(hash ^ byte, 0x01000193);
+  return (hash >>> 0).toString(16).padStart(8, "0");
+};
+
+const plainName = (name: string): string => name.replaceAll(/[^A-Za-z0-9._-]+/g, "_");
+
+/** Where a file of a prompt goes, and what the agent is told of it. One that is on the web stays there. */
+const placed = ({ mediaType, fileName, data }: Prompt.FilePart): Result.Result<{ readonly told: string; readonly file?: AskedFile }, Unaskable> => {
+  const onTheWeb = (address: string) => Result.succeed({ told: `There is a file for you at ${address} (${mediaType}).` });
+  if (data instanceof URL) return onTheWeb(data.href);
+  if (typeof data === "string" && /^https?:\/\//.test(data)) return onTheWeb(data);
+  const bytes = typeof data === "string" ? Base64.decode(data) : Result.succeed(data);
+  if (Result.isFailure(bytes)) return Result.fail({ parameter: "prompt", description: `A file of the prompt is neither base64 nor an address: ${bytes.failure.message}` });
+  const name = plainName(fileName ?? `file.${mediaType.split("/").at(-1) ?? "bin"}`);
+  const path = `attached/${markOf(bytes.success)}-${name}`;
+  return Result.succeed({ told: `There is a file for you in the folder you work in: "${path}" (${mediaType}). Open it to see it.`, file: { path, bytes: bytes.success } });
+};
+
+/**
+ * What a request of effect/ai asks an agent, which reads text and calls its tools itself: the question, what was
+ * said before, and the pictures and other files of the prompt, which the agent opens from its folder.
+ */
+export const askedOf = ({
+  prompt,
+  tools,
+  responseFormat,
+}: Pick<LanguageModel.ProviderOptions, "prompt" | "tools" | "responseFormat">): Result.Result<
+  { readonly question: string; readonly history: ReadonlyArray<ChatMessage>; readonly files: ReadonlyArray<AskedFile> },
+  Unaskable
+> => {
   if (tools.length > 0) return Result.fail({ parameter: "toolkit", description: "An agent calls its tools itself, within its turn. Lend it a toolkit with the turn: `tools: yield* turnToolsOf(toolkit)`" });
   const system: Array<string> = [];
   const talk: Array<ChatMessage> = [];
+  const files: Array<AskedFile> = [];
   for (const message of prompt.content) {
     if (message.role === "system") {
       system.push(message.content);
       continue;
     }
-    const texts = message.role === "tool" ? [] : message.content.flatMap((part) => (part.type === "text" ? [part.text] : []));
-    if (message.role === "tool" || texts.length !== message.content.length) return Result.fail({ parameter: "prompt", description: "An agent is asked in text. Put files in the folder of its turn" });
-    talk.push({ role: message.role, content: texts.join("") });
+    if (message.role === "tool") return Result.fail({ parameter: "prompt", description: "An agent calls its tools itself, so a prompt for it has no answers of tools" });
+    const said: Array<string> = [];
+    for (const part of message.content) {
+      if (part.type === "text") {
+        said.push(part.text);
+        continue;
+      }
+      if (part.type !== "file") return Result.fail({ parameter: "prompt", description: `An agent is asked in text, pictures and files, and this prompt has a part "${part.type}"` });
+      const put = placed(part);
+      if (Result.isFailure(put)) return Result.fail(put.failure);
+      said.push(`\n\n${put.success.told}\n\n`);
+      if (put.success.file) files.push(put.success.file);
+    }
+    talk.push({ role: message.role, content: said.join("").trim() });
   }
   const last = talk.at(-1);
   if (last?.role !== "user") return Result.fail({ parameter: "prompt", description: "The prompt has to end with what the user asks" });
-  return Result.succeed({ question: [...system, last.content, ...(responseFormat.type === "json" ? [askedToFit(responseFormat.schema)] : [])].join("\n\n"), history: talk.slice(0, -1) });
+  return Result.succeed({
+    question: [...system, last.content, ...(responseFormat.type === "json" ? [askedToFit(responseFormat.schema)] : [])].join("\n\n"),
+    history: talk.slice(0, -1),
+    files,
+  });
 };
+
+/** Put the files of a prompt into the folder that the agent works in. Needs a `FileSystem` only when there are any. */
+export const putFiles = (folder: string, files: ReadonlyArray<AskedFile>): Effect.Effect<void, Unaskable> =>
+  Effect.gen(function* () {
+    if (files.length === 0) return;
+    const fileSystem = yield* Effect.serviceOption(FileSystem.FileSystem);
+    if (Option.isNone(fileSystem)) {
+      return yield* Effect.fail({ parameter: "prompt", description: "The prompt has a file, and there is no FileSystem to put it in the agent's folder with. Provide one, such as NodeFileSystem.layer" });
+    }
+    const { makeDirectory, writeFile } = fileSystem.value;
+    yield* Effect.mapError(
+      Effect.andThen(
+        makeDirectory(`${folder}/attached`, { recursive: true }),
+        Effect.forEach(files, ({ path, bytes }) => writeFile(`${folder}/${path}`, bytes), { discard: true }),
+      ),
+      ({ message }) => ({ parameter: "prompt", description: `A file of the prompt could not be put in the agent's folder: ${message}` }),
+    );
+  });
 
 /** The turn that a request of effect/ai asks for. An agent is lent its tools with the turn. */
 const turnOf = (provider: AgentProvider, turn: ModelTurn, method: Method, options: LanguageModel.ProviderOptions) =>
   Effect.gen(function* () {
-    const { question, history } = yield* Effect.mapError(Effect.fromResult(askedOf(options)), (unaskable) =>
-      AiError.make({ module: provider.info.displayName, method, reason: new AiError.InvalidRequestError(unaskable) }),
-    );
+    const refused = (unaskable: Unaskable) => AiError.make({ module: provider.info.displayName, method, reason: new AiError.InvalidRequestError(unaskable) });
+    const { question, history, files } = yield* Effect.mapError(Effect.fromResult(askedOf(options)), refused);
+    yield* Effect.mapError(putFiles(turn.workspacePath, files), refused);
     const { responseFormat } = options;
     const ids = yield* IdGenerator.IdGenerator;
     return {

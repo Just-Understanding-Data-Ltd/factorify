@@ -3,7 +3,7 @@
  * `askAgent` does: on the agent's own sign-in or a key, with its fallbacks, its reserve and the journal.
  */
 import { isRateLimitSignature } from "@factorify/media-core";
-import { askedOf, wholeJsonIn, withConversation } from "@factorify/provider-core";
+import { askedOf, putFiles, type Unaskable, wholeJsonIn, withConversation } from "@factorify/provider-core";
 import { Effect, Option, Predicate, Schema, Stream } from "effect";
 import { AiError, IdGenerator, LanguageModel, type Response } from "effect/ai";
 import { type AgentToAsk, replyTo } from "./agent";
@@ -43,10 +43,11 @@ const stepErrorOf = (error: AiError.AiError): StepError => {
 /** Ask the agent what a request of effect/ai asks, and give its answer as that request reads it. */
 const answerTo = (whom: AgentToAsk, method: Method, { prompt, tools, responseFormat }: LanguageModel.ProviderOptions) =>
   Effect.gen(function* () {
+    const refused = ({ parameter, description }: Unaskable) => aiErrorOf(method, new StepError({ signature: "agent_request_unaskable", message: description }), parameter);
     // The shape of the answer is told with the question as every step tells it, so it is left out here.
-    const { question, history } = yield* Effect.mapError(Effect.fromResult(askedOf({ prompt, tools, responseFormat: { type: "text" } })), ({ parameter, description }) =>
-      aiErrorOf(method, new StepError({ signature: "agent_request_unaskable", message: description }), parameter),
-    );
+    const { question, history, files } = yield* Effect.mapError(Effect.fromResult(askedOf({ prompt, tools, responseFormat: { type: "text" } })), refused);
+    const { tools: ofStep } = yield* StepContext;
+    yield* Effect.mapError(putFiles(whom.standing?.folder ?? ofStep.folder, files), refused);
     const fits = responseFormat.type === "json" ? responseFormat.schema : undefined;
     const { text, thread } = yield* Effect.mapError(replyTo({ ...whom, prompt: withConversation(history, question) }, fits), (error) => aiErrorOf(method, error));
     // effect/ai reads an object from the whole text, and an agent often says a word before it.
@@ -60,7 +61,7 @@ const END = { type: "finish", reason: "stop", usage: { inputTokens: {}, outputTo
  * `LanguageModel.generateObject({ prompt, schema }).pipe(throughAgent({ agent: Writer }))`.
  *
  * Whom to ask is said as for `askAgent`, and it is asked in the same way. A prompt with a conversation tells the
- * agent what was said before. Tools are lent with `tools`, since an agent calls them within its turn, and a stream
+ * agent what was said before, and its pictures and files are put in the folder the agent works in. Tools are lent with `tools`, since an agent calls them within its turn, and a stream
  * has the whole answer once the agent gave it. The step fails with what the agent failed with.
  */
 export const throughAgent =

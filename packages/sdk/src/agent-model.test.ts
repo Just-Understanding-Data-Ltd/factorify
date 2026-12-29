@@ -1,6 +1,6 @@
 /** A step that asks its agent through effect/ai. */
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, Schema, Stream } from "effect";
+import { Effect, FileSystem, Schema, Stream } from "effect";
 import { type AiError, LanguageModel, Tool, Toolkit } from "effect/ai";
 import { Agent, step, StepError, throughAgent, workflow } from "./index";
 import { testWorkflow } from "./testing";
@@ -81,6 +81,22 @@ describe("a step that asks its agent through effect/ai", () => {
       expect(test.state()).toMatchObject({ status: "failed", error: { signature, message: "No" } });
     }
     expect([...kinds]).toEqual(["RateLimitError", "AuthenticationError", "InternalProviderError"]);
+  }));
+
+  it.effect("puts a picture of the prompt in the folder that the agent works in", () => Effect.gen(function* () {
+    const written: Array<string> = [];
+    const files = FileSystem.makeNoop({ makeDirectory: () => Effect.void, writeFile: (path) => Effect.sync(() => void written.push(path)) });
+    const content = [
+      { type: "text" as const, text: "What does this show?" },
+      { type: "file" as const, mediaType: "image/png", fileName: "chart.png", data: new Uint8Array([1, 2, 3]) },
+    ];
+    const ask = Effect.map(LanguageModel.generateText({ prompt: [{ role: "user" as const, content }] }), ({ text }) => text);
+    const looking = workflow("w", options, () => step("ask", { needs: [Writer] }, ask.pipe(throughAgent({ agent: Writer }), Effect.provideService(FileSystem.FileSystem, files))));
+    const test = yield* testWorkflow(looking, { input: null, agent: { writer: "A bar chart" } });
+    expect(test.state()).toEqual({ status: "finished", value: "A bar chart" });
+    expect(written).toHaveLength(1);
+    expect(written[0]).toMatch(/^\/test-run\/attached\/[0-9a-f]{8}-chart\.png$/);
+    expect(test.asked()[0]?.prompt).toContain(`"${written[0]?.replace("/test-run/", "")}" (image/png)`);
   }));
 
   it.effect("refuses a toolkit in the request, and says how an agent is lent tools", () => Effect.gen(function* () {

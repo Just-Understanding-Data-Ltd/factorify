@@ -225,7 +225,7 @@ execute: LanguageModel.generateObject({ prompt, schema: Facts }).pipe(
 ),
 ```
 
-- **The prompt** is text. What the system says goes before the question, and a prompt with a conversation tells the agent what was said before.
+- **The prompt** is text, pictures and files. What the system says goes before the question, and a prompt with a conversation tells the agent what was said before. A picture or a file is put in the folder the agent works in, under `attached/`, and the agent is told to open it, so the workflow's layer needs a `FileSystem` for that. One that is given as an address stays on the web. An agent that has no folder, such as `openai-compat`, cannot open them.
 - **A failure** is an `AiError` to the code inside, by its kind: `RateLimitError`, `AuthenticationError` and so on. The step fails with the `StepError` that the agent failed with, so it waits for room and is tried again as any step is.
 - **Tools** are lent with `tools`, as for `askAgent`. A `toolkit` in the request is refused, since an agent calls its tools within its turn.
 - **A stream** has the whole answer once the agent gave it.
