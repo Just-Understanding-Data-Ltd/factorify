@@ -20,7 +20,7 @@ import { Schema } from "effect";
 import { ReviewSubjectSchema, RunEntrySchema } from "@factorify/sdk/protocol";
 import { RunDiagnosisSchema, WaitingReviewsSchema } from "../../platform/schemas-diagnosis";
 import { RunControlInputSchema, RunFields, RunResumeInputSchema } from "../../platform/schemas-execution";
-import { contract, DELETE, QueryFlag, QueryText, QueryWholeNumber, QueryWorkspace, RunIdInput, SPENDS } from "../../platform/contract";
+import { contract, DELETE, QueryFlag, QueryText, QueryWholeNumber, QueryWorkspace, RunIdInput, SPENDS, WORKSPACE_SPENT } from "../../platform/contract";
 
 const RunWithPassMarkSchema = Schema.Struct({ ...RunFields, pass_threshold: Schema.Finite }).annotate({ identifier: "RunWithPassMark" });
 const Activities = Schema.Array(RunActivitySchema);
@@ -141,7 +141,7 @@ export const spawnChildRun = contract({
     method: "POST",
     path: "/v1/runs/:parentRunId/children",
     successStatus: 201,
-    otherStatuses: { 409: "The parent has ended, or the `runId` belongs to another run" },
+    otherStatuses: { 402: WORKSPACE_SPENT, 409: "The parent has ended, or the `runId` belongs to another run" },
   },
   input: Schema.Struct({ parentRunId: Schema.String, ...ChildWorkflowSpawnInputSchema.fields }),
   output: Schema.Struct({

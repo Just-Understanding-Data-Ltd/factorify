@@ -50,6 +50,8 @@ const everyDep = {
   runArtifacts: true,
   runSpans: true,
   serviceAccounts: true,
+  outboundWebhooks: true,
+  webhookSender: true,
   build: true,
 } satisfies Record<keyof ControlPlaneDeps, true>;
 

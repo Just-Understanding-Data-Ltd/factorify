@@ -3,13 +3,19 @@ import type { ClaimSpendLimits } from "./api";
 /** What a paid call is checked against: what the claim said, and what the worker has heard since. */
 export interface PaidCallLimits extends ClaimSpendLimits {
   /** The cap that left the run the least when it last started a step, and what the run may have cost in all to stay within it. */
-  readonly spendLimit?: { readonly cap: "per-run" | "daily" | "queue"; readonly millicents: number } | undefined;
+  readonly spendLimit?: { readonly cap: "per-run" | "daily" | "queue" | WorkspaceCap; readonly millicents: number } | undefined;
   /** The providers that a key has paid, in this attempt or in what a cap counts besides, and that named no price. */
   readonly unpriced?: ReadonlySet<string> | undefined;
 }
 
+/** The caps of a workspace's budget: what one run of it may cost, and what all of them may in a month. */
+type WorkspaceCap = "workspace-run" | "workspace-month";
+
+/** Whether a paid call was refused by the budget of its run's workspace. */
+export const isWorkspaceCap = (cap: string): boolean => cap === "workspace-run" || cap === "workspace-month";
+
 interface PaidCallRefusal {
-  readonly trippedCap: "provider-blocked" | "unpriced" | "per-run" | "daily" | "queue";
+  readonly trippedCap: "provider-blocked" | "unpriced" | "per-run" | "daily" | "queue" | WorkspaceCap;
   readonly reason: string;
 }
 
@@ -39,6 +45,13 @@ export const checkPaidCall = (
   }
   if (spendLimit === undefined || total <= spendLimit.millicents) return undefined;
   const { cap, millicents } = spendLimit;
+  if (cap === "workspace-run" || cap === "workspace-month") {
+    const which = cap === "workspace-run" ? "what one run of its workspace may cost" : "the monthly budget of its workspace";
+    return {
+      trippedCap: cap,
+      reason: `This call would take the run past ${which}: with it the run would have cost ${total} millicents, and it may cost ${millicents}. Raise the budget and resume the run to go on`,
+    };
+  }
   const reason =
     cap === "per-run"
       ? `Run AI spend cap exceeded (${total} > ${millicents} millicents)`

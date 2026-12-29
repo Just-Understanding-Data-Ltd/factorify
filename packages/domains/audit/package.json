@@ -11,7 +11,9 @@
     "./testing": "./src/testing.ts"
   },
   "dependencies": {
+    "@domains/factory-runs": "workspace:*",
     "@factorify/runtime": "workspace:*",
+    "@factorify/sdk": "workspace:*",
     "drizzle-orm": "catalog:",
     "effect": "catalog:"
   },

@@ -3,7 +3,7 @@ import { Effect, Option, type Schema } from "effect";
 import { pacingOf } from "@factorify/config";
 import { currentPacing, runArms } from "@domains/bandit-arms";
 import { hashRunConfig } from "@domains/factories";
-import { computeTopicHash, factoryRefusal, inputMisfit, insertQueuedRootRun, topicFinder, topicTitle } from "@domains/factory-runs";
+import { computeTopicHash, factoryRefusal, inputMisfit, insertQueuedRootRun, topicFinder, topicTitle, workspaceStartRefusal } from "@domains/factory-runs";
 import { ensureIntakeQueue } from "@domains/queues";
 import { type ControlPlaneError, decodeJson, inTransaction, newId, refuse } from "@factorify/runtime";
 import { MAX_BATCH_ITEMS, type TopicProposalInput } from "../platform/schemas";
@@ -62,6 +62,9 @@ export const proposeUniqueTopics = (
 
       // Only here, because a refusal that is returned keeps what was written before it.
       const createdAt = new Date().toISOString();
+      // A workspace that has spent its month starts nothing (INV-DISPATCH-120). A proposal of nothing new is still answered.
+      const overBudget = fresh.length > 0 ? workspaceStartRefusal(tx, workspaceId, createdAt) : undefined;
+      if (overBudget !== undefined) return overBudget;
       ensureIntakeQueue(tx, { id: queueId, updatedAt: createdAt });
       const nextArm = runArms(tx, factoryId, armRef, currentPacing(tx, pacingOf(configStore.getConfig())));
       const accepted = fresh.map(({ title, topicHash, payload }) => {

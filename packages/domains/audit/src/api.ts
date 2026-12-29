@@ -34,3 +34,5 @@ export const AuditLogRowSchema = Schema.Struct({
   created_at: Schema.String,
 });
 export type AuditLogRow = typeof AuditLogRowSchema.Type;
+
+export * from "./outbound-webhook-schema";

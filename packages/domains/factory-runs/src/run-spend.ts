@@ -3,7 +3,7 @@ import { and, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import { spendEntries } from "@domains/spend/schema";
 import type { ControlPlaneSqlite } from "@factorify/runtime";
 import { addToArm, countedArmSql } from "./fallback-arms";
-import { askedWorkspace, runsOfWorkspace } from "./run-workspace";
+import { askedWorkspace } from "./run-workspace";
 import { factoryRuns } from "./schema";
 
 interface RunSpend {
@@ -90,10 +90,20 @@ export const billedOfWorkspace = (db: ControlPlaneSqlite, { workspaceId, from, u
         eq(spendEntries.cost_kind, "billed"),
         gte(spendEntries.created_at, from),
         lt(spendEntries.created_at, until),
-        inArray(spendEntries.run_id, runsOfWorkspace(db, workspaceId)),
+        eq(spendEntries.workspace_id, workspaceId),
       ),
     )
     .get()?.total ?? 0;
+
+/**
+ * Give the spend entries from before they kept their workspace the workspace of their run. They may not be changed
+ * otherwise, so the guard is taken off for it and put back by the migration that runs this. Once, on the way to version 8.
+ */
+export const SPEND_WORKSPACE_REPAIR = `
+DROP TRIGGER IF EXISTS trg_spend_no_update;
+UPDATE spend_entries SET workspace_id = (SELECT r.workspace_id FROM factory_runs r WHERE r.id = spend_entries.run_id)
+  WHERE workspace_id IS NULL AND run_id IN (SELECT id FROM factory_runs WHERE workspace_id IS NOT NULL);
+`;
 
 /** Whether a stage of an attempt had a cost of its own. */
 export const hadCost = (db: ControlPlaneSqlite, stage: Parameters<typeof entryId>[0]): boolean =>
@@ -118,6 +128,8 @@ const recordSpendEntry = (db: ControlPlaneSqlite, spend: RunSpend, at: string): 
       cost_kind: "billed",
       millicents: spend.costMillicents,
       created_at: at,
+      // Of its run, which never changes it.
+      workspace_id: sql`(SELECT ${factoryRuns.workspace_id} FROM ${factoryRuns} WHERE ${factoryRuns.id} = ${spend.runId})`,
     })
     .onConflictDoNothing()
     .run().changes > 0;

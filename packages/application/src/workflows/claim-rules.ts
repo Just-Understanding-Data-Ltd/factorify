@@ -5,6 +5,7 @@
 import type { FactorifyConfig } from "@factorify/config";
 import type { WorkerClaimProfile } from "@domains/hosts";
 import { type QueueRules, queueSpendLeft, spentToday } from "@domains/queues";
+import { type RunBudget, runBudget } from "@domains/factory-runs";
 import { type Counted, unpricedProviders } from "@domains/spend";
 import { type ControlPlaneSqlite, utcDayStart } from "@factorify/runtime";
 import type { RunSpendLimit } from "@factorify/sdk/protocol";
@@ -25,15 +26,24 @@ export const claimLimits = (config: FactorifyConfig): ClaimLimits => ({
 });
 
 /**
- * What the caps that are on mean for a run at `at`: its own, the day's and its queue's. What other runs are buying at the
- * moment is not counted yet, so runs that go on together can still pass a cap of the day by that much.
+ * What the caps that are on mean for a run at `at`: its own, the day's, its queue's and those of its workspace's budget.
+ * What other runs are buying at the moment is not counted yet, so runs that go on together can still pass a cap of the
+ * day or of the month by that much.
  */
 export const runSpendCaps = (
   db: ControlPlaneSqlite,
-  { runId, queue_id: queueId, cost_millicents: spent }: { readonly runId: string; readonly queue_id: string; readonly cost_millicents: number },
+  run: {
+    readonly runId: string;
+    readonly queue_id: string;
+    readonly cost_millicents: number;
+    readonly root_run_id: string | null;
+    readonly workspace_id: string | null;
+  },
   config: FactorifyConfig,
   at: string,
-) => {
+): { readonly spendLimit: RunSpendLimit | undefined; readonly unpriced: ReadonlyArray<string>; readonly budgetSpent: RunBudget["spent"] } => {
+  const { runId, queue_id: queueId, cost_millicents: spent } = run;
+  const budget = runBudget(db, { ...run, id: runId }, at);
   const { dailySpendCapMillicents: daily, perRunCapMillicents: perRun = null } = claimLimits(config);
   const since = utcDayStart(new Date(at));
   const ofQueue = queueSpendLeft(db, queueId, since);
@@ -42,12 +52,16 @@ export const runSpendCaps = (
     ...(perRun === null ? [] : [{ limit: { cap: "per-run" as const, millicents: perRun }, counts: { runId } }]),
     ...(daily === null ? [] : [{ limit: today("daily", daily - spentToday(db, { dayStartIso: since, perRunCapMillicents: null })), counts: { since } }]),
     ...(ofQueue === undefined ? [] : [{ limit: today("queue", ofQueue), counts: { since, queueId } }]),
+    // A budget cannot be kept either with a provider that names no price for what this run bought.
+    ...budget.limits.map((limit) => ({ limit, counts: { runId } })),
   ];
   return {
     /** The one that leaves the run the least. */
     spendLimit: caps.reduce<RunSpendLimit | undefined>((least, { limit }) => (least === undefined || limit.millicents < least.millicents ? limit : least), undefined),
     /** Whom a key has paid within what one of them counts, without hearing how much. It cannot be kept with them. */
     unpriced: [...new Set(caps.flatMap(({ counts }) => unpricedProviders(db, counts)))],
+    /** A cap of its workspace's budget that is used up, so that it starts no further step. */
+    budgetSpent: budget.spent,
   };
 };
 

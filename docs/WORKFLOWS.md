@@ -653,6 +653,78 @@ Once a run belongs to a workspace, the workbench's Workflows and Review pages ha
 
 A workspace keeps work apart, not people: whoever may call the control plane can ask for any of them. A program that serves several customers asks for each customer's own, and gives nobody the control plane itself.
 
+### A budget for a workspace
+
+A workspace has no limit until you give it a budget. Each of its three limits is its own, and may be left out:
+
+```sh
+pnpm factorify workspaces set-budget acme --monthly-usd 50 --per-run-usd 2 --max-concurrent-runs 3
+pnpm factorify workspaces set-budget acme --monthly-usd 80 --per-run-usd none   # the others stay, and none takes one off
+pnpm factorify workspaces usage acme          # spent this month, what is left, runs under way, by factory
+pnpm factorify workspaces budget acme
+pnpm factorify workspaces remove-budget acme  # no limit again
+```
+
+Over HTTP these are `PUT`, `PATCH`, `GET` and `DELETE /v1/workspaces/acme/budget` with `{"monthlyUsdCap": 50, "perRunUsdCap": 2, "maxConcurrentRuns": 3}`, and `GET /v1/workspaces/acme/usage`. A `PUT` takes the place of the budget before, so send every limit that is to hold. A `PATCH`, which is what `set-budget` sends, keeps the limits that it does not name, and `null` takes one off. Either is refused when no limit would be left: to take the budget off, use `DELETE`. A cap of 0 lets nothing start, in any month, until it is raised. The month is the calendar month of UTC, and what a run cost counts in the month in which it was paid.
+
+- **Starting.** Once the month's cap is spent, whatever would start a run for the workspace is refused with 402 and the code `budget_exceeded`, whose `details` hold `capUsd`, `spentUsd`, `remainingUsd`, `periodStart` and `periodEnd`. That is a push, a file, a topic proposal, a webhook and a child run alike. A schedule skips the slot and says why. Whoever sends a webhook is told the code and no figures, which are the operator's.
+- **Waiting in line.** Queued runs of the workspace wait while its month is spent, or would be by what its running runs may still spend, and while `maxConcurrentRuns` of its runs are running. That holds for a run that goes on after a review as well. `pnpm factorify diagnose <run>` says which, with the command that raises the limit.
+- **Under way.** A paid call that would take a run past `perRunUsdCap`, or the workspace past its month, is refused before it is made, and a run whose budget is used up starts no further step. It fails with the signature `workspace_budget_exceeded`. Raise the budget and `pnpm factorify runs resume <runId>` carries it on from where it stopped. A step that has begun is finished, with what it keeps of a job that is paid for.
+- **A run and the runs it started.** `perRunUsdCap` counts a run together with the runs it started in the same workspace, and with what its steps cost when they were done again after a review. While several of them are carried out at once, each is told an equal share of what is left, so that together they stay within it.
+- **Both caps together.** The month alone is told to each run whole: runs under way at once can each spend what is left of it in the step they are at. Set `perRunUsdCap` as well where that matters, since then no more runs are claimed than the month has room for.
+
+A step is billed after it ran, so a workspace can end a little above its cap: by at most what the steps under way at that moment cost. Runs of other workspaces, and runs that belong to none, are never limited by any of this.
+
+## Telling another system
+
+An outbound webhook is an address that the control plane calls when a run waits for a person, passes, or ends in any other way. It is the other direction of [a webhook that starts runs](#started-by-another-system).
+
+```sh
+pnpm factorify outbound-webhooks create --name product --url https://product.example.com/hooks/factorify \
+  --events run.waiting_for_review,run.completed,run.failed --workspace acme --workbench-url https://factory.example.com
+```
+
+The answer holds `signingSecretOnce`. Keep it: it is shown this once, and afterwards only a hint of it. Without `--workspace`, or with `*`, the webhook is told of every run. `list`, `show`, `update`, `delete`, `rotate-secret`, `deliveries` and `ping` are the other commands: `update` changes only what it names, and `--workbench-url none` takes that address off. And `/v1/outbound-webhooks` has the same over HTTP.
+
+Each delivery is a `POST` of JSON:
+
+```json
+{ "id": "owd_5f0c...", "type": "run.completed", "createdAt": "2026-06-01T12:00:00.000Z",
+  "data": { "runId": "run_1", "factoryId": "note", "workspaceId": "acme", "title": "Tides", "status": "passed", "costUsd": 0.42, "durationMs": 91000 } }
+```
+
+| Event | `data`, beside `runId`, `factoryId`, `workspaceId` and `title` |
+| --- | --- |
+| `run.waiting_for_review` | `approvalId`, `reviewName`, and `reviewUrl`: the page on which to decide it, which begins with `--workbench-url` |
+| `run.completed` | `status` (`passed`), `costUsd`, `durationMs` |
+| `run.failed` | `status` (`failed`, `rejected`, `cancelled`, `terminated` or `timed_out`), `error`, `errorSignature`, `costUsd`, `durationMs` |
+
+Check that a delivery is yours before believing it. The header `X-Factorify-Signature` is `t=<seconds since 1970>,v1=<hex>`, and the hex is the HMAC-SHA256, with the webhook's secret, of the seconds, a dot and the body exactly as it came:
+
+```ts
+import { createHmac, timingSafeEqual } from "node:crypto";
+
+const isOurs = (secret: string, body: string, header: string): boolean => {
+  const { t = "", v1 = "" } = Object.fromEntries(header.split(",").map((part) => part.split("=")));
+  if (!/^[0-9a-f]{64}$/.test(v1)) return false; // so that both sides below have 32 bytes
+  const expected = createHmac("sha256", secret).update(`${t}.${body}`).digest();
+  const fresh = Math.abs(Date.now() / 1000 - Number(t)) <= 300; // refuse one that is sent again later
+  return fresh && timingSafeEqual(Buffer.from(v1, "hex"), expected);
+};
+```
+
+`X-Factorify-Event` names the event and `X-Factorify-Delivery` the delivery, which is the `id` of the body. A delivery that is tried again keeps its id, so answer one that you have seen with a 2xx and do nothing more.
+
+- **Answer quickly, with a 2xx.** A try is given up after ten seconds. No answer, a 5xx, 408, 425 or 429 is tried again after 30 seconds, 2, 10 and 30 minutes, 2, 6 and 12 hours. Any other answer ends the delivery at once, and a redirect is not followed.
+- **In order.** The deliveries of one webhook go out one at a time, in the order of what happened, so one that waits to be tried again holds those after it. No other webhook waits for it, and no run ever does.
+- **A receiver that is gone.** After eight tries of one delivery, or twenty tries in a row that failed of whatever deliveries, the webhook is turned off, and you are told as of anything that waits for you. So is one whose secret cannot be read any more, because the control plane has another secrets key: give it a new one with `rotate-secret`. What waited is kept, and nothing new is while it is off. `outbound-webhooks update <id> --enabled true` turns it on again: it gets what still waited, and counts afresh.
+- **Changed.** A webhook that is given another workspace or other events is no longer sent what waited and does not fit it now. Another name or address changes nothing of what it is owed.
+- **How it went.** `outbound-webhooks show <id>` has `lastStatus`, `lastError` and `failureCount`, and `outbound-webhooks deliveries <id>` each delivery with its tries. They are kept for 30 days. `outbound-webhooks ping <id>` sends a `webhook.ping` to try the address.
+- **Where it may lead.** Only to the public internet, over http or https: an address of this machine or a private network is refused, also behind a name, when the webhook is set up and again at every try. For a receiver beside the control plane, start it with [`FACTORIFY_WEBHOOK_PRIVATE_ADDRESSES=1`](SETTINGS.md). Where a cloud tells a machine about itself is never called, whatever is allowed.
+- **How much.** `title` is cut after 300 characters and `error` after 2,000. Ask the control plane for the run to read all of it.
+
+A webhook is told of what happens from the moment it is made or turned on, and of nothing older than a day after the control plane was off.
+
 ## Files
 
 Commands and agents start in the run's folder. **Do not count on a file from an earlier step:** another worker starts with an empty folder. Make and publish a file in one step, and pass on its address:

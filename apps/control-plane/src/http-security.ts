@@ -152,6 +152,7 @@ export const sendJson = (res: ServerResponse, status: number, body: object) => {
 const STATUS_OF: Readonly<Record<ControlPlaneError["code"], number>> = {
   bad_request: 400,
   unauthorized: 401,
+  budget_exceeded: 402,
   not_found: 404,
   conflict: 409,
   payload_too_large: 413,
@@ -162,9 +163,12 @@ const STATUS_OF: Readonly<Record<ControlPlaneError["code"], number>> = {
 /** How a control-plane failure answers: its status, and a body that never leaks database detail. */
 export const errorResponse = (
   err: ControlPlaneError,
-): { readonly status: number; readonly body: { readonly error: string; readonly code: ControlPlaneError["code"] } } => ({
+): {
+  readonly status: number;
+  readonly body: { readonly error: string; readonly code: ControlPlaneError["code"]; readonly details?: NonNullable<ControlPlaneError["details"]> };
+} => ({
   status: STATUS_OF[err.code],
-  body: { error: err.code === "db_error" ? "Internal database error" : err.message, code: err.code },
+  body: { error: err.code === "db_error" ? "Internal database error" : err.message, code: err.code, ...(err.details === undefined ? {} : { details: err.details }) },
 });
 
 /** Logs why a request failed on the server's side, which its answer does not tell. */

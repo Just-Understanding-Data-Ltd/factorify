@@ -90,7 +90,7 @@ it.effect("has another SCHEMA_VERSION when the tables have other columns", () =>
     .prepare(`SELECT t.name || '.' || c.name AS col FROM sqlite_master t, pragma_table_info(t.name) c WHERE t.type = 'table' ORDER BY col`)
     .all()
     .map((row) => String(row["col"]));
-  expect([SCHEMA_VERSION, createHash("sha256").update(columns.join()).digest("hex").slice(0, 12)]).toEqual([7, "813b14a2866d"]);
+  expect([SCHEMA_VERSION, createHash("sha256").update(columns.join()).digest("hex").slice(0, 12)]).toEqual([8, "474bb749aa0d"]);
 }));
 
 // @spec INV-DISPATCH-118
@@ -102,7 +102,7 @@ it.effect("gives a database from before workspaces the column and its index, and
   const indexes = () => db.raw.prepare(`SELECT name FROM pragma_index_list('factory_runs') WHERE name = 'idx_runs_workspace'`).all().length;
   expect([withColumn(), indexes()]).toEqual([TABLES, 1]);
   // As such a database was.
-  db.raw.exec(`DROP INDEX idx_runs_workspace; ${TABLES.map((table) => `ALTER TABLE ${table} DROP COLUMN workspace_id;`).join(" ")}`);
+  db.raw.exec(`DROP INDEX idx_runs_workspace; DROP INDEX idx_runs_workspace_status; ${TABLES.map((table) => `ALTER TABLE ${table} DROP COLUMN workspace_id;`).join(" ")}`);
   db.raw
     .prepare(`INSERT INTO factory_runs (id, factory_id, queue_id, title, input_sha256, manifest_json, status, created_at, updated_at) VALUES ('run_old', 'old', 'default', 'Old', 'sha', '{}', 'passed', ?, ?)`)
     .run(now, now);
@@ -117,6 +117,95 @@ it.effect("gives a database from before workspaces the column and its index, and
   // Once more changes nothing.
   yield* runMigrations(db);
   expect([withColumn(), indexes()]).toEqual([TABLES, 1]);
+}));
+
+// @spec INV-DISPATCH-120
+it.effect("gives a database of version 7 the tables of budgets and outbound webhooks, empty, so that its workspaces have no limit and nobody is told of its old runs", () => Effect.gen(function* () {
+  const db = yield* openTestDb();
+  yield* addFactories(db, "old");
+  const NEW = ["workspace_budgets", "outbound_webhooks", "outbound_webhook_deliveries", "outbound_webhook_cursor"];
+  const tables = () => NEW.filter((table) => db.raw.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?`).all(table).length === 1);
+  const version = () => db.raw.prepare(`PRAGMA user_version`).get();
+  expect([tables(), version()]).toEqual([NEW, { user_version: 8 }]);
+  // As such a database was: with a run of a workspace and what it cost, and none of the four.
+  db.raw.exec(`${NEW.map((table) => `DROP TABLE ${table};`).join(" ")} PRAGMA user_version = 7`);
+  db.raw
+    .prepare(`INSERT INTO factory_runs (id, factory_id, queue_id, title, input_sha256, manifest_json, status, workspace_id, cost_millicents, created_at, updated_at) VALUES ('run_old', 'old', 'default', 'Old', 'sha', '{}', 'passed', 'north', 250000, ?, ?)`)
+    .run(now, now);
+  expect([tables(), version()]).toEqual([[], { user_version: 7 }]);
+
+  yield* runMigrations(db);
+  expect([tables(), version()]).toEqual([NEW, { user_version: 8 }]);
+  for (const table of NEW) expect(db.raw.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get(), table).toEqual({ n: 0 });
+  expect(db.raw.prepare(`SELECT status, workspace_id, cost_millicents FROM factory_runs WHERE id = 'run_old'`).get()).toEqual({ status: "passed", workspace_id: "north", cost_millicents: 250_000 });
+  // One delivery of an event to a webhook, whatever is asked for twice.
+  expect(db.raw.prepare(`SELECT name FROM pragma_index_list('outbound_webhook_deliveries') WHERE "unique" = 1 AND origin = 'c'`).all()).toHaveLength(1);
+  // Once more changes nothing.
+  yield* runMigrations(db);
+  expect([tables(), version()]).toEqual([NEW, { user_version: 8 }]);
+}));
+
+// @spec INV-DISPATCH-120
+it.effect("says of what a database of version 7 was billed which workspace it was for, so that its month counts what was spent before the upgrade", () => Effect.gen(function* () {
+  const db = yield* openTestDb();
+  yield* addFactories(db, "old");
+  const column = () => db.raw.prepare(`SELECT name FROM pragma_table_info('spend_entries') WHERE name = 'workspace_id'`).all().length;
+  const entries = () => db.raw.prepare(`SELECT id, workspace_id FROM spend_entries ORDER BY id`).all();
+  // As such a database was: its ledger knew runs, and its runs their workspaces.
+  db.raw.exec(`DROP INDEX idx_spend_workspace; ALTER TABLE spend_entries DROP COLUMN workspace_id; PRAGMA user_version = 7`);
+  const run = db.raw.prepare(
+    `INSERT INTO factory_runs (id, factory_id, queue_id, title, input_sha256, manifest_json, status, workspace_id, created_at, updated_at) VALUES (?, 'old', 'default', 'Old', ?, '{}', 'passed', ?, ?, ?)`,
+  );
+  const entry = db.raw.prepare(
+    `INSERT INTO spend_entries (id, run_id, queue_id, factory_id, provider_id, cost_kind, millicents, units_json, created_at) VALUES (?, ?, 'default', 'old', 'p', 'billed', 700, '{}', ?)`,
+  );
+  run.run("run_north", "a", "north", now, now);
+  run.run("run_none", "b", null, now, now);
+  for (const [id, runId] of [["spd_1", "run_north"], ["spd_2", "run_north"], ["spd_3", "run_none"], ["spd_4", "run_gone"]] as const) entry.run(id, runId, now);
+  expect(column()).toBe(0);
+
+  yield* runMigrations(db);
+  const told = [
+    { id: "spd_1", workspace_id: "north" },
+    { id: "spd_2", workspace_id: "north" },
+    { id: "spd_3", workspace_id: null },
+    { id: "spd_4", workspace_id: null },
+  ];
+  expect([column(), entries()]).toEqual([1, told]);
+  // The ledger is as closed as before: what it holds is neither changed nor taken away.
+  expect(() => db.raw.exec(`UPDATE spend_entries SET millicents = 1 WHERE id = 'spd_1'`)).toThrow(/append-only|immutable|may not|cannot/i);
+  expect(() => db.raw.exec(`DELETE FROM spend_entries WHERE id = 'spd_1'`)).toThrow(/append-only|immutable|may not|cannot/i);
+  // What a workspace paid in a month is found by the workspace and the time, without reading the ledger of the others,
+  // and its running runs by the workspace and the status.
+  const plan = (sql: string) => db.raw.prepare(`EXPLAIN QUERY PLAN ${sql}`).all().map((row) => String(row["detail"]));
+  expect(plan(`SELECT SUM(millicents) FROM spend_entries WHERE workspace_id = 'north' AND created_at >= 'a' AND created_at < 'b' AND cost_kind = 'billed'`)).toEqual([
+    "SEARCH spend_entries USING COVERING INDEX idx_spend_workspace (workspace_id=? AND cost_kind=? AND created_at>? AND created_at<?)",
+  ]);
+  expect(plan(`SELECT COUNT(*) FROM factory_runs WHERE workspace_id = 'north' AND status = 'running'`)).toEqual([
+    "SEARCH factory_runs USING COVERING INDEX idx_runs_workspace_status (workspace_id=? AND status=?)",
+  ]);
+  // Once more changes nothing.
+  yield* runMigrations(db);
+  expect([column(), entries()]).toEqual([1, told]);
+}));
+
+// @spec INV-DISPATCH-123
+it.effect("starts no run of an upgraded database's workspace differently, and tells a new webhook nothing of what happened before the upgrade", () => Effect.gen(function* () {
+  const t = yield* openWorkflowTest();
+  const { db, deps } = t;
+  // What a control plane of version 7 left behind: a run of a workspace that passed, in the log.
+  yield* deps.queueAndon.pushBatch("default", { factoryId: "fac", armId: "auto", workspaceId: "north", items: [{ runId: "old", title: "Old", payloadJson: "{}" }] });
+  yield* (yield* t.take("old")).finish();
+  db.raw.exec(`DROP TABLE workspace_budgets; DROP TABLE outbound_webhooks; DROP TABLE outbound_webhook_deliveries; DROP TABLE outbound_webhook_cursor; PRAGMA user_version = 7`);
+  yield* runMigrations(db);
+
+  expect((yield* deps.queueAndon.pushBatch("default", { factoryId: "fac", armId: "auto", workspaceId: "north", items: [{ runId: "new", title: "New", payloadJson: "{}" }] })).enqueued).toEqual(["new"]);
+  expect(yield* deps.outboundWebhooks.enqueue(new Date())).toEqual([]);
+  yield* deps.outboundWebhooks.create({ name: "Product", url: "https://hooks.example.com/f", events: ["run.completed"] }, new Date().toISOString());
+  expect(yield* deps.outboundWebhooks.enqueue(new Date())).toEqual([]);
+  yield* (yield* t.take("new")).finish();
+  expect(yield* deps.outboundWebhooks.enqueue(new Date())).toHaveLength(1);
+  expect(db.raw.prepare(`SELECT event_type FROM outbound_webhook_deliveries`).all()).toEqual([{ event_type: "run.completed" }]);
 }));
 
 // @spec INV-WF-041

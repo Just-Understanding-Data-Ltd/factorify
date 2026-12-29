@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { signWebhookPayload } from "@domains/factories/testing";
-import { makeLocalFileMover, registerVerticalPlugin, type SqliteDb, sweepControlPlane } from "@factorify/application/control-plane";
+import { makeLocalFileMover, noNameLookup, registerVerticalPlugin, type SqliteDb, sweepControlPlane } from "@factorify/application/control-plane";
 import { tempDir } from "@factorify/testing/testing";
 import { Effect, Logger, Schema } from "effect";
 import { onTestFinished } from "vitest";
@@ -117,7 +117,7 @@ export const exampleVerticals = (more: object = {}): string => {
 
 /**
  * A control plane on loopback with `example-editorial`, closed with the test. Its database, config.toml and secrets
- * key live in `dir`, a new temporary folder by default.
+ * key live in `dir`, a new temporary folder by default. It knows the name of no webhook's receiver unless it is told how.
  */
 export const boot = async (options: Partial<ControlPlaneServerOptions> & { readonly dir?: string | undefined } = {}) => {
   const { dir = tempDir(), ...overrides } = options;
@@ -131,6 +131,8 @@ export const boot = async (options: Partial<ControlPlaneServerOptions> & { reado
       dbPath: join(dir, "control-plane.db"),
       secretsKeyPath: join(dir, "secrets.key"),
       verticalsDir: exampleVerticals(),
+      // No test asks a name server where a webhook's receiver is.
+      webhookNameLookup: noNameLookup,
       ...overrides,
     }).pipe(Effect.provide(Logger.layer([keepLog], { mergeWithExisting: true }))),
   );

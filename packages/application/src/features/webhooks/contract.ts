@@ -7,7 +7,7 @@ import {
   WebhookTriggerViewSchema,
   WebhookUpdateInputSchema,
 } from "@domains/factories/api";
-import { contract, DELETE, Done, SPENDS, WRITE, WRITE_IDEMPOTENT } from "../../platform/contract";
+import { contract, DELETE, Done, SPENDS, WORKSPACE_SPENT, WRITE, WRITE_IDEMPOTENT } from "../../platform/contract";
 
 const TriggerIdInput = Schema.Struct({ triggerId: Schema.String });
 
@@ -52,7 +52,12 @@ export const ingestWebhook = contract({
     rawBodyField: "rawBody",
     headersField: "headers",
     status: (result: { readonly status: WebhookDeliveryStatus }) => DELIVERY_HTTP_STATUS[result.status],
-    otherStatuses: { 201: "A run was queued", 401: "The signature does not match", 409: "The trigger is turned off" },
+    otherStatuses: {
+      201: "A run was queued",
+      401: "The signature does not match",
+      402: "The workspace that the trigger starts runs for has spent its monthly budget. The code is `budget_exceeded`, and the sender is told no figures",
+      409: "The trigger is turned off",
+    },
   },
   input: Schema.Struct({
     ...TriggerIdInput.fields,
@@ -68,7 +73,7 @@ export const testWebhook = contract({
   id: "webhooks.test",
   summary: "Send a trigger a delivery of your own, to check its filters and mapping.",
   auth: "tailscale-operator",
-  http: { method: "POST", path: "/v1/webhooks/:triggerId/test", rawBodyField: "rawBody" },
+  http: { method: "POST", path: "/v1/webhooks/:triggerId/test", rawBodyField: "rawBody", otherStatuses: { 402: WORKSPACE_SPENT } },
   input: Schema.Struct({ ...TriggerIdInput.fields, rawBody: Schema.String }),
   output: Schema.Struct({ ok: Schema.Literal(true), ...WebhookDeliveryOutcomeSchema.fields }),
   effects: SPENDS,

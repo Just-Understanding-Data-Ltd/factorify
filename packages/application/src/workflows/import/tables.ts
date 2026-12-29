@@ -90,4 +90,9 @@ export const TABLES: ReadonlyArray<Decision> = [
   never(t.workers, ["worker"], "a worker registers when it starts with the address of this control plane"),
   never(t.agents, ["agent account"], "workers report them"),
   never(t.alerts, ["alert"], "they are about the other control plane"),
+  // A budget that a workspace has here stays: it is what this control plane was told to hold.
+  unlessHere(t.workspaceBudgets, ["workspace budget"]),
+  never(t.outboundWebhooks, ["outbound webhook"], "their secrets are encrypted for the other control plane, which may still be telling them"),
+  never(t.outboundWebhookDeliveries, ["outbound webhook delivery", "outbound webhook deliveries"], "they were for the webhooks of the other control plane"),
+  never(t.outboundWebhookCursor, ["place in the event log", "places in the event log"], "it is a place in the other control plane's log"),
 ];

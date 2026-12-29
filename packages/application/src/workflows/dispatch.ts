@@ -18,6 +18,7 @@ import {
   type FactoryRunRow,
   findRun,
   findRunRow,
+  heldWorkspaces,
   type LeaseRenewal,
   openAttempt,
   openRunWorkflows,
@@ -27,6 +28,7 @@ import {
   renewRunLease,
   type RetryPolicy,
   transitionRun,
+  type WorkspaceHold,
 } from "@domains/factory-runs";
 import { type FactoryStopRow, isHeldBy, letThrough, openStop, stoppedFactories, trialsOfChanges } from "@domains/factories";
 import { LEASE_TTL_MAX_SEC } from "@factorify/config/schema";
@@ -61,6 +63,8 @@ export interface ClaimExplanation {
   /** The daily spend cap, when it is reached. */
   readonly dailyCap: { readonly spentMillicents: number; readonly capMillicents: number } | undefined;
   readonly queue: QueueRefusal | undefined;
+  /** The budget of its workspace, when that holds it: the month is spent, or as many of its runs are running as may. */
+  readonly workspace: WorkspaceHold | undefined;
   /** What keeps each of the workers from it. */
   readonly workers: ReadonlyArray<{ readonly workerId: string; readonly stop: WorkerStop | undefined; readonly lack: WorkerLack | undefined }>;
   /** How many queued runs those that could take it would take first. */
@@ -97,12 +101,18 @@ export const makeDispatch = (db: SqliteDb) => {
     return ({ id, root_run_id }: { readonly id: string; readonly root_run_id: string | null }): ReadonlyArray<string> => trials.get(id) ?? trials.get(root_run_id ?? "") ?? [];
   };
 
-  /** The runs in line at `at`, in the order they are claimed, with what each asks of a worker. Those that the stop of their factory holds are in none (INV-DISPATCH-095). With `workflows`, only the runs of those. */
+  /**
+   * The runs in line at `at`, in the order they are claimed, with what each asks of a worker. Those that the stop of their
+   * factory holds are in none (INV-DISPATCH-095), nor those that the budget of their workspace holds (INV-DISPATCH-121).
+   * With `workflows`, only the runs of those.
+   */
   function* inLine(at: string, workflows?: ReadonlyArray<string>): Generator<QueuedRun> {
     const stops = stoppedFactories(db.orm);
     const stopped = [...stops.values()].map((stop) => ({ factoryId: stop.factory_id, butFor: letThrough(stop) }));
     const keptFromOf = keptFrom(stops);
-    for (const run of queuedRuns(db.orm, at, stopped, workflows)) {
+    // Asked for no moment in particular, a run is in line whatever a budget holds meanwhile.
+    const held = at === WHENEVER ? [] : [...heldWorkspaces(db.orm, at).keys()];
+    for (const run of queuedRuns(db.orm, at, stopped, workflows, held)) {
       yield {
         id: run.id,
         queueId: run.queue_id,
@@ -257,7 +267,7 @@ export const makeDispatch = (db: SqliteDb) => {
 
     /** Why no claim takes this queued run now, by the rules `claimNextRun` follows for these workers. Changes nothing. */
     explainClaim: (
-      run: Pick<FactoryRunRow, "id" | "factory_id" | "root_run_id" | "queue_id" | "manifest_json" | "required_capabilities" | "not_before">,
+      run: Pick<FactoryRunRow, "id" | "factory_id" | "root_run_id" | "queue_id" | "manifest_json" | "required_capabilities" | "not_before" | "workspace_id">,
       workerIds: ReadonlyArray<string>,
       limits: ClaimLimits & { readonly now: Date },
     ): Effect.Effect<ClaimExplanation, ControlPlaneError> =>
@@ -271,6 +281,7 @@ export const makeDispatch = (db: SqliteDb) => {
         const refusalOf = queueRefusals(limits);
         const queue = refusalOf(run.queue_id);
         const retryAt = run.not_before !== null && waitsForRetry(run.not_before, at) ? run.not_before : undefined;
+        const workspace = run.workspace_id === null ? undefined : heldWorkspaces(db.orm, at, run.workspace_id).get(run.workspace_id);
         const kept = keptFrom(stoppedFactories(db.orm))(run);
         const profiles = workerIds.map((workerId) => ({ workerId, profile: workerClaimProfile(db.orm, workerId) }));
         const workers = profiles.map(({ workerId, profile }) => ({
@@ -283,15 +294,15 @@ export const makeDispatch = (db: SqliteDb) => {
           profile?.status === "online" && workers[index]?.lack === undefined ? [profile] : [],
         );
         let ahead = 0;
-        // A run that the stop of its factory holds, on a queue that is not active, or whose retry is not due, is in no line.
-        if (workflow !== undefined && stopped === undefined && retryAt === undefined && (queue === undefined || queue.reason === "full" || queue.reason === "spent")) {
+        // A run that the stop of its factory or the budget of its workspace holds, on a queue that is not active, or whose retry is not due, is in no line.
+        if (workflow !== undefined && stopped === undefined && workspace === undefined && retryAt === undefined && (queue === undefined || queue.reason === "full" || queue.reason === "spent")) {
           for (const other of inLine(at)) {
             if (other.id === run.id) break;
             const leaves = other.queueId === run.queue_id || refusalOf(other.queueId) === undefined;
             if (leaves && takers.some((taker) => workerLack(taker, other) === undefined)) ahead += 1;
           }
         }
-        return { stopped, retryAt, workflow, needs, dailyCap: reachedDailyCap(limits), queue, workers, ahead };
+        return { stopped, retryAt, workflow, needs, dailyCap: reachedDailyCap(limits), queue, workspace, workers, ahead };
       }),
 
     /** What stops all queues, or each of these, by the rules that `claimNextRun` follows. Changes nothing. */

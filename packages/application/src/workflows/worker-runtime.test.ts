@@ -4,6 +4,7 @@ import { AGENT_KILL_GRACE_MS } from "@factorify/provider-core";
 import { describe, expect, it } from "vitest";
 import {
   abortedAttemptReport,
+  completionFailureKind,
   leaseRenewalAbort,
   nextRenewDelayMs,
   paidCallRefusal,
@@ -153,6 +154,17 @@ describe("paidCallRefusal", () => {
     const today = { ...limits, perRunMaxMillicents: null, spendLimit: { cap: "queue", millicents: 100 } } as const;
     expect(paidCallRefusal(today, { providerId: "fal", estimatedMillicents: 1 })).toMatchObject({ errorSignature: "spend_refused:queue", retryable: true });
     expect(paidCallRefusal(undefined, { providerId: "other", estimatedMillicents: 1 })).toBeUndefined();
+  });
+
+  // @spec INV-DISPATCH-122
+  it("names the budget of a workspace by a signature of its own, which is for good: trying again buys nothing", () => {
+    for (const cap of ["workspace-run", "workspace-month"] as const) {
+      const refusal = paidCallRefusal({ ...limits, perRunMaxMillicents: null, spendLimit: { cap, millicents: 100 } }, { providerId: "fal", estimatedMillicents: 1 });
+      expect([refusal?.errorSignature, refusal?.errorMessage]).toEqual(["workspace_budget_exceeded", expect.stringContaining("Raise the budget and resume the run")]);
+      expect(refusal).not.toHaveProperty("retryable");
+    }
+    expect(completionFailureKind("workspace_budget_exceeded")).toBe("budget");
+    expect(completionFailureKind("spend_refused:per-run")).toBe("spend-refused");
   });
 });
 

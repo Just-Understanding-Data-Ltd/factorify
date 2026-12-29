@@ -2,6 +2,7 @@
 import type { FactoryStopRow } from "@domains/factories";
 import type { Worker } from "@domains/hosts";
 import type { QueueRefusal } from "@domains/queues";
+import { dollarsSaid } from "@domains/spend";
 import { parseStrings } from "@factorify/runtime";
 import type { ClaimExplanation } from "../dispatch";
 import type { Finding } from "../../platform/schemas-diagnosis";
@@ -70,6 +71,58 @@ export const reachedDailyCap = ({ spentMillicents, capMillicents }: NonNullable<
     code: "daily_cap",
     text: `Today's spend cap is reached: ${spent}. Nothing starts ${text}.`,
     todo: "To go on today, raise daily_utc_max_millicents under [spend] in config.toml, and restart the control plane.",
+    until,
+  };
+};
+
+/** A budget counts anew when the next calendar month of UTC begins. */
+const nextMonth = (now: number): string => {
+  const at = new Date(now);
+  return new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + 1, 1)).toISOString();
+};
+
+/**
+ * The command that gives a workspace its budget with one limit changed. It names the others as they are, because a budget
+ * that is set takes the place of the whole one before.
+ */
+const setBudget = (workspaceId: string, limits: NonNullable<ClaimExplanation["workspace"]>["limits"], change: "monthly" | "concurrency"): string => {
+  const usd = (millicents: number): string => String(millicents / 100_000);
+  const kept = (option: string, value: number | null, said: (value: number) => string): ReadonlyArray<string> => (value === null ? [] : [`--${option} ${said(value)}`]);
+  const options = [
+    ...(change === "monthly" ? ["--monthly-usd <dollars>"] : kept("monthly-usd", limits.monthlyCapMillicents, usd)),
+    ...kept("per-run-usd", limits.perRunCapMillicents, usd),
+    ...(change === "concurrency" ? [`--max-concurrent-runs ${(limits.maxConcurrentRuns ?? 0) + 1}`] : kept("max-concurrent-runs", limits.maxConcurrentRuns, String)),
+  ];
+  return `pnpm factorify workspaces set-budget ${workspaceId} ${options.join(" ")}`;
+};
+
+/** That the budget of a run's workspace keeps it where it is: its month is spent, or as many of its runs are running as may. */
+export const heldByWorkspace = (workspaceId: string, hold: NonNullable<ClaimExplanation["workspace"]>, now: number): Finding => {
+  if (hold.reason === "concurrency") {
+    return {
+      code: "workspace_concurrency",
+      text: `Its workspace "${workspaceId}" has ${hold.running} of its runs running, and may have ${hold.atMost} at once. It goes on when one of them ends or waits.`,
+      todo: `To let more run at once, raise the limit: ${setBudget(workspaceId, hold.limits, "concurrency")}`,
+    };
+  }
+  const todo = `To go on now, raise the budget: ${setBudget(workspaceId, hold.limits, "monthly")}`;
+  if (hold.capMillicents === 0) {
+    // A new month lifts nothing: there is no day to wait for.
+    return { code: "workspace_budget", text: `Its workspace "${workspaceId}" has a budget of $0.00 for the month, so nothing of it starts until the budget is raised.`, todo };
+  }
+  if (hold.spentMillicents < hold.capMillicents) {
+    // Nothing is used up yet: the runs under way may use it up, and one that ends gives back what it did not spend.
+    return {
+      code: "workspace_budget",
+      text: `Its workspace "${workspaceId}" has spent ${dollarsSaid(hold.spentMillicents)} of its budget of ${dollarsSaid(hold.capMillicents)} for the month, and its runs under way may still spend ${dollarsSaid(hold.reservedMillicents)}, which is all that is left. It goes on when one of them ends and has left something.`,
+      todo,
+    };
+  }
+  const until = nextMonth(now);
+  return {
+    code: "workspace_budget",
+    text: `Its workspace "${workspaceId}" has spent its budget for the month: ${dollarsSaid(hold.spentMillicents)} of ${dollarsSaid(hold.capMillicents)}. Nothing of it starts before the next month (UTC), in ${duration(Date.parse(until) - now)}.`,
+    todo,
     until,
   };
 };

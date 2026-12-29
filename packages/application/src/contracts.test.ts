@@ -68,6 +68,7 @@ describe("control-plane catalog", () => {
       "supervisors.stop",
       "proposals.cancel",
       "approvals.resolve",
+      "outboundWebhooks.rotateSecret",
     ]);
     expect(having("spends")).toEqual([
       "schedules.create",

@@ -61,6 +61,9 @@ export interface UseCaseEffects {
   readonly spends: boolean;
 }
 
+/** What 402 says wherever a run would be started for a workspace. */
+export const WORKSPACE_SPENT = "The workspace of the runs has spent its monthly budget, so nothing was queued. The code is `budget_exceeded`, and `details` say what was spent";
+
 export const READ: UseCaseEffects = { readOnly: true, destructive: false, idempotent: true, spends: false };
 export const WRITE: UseCaseEffects = { readOnly: false, destructive: false, idempotent: false, spends: false };
 export const WRITE_IDEMPOTENT: UseCaseEffects = { ...WRITE, idempotent: true };

@@ -18,6 +18,7 @@ import {
   insertQueuedRootRun,
   makeFactoryEventEnvelope,
   runExistsForInput,
+  workspaceStartRefusal,
 } from "@domains/factory-runs";
 import { ensureIntakeQueue } from "@domains/queues";
 import { attempt, ControlPlaneError, type ControlPlaneSqlite, inTransaction, newId, parseJsonObject, refuse } from "@factorify/runtime";
@@ -200,6 +201,13 @@ const triggerInTx = (
   if (refusal !== undefined) {
     if (manual) return refuse("bad_request", refusal);
     return settle("skipped", earlier + (due ? 1 : 0) + row.buffered_pending, { last_error: refusal, buffered_pending: 0 });
+  }
+
+  // A workspace that has spent its month starts nothing (INV-DISPATCH-120): the slot is left out, and the schedule says why.
+  const overBudget = workspaceStartRefusal(tx, row.workspace_id, ts);
+  if (overBudget !== undefined) {
+    if (manual) return overBudget;
+    return settle("skipped", earlier + (due ? 1 : 0) + row.buffered_pending, { last_error: overBudget.message, buffered_pending: 0 });
   }
 
   // A slot older than the catch-up window (after downtime) is skipped, not fired late.

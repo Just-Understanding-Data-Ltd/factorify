@@ -2,7 +2,7 @@ import { pacingOf } from "@factorify/config";
 import { makeServiceAccounts } from "@domains/auth";
 import { makeAgentSessions, makeAgentTranscripts, makeProviderCredentials } from "@domains/agents";
 import { makeAnnotations, makeReviewSettings } from "@domains/annotations";
-import { makeAlerts, makeAuditLog } from "@domains/audit";
+import { makeAlerts, makeAuditLog, makeOutboundWebhooks } from "@domains/audit";
 import { makeArms } from "@domains/bandit-arms";
 import { makeBenchmarks, makeFactoryDefinitions, makeWebhookTriggers, makeWorkflowSchedules, makeWorkflowViews } from "@domains/factories";
 import {
@@ -31,6 +31,7 @@ import { makeInstrumentation } from "./platform/instrumentation";
 import { makeQueueAndonService } from "./workflows/queues-andon";
 import { makeRunWorkflow } from "./workflows/run-workflow";
 import { makeRuntimeMetricsTracker } from "./platform/runtime-metrics";
+import { makeWebhookSender, type NameLookup } from "./platform/webhook-sender";
 import type { ControlPlaneBuild, ControlPlaneDeps } from "./platform/use-case";
 
 /** What the host supplies: open resources and configuration. Everything else is built from them. */
@@ -51,6 +52,10 @@ interface ControlPlaneResources {
   readonly r2Config?: R2S3Config;
   /** Where backups are kept when R2 is not configured. */
   readonly localBackupsDir?: string;
+  /** Whether an outbound webhook may be sent to this machine or a private network: for a receiver beside the control plane, and for tests. */
+  readonly webhookPrivateAddresses?: boolean;
+  /** How the name of a webhook's receiver is asked for, in place of the name servers: for tests, which ask nobody. */
+  readonly webhookNameLookup?: NameLookup;
   readonly build: ControlPlaneBuild;
 }
 
@@ -70,6 +75,7 @@ export const makeControlPlaneDeps = (resources: ControlPlaneResources): ControlP
     getConfig: configStore.getConfig,
   });
   const runSpans = makeRunSpans(db.orm);
+  const allowPrivate = resources.webhookPrivateAddresses === true;
   return {
     notifier,
     db,
@@ -98,6 +104,8 @@ export const makeControlPlaneDeps = (resources: ControlPlaneResources): ControlP
     }),
     schedules: makeWorkflowSchedules(db.orm, pacingSettings),
     webhooks: makeWebhookTriggers(db.orm, secretsCipher, pacingSettings),
+    outboundWebhooks: makeOutboundWebhooks(db.orm, secretsCipher, { allowPrivate }),
+    webhookSender: makeWebhookSender({ allowPrivate, ...(resources.webhookNameLookup ? { lookupName: resources.webhookNameLookup } : {}) }),
     providerCredentials: makeProviderCredentials(db.orm, secretsCipher),
     runtimeMetrics: makeRuntimeMetricsTracker(resources.dbPath, () => bus.subscriberCount()),
     bus,
