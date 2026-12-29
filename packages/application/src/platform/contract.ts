@@ -131,8 +131,12 @@ export const QueryText = (description: string) => Schema.optional(Schema.String)
 /** The workspace that a list or a count is narrowed to. Without one it takes every run. */
 export const QueryWorkspace = QueryText("Only what belongs to this workspace: nothing of another workspace, and nothing of a run that belongs to none.");
 
-/** The workspace that was asked for. An empty query value asks for none, as with every other filter. */
-export const namedWorkspace = (workspaceId: string | undefined): string | undefined => workspaceId?.trim() || undefined;
+/**
+ * The workspace that was asked for. Only a query value of nothing at all asks for none, as with every other filter.
+ * Anything else is taken as it is written, blanks too: a name that no workspace can have then finds nothing, where
+ * one that was tidied into no name would have found the runs of every workspace.
+ */
+export const namedWorkspace = (workspaceId: string | undefined): string | undefined => (workspaceId === "" ? undefined : workspaceId);
 
 /** The end of a page: whether there is another, and the cursor that asks for it. */
 export const PageEndFields = { hasMore: Schema.Boolean, nextCursor: Schema.NullOr(Schema.String) };
