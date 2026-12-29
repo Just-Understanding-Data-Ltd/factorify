@@ -13,6 +13,7 @@ export const RunFields = {
   history_pruned_at: Schema.optionalKey(FactoryRunRowSchema.fields.history_pruned_at),
   answered_by_json: Schema.optionalKey(FactoryRunRowSchema.fields.answered_by_json),
   counted_arm_id: Schema.optionalKey(FactoryRunRowSchema.fields.counted_arm_id),
+  workspace_id: Schema.optionalKey(FactoryRunRowSchema.fields.workspace_id),
 };
 
 export const QueueCreateInputSchema = Schema.Struct({

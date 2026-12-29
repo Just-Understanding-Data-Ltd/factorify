@@ -55,6 +55,8 @@ interface QueuedRootRun {
   readonly executionTimeoutSec?: number | undefined;
   /** What a worker must offer to be given it. Absent when any that has its workflow may take it up. */
   readonly requiredCapabilities?: ReadonlyArray<string> | undefined;
+  /** The workspace that it belongs to. Absent or null when it belongs to none. */
+  readonly workspaceId?: string | null | undefined;
 }
 
 /** current_stage of a run no worker has started: it is at no step yet. */
@@ -81,6 +83,7 @@ export const insertQueuedRootRun = (db: ControlPlaneSqlite, run: QueuedRootRun):
       root_run_id: run.id,
       execution_timeout_sec: run.executionTimeoutSec,
       required_capabilities: run.requiredCapabilities && JSON.stringify(run.requiredCapabilities),
+      workspace_id: run.workspaceId ?? null,
       created_at: run.createdAt,
       updated_at: run.createdAt,
     })

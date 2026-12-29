@@ -1,12 +1,13 @@
 /** Approval gates: runs suspended for a human decision, and the reviewer's verdict that resumes them. */
 import { Effect } from "effect";
+import { namedWorkspace } from "../../platform/contract";
 import { useCase } from "../../platform/use-case";
 import * as contract from "./contract";
 
 export const listApprovals = useCase({
   ...contract.listApprovals,
   deps: ["workflow"],
-  run: (deps) => deps.workflow.listPendingApprovals().pipe(Effect.map((approvals) => ({ approvals }))),
+  run: (deps, { workspaceId }) => deps.workflow.listPendingApprovals(undefined, namedWorkspace(workspaceId)).pipe(Effect.map((approvals) => ({ approvals }))),
 });
 
 export const resolveApproval = useCase({

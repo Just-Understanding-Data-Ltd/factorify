@@ -23,7 +23,7 @@ describe("the run that holds an input", () => {
   // @spec INV-DISPATCH-022
   it("says what a run id stands for", () => {
     const { db } = setup({ id: "r1", input_sha256: "h1", arm_id: "a1" });
-    expect(findRunInput(db, "r1")).toEqual({ factory_id: "f1", input_sha256: "h1", arm_id: "a1" });
+    expect(findRunInput(db, "r1")).toEqual({ factory_id: "f1", input_sha256: "h1", arm_id: "a1", workspace_id: null });
     expect(findRunInput(db, "nobody")).toBeUndefined();
   });
 
@@ -32,6 +32,14 @@ describe("the run that holds an input", () => {
     const find = (armId: string | null) => inputFinder(db, { factoryId: "f1", armId })(input);
     expect([find(null), find("a1"), find("a2"), find("a3")]).toEqual(["z-first", "z-first", "a-second", undefined]);
     expect(inputFinder(db, { factoryId: "f3", armId: null })(input)).toBeUndefined();
+  });
+
+  // @spec INV-DISPATCH-119
+  it("is one of the workspace that is asked for, or of none when none is: the same input may be run once in each", () => {
+    const { db } = setup({ id: "of-none", input_sha256: "h1" }, { id: "of-north", input_sha256: "h1", workspace_id: "north" });
+    const find = (workspaceId?: string | null) => inputFinder(db, { factoryId: "f1", armId: null, workspaceId })(input);
+    expect([find(), find(null), find("north"), find("south")]).toEqual(["of-none", "of-none", "of-north", undefined]);
+    expect(findRunInput(db, "of-north")?.workspace_id).toBe("north");
   });
 
   it("may be one that a topic proposal created, and no other run with that hash", () => {
@@ -81,6 +89,12 @@ describe("the run that a topic repeats", () => {
     const [created_at, later] = ["2026-01-01T00:00:00.000Z", "2026-01-02T00:00:00.000Z"];
     const { db } = setup({ id: "r3", title: "T", created_at: later }, { id: "r2", title: "t", created_at }, { id: "r1", title: "T ", created_at });
     expect(topicFinder(db, "f1")(topic("T"))).toBe("r1");
+  });
+
+  // @spec INV-DISPATCH-119
+  it("is one of the workspace that is asked for, or of none when none is", () => {
+    const { db } = setup({ id: "of-none", title: "Why Rivers" }, topicRun("Why Rivers", "{}", { id: "of-north", workspace_id: "north" }));
+    expect([topicFinder(db, "f1"), topicFinder(db, "f1", null), topicFinder(db, "f1", "north"), topicFinder(db, "f1", "south")].map((find) => find(topic("why rivers", "{}")))).toEqual(["of-none", "of-none", "of-north", undefined]);
   });
 
   it("reads the titles once for a whole batch, and each hash from the index", () => {

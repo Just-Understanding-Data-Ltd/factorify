@@ -119,7 +119,7 @@ Each call about a run names it and the `attempt`, which is the `attempts` of the
 | `POST /v1/factories/{factoryId}/start` | operator | Start a factory that was stopped, whoever stopped it |
 | `GET /v1/runs/{runId}/enrichments` | operator | List the enrichments recorded for a run |
 | `POST /v1/runs/{runId}/enrichments` | worker | Record what an enricher found out about a run, such as tags or a transcript |
-| `GET /v1/runs` | operator | Page through runs, the newest or the best first, filtered by factory, status, bucket, step, parent or text |
+| `GET /v1/runs` | operator | Page through runs, the newest or the best first, filtered by factory, workspace, status, bucket, step, parent or text |
 | `GET /v1/runs/{runId}/spans` | operator | List a run's trace spans, also as an OTLP JSON export |
 | `GET /v1/runs/{runId}/metrics` | operator | List the outcome metrics recorded against a run |
 | `POST /v1/metrics` | operator | Record an outcome metric (views, conversion) against a run and its arm. The metric `score`, 0 to 100, scores the run itself |
@@ -139,7 +139,7 @@ Each call about a run names it and the `attempt`, which is the `attempts` of the
 | `GET /v1/comparisons/{comparisonId}` | operator | Read two results side by side: their files and what they were asked for, and once somebody has answered also which is which, what each was made with and what was said |
 | `POST /v1/comparisons/{comparisonId}/answer` | operator | Say which of two results is better, a or b, or that they are the same, with a note, tags and fields of your own for each. It is kept with both runs and decides about neither |
 | `GET /v1/comparisons` | operator | Count how often the results of each two arms, and of each two versions of a factory, were preferred over the other's, and how likely chance alone is to give that count |
-| `GET /v1/approvals` | operator | List approval gates waiting for a reviewer |
+| `GET /v1/approvals` | operator | List approval gates waiting for a reviewer, of every run or of the runs of one workspace |
 | `POST /v1/approvals/{approvalId}/resolve` | operator | Approve, reject or rewind a gated run, auditing the reviewer's decision |
 | `GET /v1/comparisons/{comparisonId}/files/{side}/{n}` | operator | Read a file of one side of a comparison, or part of it |
 
@@ -200,7 +200,7 @@ Each call about a run names it and the `attempt`, which is the `attempts` of the
 | Route | Auth | |
 | --- | --- | --- |
 | `GET /v1/config` | operator | Read the live configuration, without storage paths or other host-only settings, and what in config.toml does nothing |
-| `GET /v1/analytics` | operator | Count the runs in each bucket of the run list, and all of them |
+| `GET /v1/analytics` | operator | Count the runs in each bucket of the run list, and all of them: of every workspace, or of one |
 | `GET /v1/analytics/outcomes` | operator | Read what came of the runs in a range of days: how many passed and how many did not, their scores and what was billed |
 | `GET /v1/analytics/throughput` | operator | Read how much work went through each factory in a range of days, and through all together: runs started, finished, passed and failed, how long a run took and waited, each step of the workflow, and what waits now |
 | `GET /v1/audit` | operator | Page through the audit log, newest first, by keyset cursor |
@@ -237,6 +237,7 @@ Each call about a run names it and the `attempt`, which is the `attempts` of the
 | `GET /v1/service-accounts` | operator | List the service accounts with their role and when each was last used or revoked; tokens are never shown |
 | `POST /v1/service-accounts` | operator | Create a named operator or worker token. The token is in this answer only |
 | `DELETE /v1/service-accounts/{accountId}` | operator | Revoke a service account, so its token stops working at once |
+| `GET /v1/workspaces` | operator | List the workspaces that runs belong to, with how many runs each has, how many are under way and how many wait for a person |
 | `GET /v1/sessions` | operator or worker | List agent sessions, optionally for one run, each with what its run makes and how long the agent worked |
 | `POST /v1/sessions` | worker | Record or update an agent session a worker opened, with the agent's own id for it |
 | `GET /v1/sessions/{sessionId}` | operator | Read an agent session |

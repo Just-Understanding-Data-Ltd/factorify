@@ -4,7 +4,7 @@ import { RunFailuresSchema, RunFlowSchema, RunOutcomesSchema, StepTimeSchema, Wa
 import { SpendSummarySchema } from "@domains/spend/api";
 import { ConfigWarningSchema, FactorifyConfigSchema } from "@factorify/config/schema";
 import { calendarDay, CalendarDaySchema } from "../../platform/calendar";
-import { contract, PageEndFields, QueryCursor, QueryPageSize, QueryText, WRITE_IDEMPOTENT } from "../../platform/contract";
+import { contract, PageEndFields, QueryCursor, QueryPageSize, QueryText, QueryWorkspace, WRITE_IDEMPOTENT } from "../../platform/contract";
 import { STEP_UNITS, THROUGHPUT_UNITS } from "./steps";
 
 export const getConfig = contract({
@@ -46,10 +46,10 @@ export const getRuntimeMetrics = contract({
 
 export const getAnalytics = contract({
   id: "analytics.get",
-  summary: "Count the runs in each bucket of the run list, and all of them.",
+  summary: "Count the runs in each bucket of the run list, and all of them: of every workspace, or of one.",
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/analytics" },
-  input: Schema.Struct({}),
+  input: Schema.Struct({ workspaceId: QueryWorkspace }),
   output: Schema.Struct({
     /** By the names that the run list takes as `bucket`, and `all`. */
     bucketCounts: Schema.Record(Schema.String, Schema.Finite),
@@ -76,7 +76,8 @@ export const getOutcomes = contract({
   summary: "Read what came of the runs in a range of days: how many passed and how many did not, their scores and what was billed.",
   details:
     "In all, and for every step of the range, also one in which nothing happened: hours for one or two days, days for up to 92, weeks that begin on Monday for up to a year, and months after that. " +
-    "`compareFrom` and `compareTo` name other days to hold it against, in steps of as many days as those of the range. While the range is not over, the figures of `compared` stop as far into those days as `until` is into the range, and its steps are whole.",
+    "`compareFrom` and `compareTo` name other days to hold it against, in steps of as many days as those of the range. While the range is not over, the figures of `compared` stop as far into those days as `until` is into the range, and its steps are whole. " +
+    "With `workspaceId`, only what came of the runs of that workspace, and what was billed for them.",
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/analytics/outcomes" },
   input: Schema.Struct({
@@ -85,6 +86,7 @@ export const getOutcomes = contract({
     timeZone: Schema.String.annotate({ description: "Where the days begin and end, such as Europe/London." }),
     compareFrom: Day("The first of the days to compare with."),
     compareTo: Day("The last of them."),
+    workspaceId: QueryWorkspace,
   }),
   output: Schema.Struct({
     /** How long a step is. */
@@ -131,6 +133,7 @@ export const getThroughput = contract({
     "A run counts in the step in which it happened: it is started where a worker first took it up, and finished, passed or failed where that was, with the whole time it took. A run that was reopened and made again counts each time. " +
     "Work that waits for a person is `finished` and not `passed`, and the time a person takes is in neither `took` nor `waited`. " +
     "A run that another run started counts for its own factory. Factorify's own factories are left out. " +
+    "With `workspaceId`, only the runs of that workspace count, in the figures and in what waits now. " +
     "A time is in milliseconds, and null where nobody recorded it: never 0. " +
     "`compareFrom` and `compareTo` name other days to hold the range against, as in `analytics.outcomes`: while the range is not over, the figures of `compared` stop as far into those days as `until` is into the range, and its steps are whole. " +
     "To see which factory became slower or fails more, hold `took`, `failed`, `workflowSteps` and `failures` of `range` against those of `compared`, and read in `steps` since when. " +
@@ -145,6 +148,7 @@ export const getThroughput = contract({
     compareFrom: Day("The first of the days to compare with."),
     compareTo: Day("The last of them."),
     factoryId: QueryText("Only this factory."),
+    workspaceId: QueryWorkspace,
   }),
   output: Schema.Struct({
     /** How long a step is. */

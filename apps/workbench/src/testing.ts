@@ -12,7 +12,7 @@ import { App } from "./app/app";
 import { WorkbenchServicesLayer } from "./app/services";
 import { LeastTime } from "./lib/double-click";
 import { WorkbenchRoute } from "./lib/routes";
-import { entry, factoryRow, runRow, workflowRunData } from "./testing/fixtures";
+import { entry, factoryRow, runRow, workflowRunData, workspaceRow } from "./testing/fixtures";
 
 export const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
 export const link = (name: string | RegExp) => HtmlLocator.role("link", { name });
@@ -40,7 +40,7 @@ const answered = () => Answered.Answered();
 /** Makes a command one that a scene can look for: it compares only what was asked, not what the answer turns into. */
 export const anyAnswer = Command.match({ onSuccess: answered, onFailure: answered });
 
-type RunToReview = TestReview & { readonly run: { readonly id: string; readonly factoryId: string; readonly title: string } };
+type RunToReview = TestReview & { readonly run: { readonly id: string; readonly factoryId: string; readonly title: string; readonly workspaceId?: string } };
 
 const comparedRun = ({ id }: RunToReview["run"]): ComparedRun => ({
   id, status: "waiting-human-review", ended: false, armId: `the settings of ${id}`, version: null, score: null, costMillicents: 0, createdAt: "2026-12-21T09:00:00.000Z", approvalId: `appr_${id}`, verdict: null, wentOn: false,
@@ -56,7 +56,8 @@ const decodePreference = Schema.decodeSync(Schema.fromJsonString(Schema.Struct({
 
 /**
  * Has the workbench's requests answered as if these runs waited for a review. A run stops waiting once its review is
- * answered. The first two of one title can be compared, as A and B, under `comparisonId`. Gives what was sent, in order.
+ * answered. The first two of one title can be compared, as A and B, under `comparisonId`. A list that asks for a
+ * workspace has the runs of that one only. Gives what was sent, in order.
  */
 export const stubControlPlane = (runs: ReadonlyArray<RunToReview>, comparisonId = "cmp_1") => {
   const sent: Array<{ readonly path: string; readonly body: string }> = [];
@@ -64,7 +65,7 @@ export const stubControlPlane = (runs: ReadonlyArray<RunToReview>, comparisonId 
   const waiting = new Map(runs.map((review) => [approvalOf(review), review]));
   const [a, b] = runs.filter(({ run }) => runs.some((other) => other.run.id !== run.id && other.run.title === run.title));
   let preferred: Preference | null = null;
-  const answer = (path: string, bucket: string | null): object => {
+  const answer = (path: string, { bucket, workspaceId }: { readonly bucket: string | null; readonly workspaceId: string | null }): object => {
     const [, opened, part] = /^\/v1\/runs\/([^/]+)\/(hierarchy|entries)$/.exec(path) ?? [];
     const onPage = runs.find(({ run }) => run.id === opened);
     if (onPage !== undefined) {
@@ -92,13 +93,18 @@ export const stubControlPlane = (runs: ReadonlyArray<RunToReview>, comparisonId 
       case "/v1/comparisons":
         return { ok: true, comparisonId, created: true, contests: [] };
       case "/v1/runs": {
-        const listed = bucket === null || bucket === "human-approval" ? [...waiting.values()].map(({ run }) => runRow({ id: run.id, title: run.title, factory_id: run.factoryId })) : [];
+        const asked = [...waiting.values()].filter(({ run }) => !workspaceId || run.workspaceId === workspaceId);
+        const listed = bucket === null || bucket === "human-approval" ? asked.map(({ run }) => runRow({ id: run.id, title: run.title, factory_id: run.factoryId, workspace_id: run.workspaceId ?? null })) : [];
         return { runs: listed, totalCount: listed.length, hasMore: false, nextCursor: null };
       }
       case "/v1/factories":
         return { factories: [...new Set(runs.map(({ run }) => run.factoryId))].map((id) => factoryRow(id)), rubrics: [] };
       case "/v1/approvals":
         return { approvals: [] };
+      case "/v1/workspaces": {
+        const named = [...new Set(runs.flatMap(({ run }) => run.workspaceId ?? []))];
+        return { workspaces: named.map((id) => workspaceRow(id)), totalCount: named.length, runsWithoutWorkspace: 0 };
+      }
       default:
         return { ok: true };
     }
@@ -111,7 +117,7 @@ export const stubControlPlane = (runs: ReadonlyArray<RunToReview>, comparisonId 
       if (pathname === `/v1/comparisons/${comparisonId}/answer`) preferred = decodePreference(body).better;
       waiting.delete(/^\/v1\/approvals\/(.+)\/resolve$/.exec(pathname)?.[1] ?? "");
     }
-    return Promise.resolve(Response.json(answer(pathname, searchParams.get("bucket"))));
+    return Promise.resolve(Response.json(answer(pathname, { bucket: searchParams.get("bucket"), workspaceId: searchParams.get("workspaceId") })));
   });
   return sent;
 };

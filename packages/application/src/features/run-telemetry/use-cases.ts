@@ -24,6 +24,7 @@ import {
 import { ControlPlaneError, type ControlPlaneSqlite, inTransaction } from "@factorify/runtime";
 import { SCORE_METRIC } from "@factorify/sdk/factory-settings";
 import type { ExternalRefKey } from "@factorify/sdk/protocol";
+import { namedWorkspace } from "../../platform/contract";
 import { keysetPage, readKeysetCursor } from "../../platform/db/keyset";
 import { settleReward } from "../../workflows/settle-reward";
 import { refuse, useCase } from "../../platform/use-case";
@@ -42,10 +43,16 @@ export const listRuns = useCase({
       if (status !== undefined && !isRunStatus(status)) return yield* refuse("bad_request", `Unknown run status "${status}" (allowed: ${RUN_STATUSES.join(", ")})`);
       if (order !== undefined && !isRunOrder(order)) return yield* refuse("bad_request", `Unknown order "${order}" (allowed: ${RUN_ORDERS.join(", ")})`);
       const after = yield* readKeysetCursor(cursor, "Invalid keyset cursor on /v1/runs");
-      const { runs: found, ...counts } = yield* deps.runList.page({ ...input, bucket, order, after, limit });
+      const { runs: found, ...counts } = yield* deps.runList.page({ ...input, workspaceId: namedWorkspace(input.workspaceId), bucket, order, after, limit });
       const { items: runs, ...page } = keysetPage(found, limit);
       return { runs, ...page, ...counts };
     }),
+});
+
+export const listWorkspaces = useCase({
+  ...contract.listWorkspaces,
+  deps: ["runList"],
+  run: (deps, { limit }) => deps.runList.workspaces(limit),
 });
 
 export const listRunSpans = useCase({
@@ -129,4 +136,4 @@ export const recordRunMetric = useCase({
     }),
 });
 
-export const runTelemetryUseCases = [listRuns, listRunSpans, listRunMetrics, recordRunMetric] as const;
+export const runTelemetryUseCases = [listRuns, listWorkspaces, listRunSpans, listRunMetrics, recordRunMetric] as const;

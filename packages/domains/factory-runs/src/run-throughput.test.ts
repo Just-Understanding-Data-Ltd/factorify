@@ -27,8 +27,8 @@ const open = () => {
 };
 
 /** A new run, as every creator makes one and writes it down. */
-const create = (db: ControlPlaneSqlite, id: string, factoryId: string, clock: string): void => {
-  insertQueuedRootRun(db, { id, factoryId, queueId: "default", armId: "default", title: id, inputSha256: id, priority: "normal", manifestJson: "{}", createdAt: at(clock) });
+const create = (db: ControlPlaneSqlite, id: string, factoryId: string, clock: string, workspaceId?: string): void => {
+  insertQueuedRootRun(db, { id, factoryId, queueId: "default", armId: "default", workspaceId, title: id, inputSha256: id, priority: "normal", manifestJson: "{}", createdAt: at(clock) });
   appendFactoryEvent(db, makeFactoryEventEnvelope({ eventType: "run_created", actor: "test", runId: id, factoryId, queueId: "default", occurredAt: at(clock) }));
 };
 
@@ -213,6 +213,39 @@ describe("how much work went through each factory", () => {
   }));
 });
 
+describe("the work of one workspace", () => {
+  // @spec INV-DISPATCH-119
+  it.effect("is counted and measured without the runs of another workspace, and without those that belong to none", () => Effect.gen(function* () {
+    const { db, throughput } = open();
+    const places = [["north", "north", "09:30"], ["south", "south", "10:30"], ["free", undefined, "11:30"]] as const;
+    for (const [id, workspaceId, passes] of places) {
+      create(db, id, "kites", "09:00", workspaceId);
+      move(db, id, "running", "09:10");
+      move(db, id, "passed", passes);
+      create(db, `${id}-queued`, "kites", "12:00", workspaceId);
+    }
+    create(db, "south-shown", "lanterns", "09:00", "south");
+    move(db, "south-shown", "running", "09:10");
+    move(db, "south-shown", "waiting-human-review", "09:50");
+
+    const north = yield* throughput.between({ ...morning, workspaceId: "north" });
+    expect(north.factories.map(({ factoryId }) => factoryId)).toEqual(["kites"]);
+    expect(north.all).toMatchObject({ started: 1, finished: 1, passed: 1, took: { count: 1, medianMs: 30 * MINUTE }, waited: { count: 1, medianMs: 10 * MINUTE } });
+    const south = yield* throughput.between({ ...morning, workspaceId: "south" });
+    expect(south.factories.map(({ factoryId, started, passed }) => [factoryId, started, passed])).toEqual([["kites", 1, 1], ["lanterns", 1, 0]]);
+    expect(south.all).toMatchObject({ started: 2, finished: 2, passed: 1, took: { count: 1, medianMs: 90 * MINUTE } });
+    expect((yield* throughput.between({ ...morning, workspaceId: "south", factoryId: "lanterns" })).all).toMatchObject({ started: 1, finished: 1, passed: 0 });
+    expect((yield* throughput.between({ ...morning, workspaceId: "nobody" })).all).toMatchObject({ started: 0, finished: 0, took: null });
+    expect((yield* throughput.between(morning)).all).toMatchObject({ started: 4, finished: 4, passed: 3 });
+
+    expect(yield* throughput.waitingNow({ workspaceId: "north" })).toEqual([{ factoryId: "kites", queued: 1, running: 0, asleep: 0, waitingForPerson: 0, longestQueuedSince: at("12:00") }]);
+    expect(yield* throughput.waitingNow({ workspaceId: "south" })).toMatchObject([{ factoryId: "kites", queued: 1 }, { factoryId: "lanterns", waitingForPerson: 1 }]);
+    expect(yield* throughput.waitingNow({ workspaceId: "south", factoryId: "kites" })).toMatchObject([{ factoryId: "kites", queued: 1, waitingForPerson: 0 }]);
+    expect(yield* throughput.waitingNow({ workspaceId: "nobody" })).toEqual([]);
+    expect(yield* throughput.waitingNow()).toMatchObject([{ factoryId: "kites", queued: 3 }, { factoryId: "lanterns", waitingForPerson: 1 }]);
+  }));
+});
+
 describe("what waits now", () => {
   it.effect("counts the runs of each factory that are not over by what they wait for", () => Effect.gen(function* () {
     const { db, throughput } = open();
@@ -232,6 +265,6 @@ describe("what waits now", () => {
       { factoryId: "kites", queued: 2, running: 1, asleep: 0, waitingForPerson: 0, longestQueuedSince: at("09:00") },
       { factoryId: "lanterns", queued: 0, running: 0, asleep: 0, waitingForPerson: 1, longestQueuedSince: null },
     ]);
-    expect(yield* throughput.waitingNow("lanterns")).toMatchObject([{ factoryId: "lanterns" }]);
+    expect(yield* throughput.waitingNow({ factoryId: "lanterns" })).toMatchObject([{ factoryId: "lanterns" }]);
   }));
 });

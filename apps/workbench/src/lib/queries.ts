@@ -3,7 +3,7 @@ import { Effect, Layer, Schema } from "effect";
 import { Command, Query } from "effect/ui";
 import * as api from "@wb/lib/api-client";
 import { WorkbenchApiError } from "@wb/lib/errors";
-import { FactoriesTag, RefreshScope, tagsForRefreshScope } from "@wb/lib/tags";
+import { AnnotateTag, FactoriesTag, QueueTag, RefreshScope, tagsForRefreshScope, WorkflowsTag } from "@wb/lib/tags";
 
 /** For a command that asks for one use case: it takes and answers what that does, and what stands under the `stale` tags is read again. */
 export const asking = <Fields extends Schema.Struct.Fields, Output extends Schema.Top>(
@@ -20,6 +20,16 @@ export class FactoriesQuery extends Query.Service<FactoriesQuery>()("workbench/F
   static readonly layer = this.toLayer(api.listFactories);
 }
 
+/** The workspaces that runs belong to. There are none where no run was put in one. */
+export class WorkspacesQuery extends Query.Service<WorkspacesQuery>()("workbench/Workspaces", {
+  success: cp.runTelemetry.listWorkspaces.output.fields.workspaces,
+  error: WorkbenchApiError,
+  staleTime: "1 minute",
+  tags: [WorkflowsTag, QueueTag, AnnotateTag],
+}) {
+  static readonly layer = this.toLayer(api.listWorkspaces);
+}
+
 export class RefreshTagsCommand extends Command.Service<RefreshTagsCommand>()("workbench/RefreshTags", {
   args: { scope: RefreshScope },
   success: Schema.Struct({ ok: Schema.Boolean }),
@@ -33,5 +43,6 @@ export const refresh = (scope: RefreshScope) => RefreshTagsCommand.make({ scope 
 
 export const SharedQueriesLayer = Layer.mergeAll(
   FactoriesQuery.layer,
+  WorkspacesQuery.layer,
   RefreshTagsCommand.layer,
 );

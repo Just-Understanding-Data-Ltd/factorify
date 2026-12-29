@@ -1,16 +1,17 @@
-import { MetricIngestInputSchema, OtlpExportSchema, RunMetricSchema, RunSpanSchema } from "@domains/factory-runs/api";
+import { MetricIngestInputSchema, OtlpExportSchema, RunMetricSchema, RunSpanSchema, WorkspaceSummarySchema } from "@domains/factory-runs/api";
 import { ExternalRefKeySchema } from "@factorify/sdk/protocol";
 import { Schema } from "effect";
 import { RunFields } from "../../platform/schemas";
-import { contract, PageEndFields, QueryCursor, QueryFlag, QueryPageSize, QueryText, RunIdInput, WRITE } from "../../platform/contract";
+import { contract, PageEndFields, QueryCursor, QueryFlag, QueryPageSize, QueryText, QueryWholeNumber, QueryWorkspace, RunIdInput, WRITE } from "../../platform/contract";
 
 export const listRuns = contract({
   id: "runs.list",
-  summary: "Page through runs, the newest or the best first, filtered by factory, status, bucket, step, parent or text.",
+  summary: "Page through runs, the newest or the best first, filtered by factory, workspace, status, bucket, step, parent or text.",
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/runs" },
   input: Schema.Struct({
     factoryId: QueryText("Only the runs of this factory."),
+    workspaceId: QueryWorkspace,
     status: QueryText("Only runs of this status, such as queued, running, sleeping, waiting-human-review, passed or failed."),
     bucket: QueryText(
       "One group of the review queue: human-approval (waits for a person), unjudged (passed, and nobody has judged it), in-flight, queued, paused (or ended without passing), passed or all.",
@@ -52,6 +53,25 @@ export const listRuns = contract({
   }),
 });
 
+const MOST_WORKSPACES = 1000;
+
+export const listWorkspaces = contract({
+  id: "workspaces.list",
+  summary: "List the workspaces that runs belong to, with how many runs each has, how many are under way and how many wait for a person.",
+  details:
+    "A workspace is the name that whoever starts a run gives with `workspaceId`: there is nothing to create, and one is listed from its first run on. " +
+    "The one of the newest run comes first. `totalCount` says how many there are when `limit` left some out, and `runsWithoutWorkspace` how many runs belong to none. " +
+    "The runs of Factorify's own factories are left out.",
+  auth: "tailscale-operator",
+  http: { method: "GET", path: "/v1/workspaces" },
+  input: Schema.Struct({ limit: QueryWholeNumber(200, `How many, up to ${MOST_WORKSPACES}.`, MOST_WORKSPACES) }),
+  output: Schema.Struct({
+    workspaces: Schema.Array(WorkspaceSummarySchema),
+    totalCount: Schema.Finite,
+    runsWithoutWorkspace: Schema.Finite,
+  }),
+});
+
 export const listRunSpans = contract({
   id: "runs.listSpans",
   summary: "List a run's trace spans, also as an OTLP JSON export.",
@@ -88,4 +108,4 @@ export const recordRunMetric = contract({
   effects: WRITE,
 });
 
-export const contracts = [listRuns, listRunSpans, listRunMetrics, recordRunMetric] as const;
+export const contracts = [listRuns, listWorkspaces, listRunSpans, listRunMetrics, recordRunMetric] as const;

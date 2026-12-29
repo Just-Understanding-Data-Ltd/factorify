@@ -3,6 +3,7 @@ import { FACTORY_STOPS_DDL, SUPERVISORS_DDL } from "@domains/factories";
 import { PLACE_SQL, retireStageRuns, RUN_CLOSINGS_DDL, TERMINAL_RUN_STATUSES } from "@domains/factory-runs";
 import { STEP_USAGE_DDL } from "@domains/spend";
 import { attempt, type ControlPlaneError, inTransaction } from "@factorify/runtime";
+import { EXTRA_COLUMNS } from "./extra-columns";
 import type { SqliteDb } from "./sqlite";
 
 const DDL = `
@@ -644,109 +645,6 @@ CREATE INDEX IF NOT EXISTS idx_benchmark_runs_suite
   ON benchmark_runs(suite_id, started_at DESC);
 `;
 
-/** The columns that a table gained after it was first made. */
-const EXTRA_COLUMNS: Readonly<Record<string, ReadonlyArray<readonly [string, string]>>> = {
-  factory_runs: [
-    ["parent_run_id", "TEXT"],
-    ["parent_stage_id", "TEXT"],
-    ["root_run_id", "TEXT"],
-    ["depth", "INTEGER NOT NULL DEFAULT 0"],
-    ["not_before", "TEXT"],
-    // What a child run does when its parent closes first. Null: spawned before policies, request_cancel.
-    ["parent_close_policy", "TEXT"],
-    // The run's opt-in execution timeout, counted from creation or its latest reset. Null: none.
-    ["execution_timeout_sec", "INTEGER"],
-    ["required_capabilities", "TEXT"],
-    ["arm_reward", "REAL"],
-    ["answered_by_json", "TEXT"],
-    ["counted_arm_id", "TEXT"],
-  ],
-  queues: [
-    ["spend_cap_millicents", "INTEGER"],
-    // What an adaptive queue's limit (cwnd) goes by: see packages/domains/queues.
-    ["healthy_streak", "INTEGER NOT NULL DEFAULT 0"],
-    ["shrunk_at", "TEXT"],
-    ["last_signal", "TEXT"],
-  ],
-  factories: [
-    ["payload_schema_json", "TEXT NOT NULL DEFAULT '[]'"],
-    ["workflow_name", "TEXT"],
-    ["workflow_version", "INTEGER"],
-    ["agents_json", "TEXT NOT NULL DEFAULT '[]'"],
-    // Null for a factory that did not opt in: its reward is its score, and nothing proposes changes to it.
-    ["reward_json", "TEXT"],
-    ["improve_json", "TEXT"],
-    ["supervisor_json", "TEXT"],
-    ["unit_name", "TEXT"],
-    // Null while a person chose nothing, so that the vertical's rule counts.
-    ["chosen_approval_mode", "TEXT"],
-    ["chosen_auto_approve_min_score", "REAL"],
-  ],
-  alerts: [
-    ["factory_id", "TEXT"],
-    ["run_id", "TEXT"],
-    // An alert from before some only told a person something waits for them.
-    ["needs_you", "INTEGER NOT NULL DEFAULT 1"],
-  ],
-  // Where a proposed arm came from, as ArmProposalSchema JSON; null for every other arm.
-  bandit_arms: [["proposal_json", "TEXT"]],
-  workers: [
-    ["workflows_json", "TEXT NOT NULL DEFAULT '[]'"],
-    // Null until the worker reports one.
-    ["load_json", "TEXT"],
-    // Null for a worker that does not say which process it is.
-    ["instance_id", "TEXT"],
-    ["drained", "INTEGER NOT NULL DEFAULT 0"],
-  ],
-  // What a row says when it is one named entry of a typed workflow; all null on every other row.
-  workflow_journal: [
-    ["kind", "TEXT"],
-    ["started_seq", "INTEGER"],
-    ["finished_seq", "INTEGER"],
-    ["started_at", "TEXT"],
-    ["finished_at", "TEXT"],
-    ["attempt", "INTEGER"],
-    ["worker_id", "TEXT"],
-    ["duration_ms", "REAL"],
-    ["cost_millicents", "INTEGER"],
-    ["score", "REAL"],
-    ["blockers", "INTEGER"],
-    ["artifact_json", "TEXT"],
-    ["agents_json", "TEXT"],
-    ["child_run_id", "TEXT"],
-    ["wait_json", "TEXT"],
-    ["awaited", "INTEGER"],
-  ],
-  annotations: [
-    // The review it was given at.
-    ["review", "TEXT"],
-    // What that review's page asked for besides the verdict.
-    ["data_json", "TEXT NOT NULL DEFAULT '{}'"],
-    // The comparison with another run it was given in.
-    ["comparison_id", "TEXT"],
-    // The pictures and films a reviewer attached to it.
-    ["attachments_json", "TEXT NOT NULL DEFAULT '[]'"],
-  ],
-  // What the reviewer said with the decision.
-  approval_gates: [["annotation_id", "TEXT"]],
-  // The review settings the vertical last supplied (what a reload follows and Reset restores).
-  annotation_views: [["plugin_config_json", "TEXT"]],
-  run_comparisons: [
-    ["a_attempts", "INTEGER"],
-    ["b_attempts", "INTEGER"],
-  ],
-  provider_credentials: [
-    ["models_json", "TEXT"],
-    ["models_reported_at", "TEXT"],
-    ["models_worker_id", "TEXT"],
-    ["limits_json", "TEXT"],
-    ["limits_reported_at", "TEXT"],
-  ],
-  webhook_deliveries: [["signed_sha256", "TEXT"]],
-  // A sender's id for one send, so a retried send is answered with the first signal.
-  workflow_signals: [["request_id", "TEXT"]],
-};
-
 /** Named operator and worker tokens; only a token's hash is stored. */
 const SERVICE_ACCOUNTS_DDL = `
 CREATE TABLE IF NOT EXISTS service_accounts (
@@ -770,6 +668,7 @@ CREATE INDEX IF NOT EXISTS idx_artifacts_place ON artifacts(${PLACE_SQL});
 CREATE INDEX IF NOT EXISTS idx_runs_claimable ON factory_runs(status, not_before);
 CREATE INDEX IF NOT EXISTS idx_runs_counted_arm ON factory_runs(factory_id, counted_arm_id, created_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_runs_title ON factory_runs(factory_id, title);
+CREATE INDEX IF NOT EXISTS idx_runs_workspace ON factory_runs(workspace_id, created_at DESC, id DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_workflow_signals_request
   ON workflow_signals(run_id, request_id) WHERE request_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_annotations_factory ON annotations(factory_id, created_at DESC);
@@ -880,7 +779,7 @@ const SPEND_GUARDS = immutable("spend_entries", "spend") + immutable("step_usage
  * Which tables this program knows, kept in the file as user_version. Raise it with every migration: a
  * program that knows a lower number refuses to open the file (INV-DUR-035).
  */
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 
 export const runMigrations = (db: SqliteDb): Effect.Effect<void, ControlPlaneError> =>
   Effect.gen(function* () {

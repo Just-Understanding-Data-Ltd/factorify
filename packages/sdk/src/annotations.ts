@@ -31,6 +31,8 @@ interface RunAs {
   readonly title?: string;
   /** What the child does when this run ends first: "request_cancel", unless the control plane's settings say otherwise. */
   readonly parentClosePolicy?: ParentClosePolicy;
+  /** The workspace of the child. That of this run by default. */
+  readonly workspaceId?: string;
 }
 /**
  * How another workflow's `execute` becomes a child run. An annotation of that workflow says it of all its runs, and

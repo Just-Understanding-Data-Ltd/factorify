@@ -4,7 +4,7 @@ import type { AnswerOf, controlPlaneContracts as cp } from "@factorify/applicati
 import { defaultWorkflowDetailViewConfig, type Finding } from "@factorify/application/control-plane/schemas";
 import { type RunEntry, RunEntrySchema } from "@factorify/sdk/protocol";
 import { WorkbenchApiError } from "../lib/errors";
-import type { ApprovalRow, BanditArmRow, BanditsPageData, FactoryRow, GepaState, NotificationRow, OutcomesData, ProviderCredentialView, QueueRow, RunActivityRow, RunRow, Supervision, WebhookTriggerView, WorkerRow, WorkflowHierarchyData, WorkflowScheduleRow } from "../lib/types";
+import type { ApprovalRow, BanditArmRow, BanditsPageData, FactoryRow, GepaState, NotificationRow, OutcomesData, ProviderCredentialView, QueueRow, RunActivityRow, RunRow, Supervision, WebhookTriggerView, WorkerRow, WorkflowHierarchyData, WorkflowScheduleRow, WorkspaceRow } from "../lib/types";
 
 type EntryJson = typeof RunEntrySchema.Encoded;
 const decodeEntry = Schema.decodeSync(RunEntrySchema);
@@ -96,6 +96,17 @@ const RUN: Omit<RunRow, "child_count"> = {
 };
 
 export const runRow = (over: Partial<RunRow> = {}): RunRow => ({ ...RUN, child_count: 0, ...over });
+
+/** A workspace with one run, which has passed and been judged. */
+export const workspaceRow = (workspaceId: string, over: Partial<WorkspaceRow> = {}): WorkspaceRow => ({
+  workspaceId,
+  runs: 1,
+  open: 0,
+  waitingForPerson: 0,
+  unjudged: 0,
+  lastRunAt: "2026-12-21T08:00:00.000Z",
+  ...over,
+});
 
 export const factoryRow = (id: string, over: Partial<FactoryRow> = {}): FactoryRow => ({
   id,

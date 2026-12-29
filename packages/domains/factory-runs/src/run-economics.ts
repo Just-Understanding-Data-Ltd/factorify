@@ -30,6 +30,7 @@ import type { FactoryEventType } from "./instrumentation-schema";
 import { entryKey } from "./run-entries";
 import { billedOfRuns } from "./run-spend";
 import { isTerminalRunStatus, type TerminalRunStatus } from "./run-status";
+import { askedWorkspace } from "./run-workspace";
 import { approvalGates, factoryRuns, runClosings } from "./schema";
 
 const MEMBER = {
@@ -282,6 +283,8 @@ interface AskedRuns {
   readonly from?: string | undefined;
   /** And before this one. */
   readonly until?: string | undefined;
+  /** Only the runs of this workspace: none of another, and none that belongs to none. */
+  readonly workspaceId?: string | undefined;
 }
 
 /** Read at a time, so that a long history holds nobody else up. */
@@ -295,7 +298,7 @@ const RUNS_PER_READ = 200;
  */
 export const readEconomics = (
   db: ControlPlaneSqlite,
-  { factoryId, armRefs, from, until }: AskedRuns,
+  { factoryId, armRefs, from, until, workspaceId }: AskedRuns,
 ): Effect.Effect<{ readonly own: Totals; readonly byArm: ReadonlyMap<string, Totals> }, ControlPlaneError> =>
   Effect.gen(function* () {
     const asked = yield* attempt("all", () =>
@@ -308,6 +311,7 @@ export const readEconomics = (
             from === undefined ? undefined : gte(factoryRuns.created_at, from),
             until === undefined ? undefined : lt(factoryRuns.created_at, until),
             armRefs === undefined ? undefined : inArray(countedArmSql, [...armRefs]),
+            askedWorkspace(workspaceId),
           ),
         )
         .all(),

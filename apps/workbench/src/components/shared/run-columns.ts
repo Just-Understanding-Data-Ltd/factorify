@@ -2,6 +2,7 @@ import { counted } from "@factorify/application/control-plane/schemas";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { CopyIdButton } from "@wb/components/shared/copyable-id";
+import { WorkspaceBadge } from "@wb/components/shared/factory-filter";
 import { StatusBadge } from "@wb/components/shared/status-badge";
 import { DayAndTime, FromNow } from "@wb/components/shared/when";
 import type { DataTableColumn } from "@wb/components/ui/data-table";
@@ -21,12 +22,13 @@ export const RunLink = <Msg>(h: Html.H<Msg>, { id, title }: Pick<RunRow, "id" | 
     .children(title || id);
 
 /**
- * What a run makes, with a way to copy its id, and under it whose work it is: its factory, and the arm it was made with.
+ * What a run makes, with a way to copy its id, and under it whose work it is: its factory, the workspace it belongs to
+ * if it has one, and the arm it was made with.
  * It is as high as a status with its step under it, so that a run that goes on or ends moves none of the rows below it.
  */
 export const RunTitle = <Msg>(
   h: Html.H<Msg>,
-  run: Pick<RunRow, "id" | "title" | "factory_id">,
+  run: Pick<RunRow, "id" | "title" | "factory_id" | "workspace_id">,
   factories: ReadonlyArray<FactoryRow>,
   { arm, below, link = RunLink(h, run) }: { readonly arm?: string | undefined; readonly below?: View.Content<Msg> | null; readonly link?: View.Content<Msg> } = {},
 ) =>
@@ -35,6 +37,7 @@ export const RunTitle = <Msg>(
     CopyIdButton(h, run.id),
     h.div.class("flex flex-wrap items-center gap-x-2 gap-y-0.5 text-muted-foreground").children(
       h.span.children(factoryName(factories, run.factory_id)),
+      run.workspace_id ? WorkspaceBadge(h, run.workspace_id) : null,
       arm ? h.span.attr("title", "The arm it was made with").class("rounded-md bg-muted px-1.5 text-[11px] text-foreground/80 wrap-anywhere").children(arm) : null,
     ),
     below ?? null,

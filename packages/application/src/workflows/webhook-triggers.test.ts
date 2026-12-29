@@ -141,6 +141,27 @@ describe("webhook triggers service", () => {
     expect(runOf(runId)).toMatchObject({ factory_id: "next-fac", queue_id: "hooks-q" });
   }));
 
+  // @spec INV-DISPATCH-118
+  it.effect("puts each run in the workspace that it has when the call comes, and the runs it has made keep theirs", () => Effect.gen(function* () {
+    const { db, webhooks, trigger, deliver } = yield* setup();
+    const workspaceOf = (runId: string | undefined) => db.raw.prepare("SELECT workspace_id FROM factory_runs WHERE id = ?").get(runId ?? "")?.["workspace_id"];
+    const change = (patch: Parameters<typeof webhooks.updateTrigger>[1]) => webhooks.updateTrigger(trigger.id, patch);
+    const call = (title: string) => Effect.map(deliver({ ...published, data: { title } }), ({ runId }) => runId);
+    expect(trigger.workspaceId).toBeNull();
+    const free = yield* call("Tides");
+    expect(yield* change({ workspaceId: "north" })).toMatchObject({ workspaceId: "north" });
+    const north = yield* call("Moons");
+    // A change that says nothing of it keeps it, and null takes it away.
+    expect(yield* change({ name: "Renamed" })).toMatchObject({ workspaceId: "north" });
+    const still = yield* call("Stars");
+    expect(yield* change({ workspaceId: null })).toMatchObject({ workspaceId: null });
+    const freeAgain = yield* call("Rocks");
+    expect([free, north, still, freeAgain].map(workspaceOf)).toEqual([null, "north", "north", null]);
+
+    const { trigger: made } = yield* webhooks.createTrigger({ name: "Of south", factoryId: "hook-fac", workspaceId: "south" });
+    expect(made.workspaceId).toBe("south");
+  }));
+
   it.effect("can be told later where in a call its values are, as long as the factory still gets what it needs", () => Effect.gen(function* () {
     const { db, webhooks, trigger, deliver, runOf } = yield* setup();
     const change = (patch: Parameters<typeof webhooks.updateTrigger>[1]) => webhooks.updateTrigger(trigger.id, patch);

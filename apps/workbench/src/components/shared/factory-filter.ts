@@ -5,7 +5,7 @@ import { NativeSelect, NativeSelectOption, nativeSelectOptions } from "@wb/compo
 import { factoryChoices } from "@wb/lib/factory-choice";
 import { Icon } from "@wb/lib/icon";
 import { SearchIcon } from "@wb/lib/icons";
-import type { FactoryRow } from "@wb/lib/types";
+import type { FactoryRow, WorkspaceRow } from "@wb/lib/types";
 import { cn } from "@wb/lib/utils";
 
 interface Choice {
@@ -55,6 +55,27 @@ export const FactoryFilter = <Msg>(
   value: string | undefined,
   onChange: (event: { readonly value: string }) => Msg,
 ) => ChoiceFilter(h, { label: "Factory", all: "All factories", choices: factoryChoices(factories), value, onChange, class: "w-44" });
+
+/**
+ * Which workspace's rows a list shows. It is not there where no run belongs to a workspace, unless the address names
+ * one all the same.
+ */
+export const WorkspaceFilter = <Msg>(
+  h: Html.H<Msg>,
+  workspaces: ReadonlyArray<WorkspaceRow>,
+  value: string | undefined,
+  onChange: (event: { readonly value: string }) => Msg,
+) =>
+  workspaces.length === 0 && !value
+    ? null
+    : ChoiceFilter(h, { label: "Workspace", all: "All workspaces", choices: workspaces.map(({ workspaceId }) => ({ value: workspaceId, label: workspaceId })), value, onChange, class: "w-44" });
+
+/** The workspace that a run belongs to, as a small label beside it. */
+export const WorkspaceBadge = <Msg>(h: Html.H<Msg>, workspaceId: string) =>
+  h.span
+    .attr("title", "The workspace it belongs to")
+    .class("rounded-md border border-border px-1.5 text-[11px] text-foreground/80 wrap-anywhere")
+    .children(h.span.class("sr-only").children("Workspace "), workspaceId);
 
 /** The words the rows of a list have to hold. The browser gives it a cross that empties it, and so does Escape. */
 export const SearchFilter = <Msg>(h: Html.H<Msg>, placeholder: string, value: string | undefined, onUpdate: (event: { readonly value: string }) => Msg) =>

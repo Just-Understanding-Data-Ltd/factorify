@@ -128,7 +128,7 @@ What a worker and the control plane say to each other is in `protocol.ts`, as sc
 
 ## A run
 
-1. Something queues a run: a person, an agent, a schedule, a webhook or a parent run. It keeps its factory's workflow name, version and settings as they were, with a hash of the settings.
+1. Something queues a run: a person, an agent, a schedule, a webhook or a parent run. It keeps its factory's workflow name, version and settings as they were, with a hash of the settings. It may be started for a [workspace](WORKFLOWS.md#workspaces), which it keeps, and which the runs that it starts have too.
 2. A worker that has that version of the workflow, and room for it, claims the run under a lease and renews the lease while it works. A worker that has lost its lease can no longer change the run.
 3. The worker reads what the run has finished and calls the workflow from the top. Each finished step answers with its saved result. Each new one is done, and its result, cost, score and file are saved in one transaction.
 4. When every branch waits (for a person, a time, a signal or a child run), the worker lets the run go and takes other work. The answer puts the run back in its queue, and any worker with the workflow carries on from the journal.

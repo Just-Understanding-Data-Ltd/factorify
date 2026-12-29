@@ -1036,6 +1036,16 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "workspace_id": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -1296,6 +1306,16 @@
           },
           "passMark": {
             "type": "number"
+          },
+          "workspaceId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "finished": {
             "type": "array",
@@ -2839,6 +2859,16 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "workspaceId": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -3810,6 +3840,17 @@
               }
             ]
           },
+          "workspaceId": {
+            "description": "The workspace that the runs belong to: a name of your own for a tenant, a team or a project, of 1 to 128 letters, digits and . _ - : @. Left out, they belong to none.",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "items": {
             "type": "array",
             "items": {
@@ -3924,6 +3965,17 @@
             "type": "string"
           },
           "armId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "workspaceId": {
+            "description": "The workspace that the runs belong to: a name of your own for a tenant, a team or a project, of 1 to 128 letters, digits and . _ - : @. Left out, they belong to none.",
             "anyOf": [
               {
                 "type": "string"
@@ -4326,6 +4378,16 @@
                       "type": "null"
                     }
                   ]
+                },
+                "workspace_id": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               },
               "required": [
@@ -4429,6 +4491,10 @@
             ]
           },
           "cronExpr": {
+            "type": "string"
+          },
+          "workspaceId": {
+            "description": "The workspace that its runs belong to: a name of your own for a tenant, a team or a project, of 1 to 128 letters, digits and . _ - : @. Left out, they belong to none.",
             "type": "string"
           },
           "timezone": {
@@ -4735,6 +4801,16 @@
                     "type": "null"
                   }
                 ]
+              },
+              "workspace_id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
@@ -5035,6 +5111,16 @@
                     "type": "null"
                   }
                 ]
+              },
+              "workspace_id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
@@ -5113,6 +5199,17 @@
             ]
           },
           "cronExpr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "workspaceId": {
+            "description": "The workspace that its runs belong to from now on. Null for none. The runs it has started keep theirs.",
             "anyOf": [
               {
                 "type": "string"
@@ -5417,6 +5514,16 @@
                       "message"
                     ],
                     "additionalProperties": true
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "workspace_id": {
+                "anyOf": [
+                  {
+                    "type": "string"
                   },
                   {
                     "type": "null"
@@ -5732,6 +5839,16 @@
             ]
           },
           "counted_arm_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "workspace_id": {
             "anyOf": [
               {
                 "type": "string"
@@ -7091,7 +7208,7 @@
         ],
         "additionalProperties": true
       },
-      "ApprovalGate": {
+      "PendingApproval": {
         "type": "object",
         "properties": {
           "id": {
@@ -7166,6 +7283,16 @@
             ]
           },
           "annotation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "workspace_id": {
             "anyOf": [
               {
                 "type": "string"
@@ -7528,7 +7655,7 @@
           "pendingApprovals": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/ApprovalGate"
+              "$ref": "#/components/schemas/PendingApproval"
             }
           }
         },
@@ -7979,6 +8106,9 @@
                 ]
               },
               "createdAt": {
+                "type": "string"
+              },
+              "workspaceId": {
                 "type": "string"
               }
             },
@@ -8711,6 +8841,16 @@
                       "type": "null"
                     }
                   ]
+                },
+                "workspaceId": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               },
               "required": [
@@ -8815,6 +8955,16 @@
                 "type": "integer",
                 "maximum": 9007199254740991,
                 "exclusiveMinimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "workspaceId": {
+            "anyOf": [
+              {
+                "type": "string"
               },
               {
                 "type": "null"
@@ -12376,6 +12526,16 @@
                     }
                   ]
                 },
+                "workspace_id": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "child_count": {
                   "type": "number"
                 },
@@ -14413,7 +14573,7 @@
           "approvals": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/ApprovalGate"
+              "$ref": "#/components/schemas/PendingApproval"
             }
           }
         },
@@ -16464,6 +16624,16 @@
                       "type": "null"
                     }
                   ]
+                },
+                "workspaceId": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               },
               "required": [
@@ -16507,6 +16677,10 @@
             "type": "string"
           },
           "armId": {
+            "type": "string"
+          },
+          "workspaceId": {
+            "description": "The workspace that its runs belong to: a name of your own for a tenant, a team or a project, of 1 to 128 letters, digits and . _ - : @. Left out, they belong to none.",
             "type": "string"
           },
           "signingSecret": {
@@ -16745,6 +16919,16 @@
                     "type": "null"
                   }
                 ]
+              },
+              "workspaceId": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
@@ -16932,6 +17116,17 @@
           },
           "armId": {
             "type": "string"
+          },
+          "workspaceId": {
+            "description": "The workspace that its runs belong to from now on. Null for none. The runs it has started keep theirs.",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "filterRules": {
             "type": "array",
@@ -17149,6 +17344,16 @@
                 "type": "string"
               },
               "obstacle": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "workspaceId": {
                 "anyOf": [
                   {
                     "type": "string"
@@ -21516,6 +21721,9 @@
               },
               "createdAt": {
                 "type": "string"
+              },
+              "workspaceId": {
+                "type": "string"
               }
             },
             "required": [
@@ -24736,6 +24944,66 @@
         ],
         "additionalProperties": true
       },
+      "WorkspaceSummary": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "runs": {
+            "type": "number",
+            "description": "Every run of it."
+          },
+          "open": {
+            "type": "number",
+            "description": "Those that have not ended."
+          },
+          "waitingForPerson": {
+            "type": "number",
+            "description": "Those that wait for a person, as the bucket human-approval of runs.list counts them."
+          },
+          "unjudged": {
+            "type": "number",
+            "description": "Those that passed and that nobody has judged, as the bucket unjudged counts them."
+          },
+          "lastRunAt": {
+            "type": "string",
+            "description": "When its newest run was created."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "runs",
+          "open",
+          "waitingForPerson",
+          "unjudged",
+          "lastRunAt"
+        ],
+        "additionalProperties": true
+      },
+      "WorkspacesListOutput": {
+        "type": "object",
+        "properties": {
+          "workspaces": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkspaceSummary"
+            }
+          },
+          "totalCount": {
+            "type": "number"
+          },
+          "runsWithoutWorkspace": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "workspaces",
+          "totalCount",
+          "runsWithoutWorkspace"
+        ],
+        "additionalProperties": true
+      },
       "ListedAgentSession": {
         "type": "object",
         "properties": {
@@ -26584,7 +26852,7 @@
           "Queues"
         ],
         "summary": "Push a batch of up to 500 items onto a queue as new runs of a factory.",
-        "description": "An item is skipped when a run of the factory had the same title and input, and `duplicateRunIds` names that run. A run that failed, timed out, was cancelled or was terminated does not count, so its input can be pushed again. One input that the factory cannot take refuses the whole batch: `input` of factories.get says what it takes. Can start work that costs money. For operators: needs the operator token when the control plane has one.",
+        "description": "An item is skipped when a run of the factory had the same title and input, and `duplicateRunIds` names that run. A run that failed, timed out, was cancelled or was terminated does not count, so its input can be pushed again. One input that the factory cannot take refuses the whole batch: `input` of factories.get says what it takes. With `workspaceId` the runs belong to that workspace, and only its own runs count as duplicates. Can start work that costs money. For operators: needs the operator token when the control plane has one.",
         "security": [
           {
             "operatorBearer": []
@@ -26635,7 +26903,7 @@
             "description": "There is no such record"
           },
           "409": {
-            "description": "A `runId` exists already with another factory, title, input or arm. Nothing was queued"
+            "description": "A `runId` exists already with another factory, title, input, arm or workspace. Nothing was queued"
           }
         }
       }
@@ -26679,6 +26947,15 @@
             "in": "query",
             "required": false,
             "description": "The arm the runs use. By default one is chosen for each run.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workspaceId",
+            "in": "query",
+            "required": false,
+            "description": "The workspace that the runs belong to: a name of your own for a tenant, a team or a project, of 1 to 128 letters, digits and . _ - : @. Left out, they belong to none.",
             "schema": {
               "type": "string"
             }
@@ -27520,6 +27797,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "workspaceId",
+            "in": "query",
+            "required": false,
+            "description": "Only what belongs to this workspace: nothing of another workspace, and nothing of a run that belongs to none.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -27551,7 +27837,7 @@
           "Runs & DAG"
         ],
         "summary": "Spawn a sub-workflow run under a parent run's step.",
-        "description": "Children go up to 8 levels deep. The same child again answers with the run there is, and creates nothing. An input that the child's factory cannot take is refused: `input` of factories.get says what it takes. Can start work that costs money. For operators: needs the operator token when the control plane has one.",
+        "description": "Children go up to 8 levels deep. The same child again answers with the run there is, and creates nothing. An input that the child's factory cannot take is refused: `input` of factories.get says what it takes. The child belongs to the workspace of its parent, unless `workspaceId` names another. Can start work that costs money. For operators: needs the operator token when the control plane has one.",
         "security": [
           {
             "operatorBearer": []
@@ -29107,7 +29393,7 @@
         "tags": [
           "Runs & DAG"
         ],
-        "summary": "Page through runs, the newest or the best first, filtered by factory, status, bucket, step, parent or text.",
+        "summary": "Page through runs, the newest or the best first, filtered by factory, workspace, status, bucket, step, parent or text.",
         "description": "For operators: needs the operator token when the control plane has one.",
         "security": [
           {
@@ -29124,6 +29410,15 @@
             "in": "query",
             "required": false,
             "description": "Only the runs of this factory.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workspaceId",
+            "in": "query",
+            "required": false,
+            "description": "Only what belongs to this workspace: nothing of another workspace, and nothing of a run that belongs to none.",
             "schema": {
               "type": "string"
             }
@@ -30096,7 +30391,7 @@
         "tags": [
           "Approvals & Annotations"
         ],
-        "summary": "List approval gates waiting for a reviewer.",
+        "summary": "List approval gates waiting for a reviewer, of every run or of the runs of one workspace.",
         "description": "For operators: needs the operator token when the control plane has one.",
         "security": [
           {
@@ -30106,6 +30401,17 @@
             "operatorBasic": []
           },
           {}
+        ],
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "in": "query",
+            "required": false,
+            "description": "Only what belongs to this workspace: nothing of another workspace, and nothing of a run that belongs to none.",
+            "schema": {
+              "type": "string"
+            }
+          }
         ],
         "responses": {
           "200": {
@@ -31958,7 +32264,7 @@
         "tags": [
           "Sessions, Bandits & Admin"
         ],
-        "summary": "Count the runs in each bucket of the run list, and all of them.",
+        "summary": "Count the runs in each bucket of the run list, and all of them: of every workspace, or of one.",
         "description": "For operators: needs the operator token when the control plane has one.",
         "security": [
           {
@@ -31968,6 +32274,17 @@
             "operatorBasic": []
           },
           {}
+        ],
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "in": "query",
+            "required": false,
+            "description": "Only what belongs to this workspace: nothing of another workspace, and nothing of a run that belongs to none.",
+            "schema": {
+              "type": "string"
+            }
+          }
         ],
         "responses": {
           "200": {
@@ -31998,7 +32315,7 @@
           "Sessions, Bandits & Admin"
         ],
         "summary": "Read what came of the runs in a range of days: how many passed and how many did not, their scores and what was billed.",
-        "description": "In all, and for every step of the range, also one in which nothing happened: hours for one or two days, days for up to 92, weeks that begin on Monday for up to a year, and months after that. `compareFrom` and `compareTo` name other days to hold it against, in steps of as many days as those of the range. While the range is not over, the figures of `compared` stop as far into those days as `until` is into the range, and its steps are whole. For operators: needs the operator token when the control plane has one.",
+        "description": "In all, and for every step of the range, also one in which nothing happened: hours for one or two days, days for up to 92, weeks that begin on Monday for up to a year, and months after that. `compareFrom` and `compareTo` name other days to hold it against, in steps of as many days as those of the range. While the range is not over, the figures of `compared` stop as far into those days as `until` is into the range, and its steps are whole. With `workspaceId`, only what came of the runs of that workspace, and what was billed for them. For operators: needs the operator token when the control plane has one.",
         "security": [
           {
             "operatorBearer": []
@@ -32053,6 +32370,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "workspaceId",
+            "in": "query",
+            "required": false,
+            "description": "Only what belongs to this workspace: nothing of another workspace, and nothing of a run that belongs to none.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -32084,7 +32410,7 @@
           "Sessions, Bandits & Admin"
         ],
         "summary": "Read how much work went through each factory in a range of days, and through all together: runs started, finished, passed and failed, how long a run took and waited, each step of the workflow, and what waits now.",
-        "description": "For every hour of up to 7 days or every day of up to 92, also one in which nothing happened. Without `by`, hours for one or two days and days for more. A run counts in the step in which it happened: it is started where a worker first took it up, and finished, passed or failed where that was, with the whole time it took. A run that was reopened and made again counts each time. Work that waits for a person is `finished` and not `passed`, and the time a person takes is in neither `took` nor `waited`. A run that another run started counts for its own factory. Factorify's own factories are left out. A time is in milliseconds, and null where nobody recorded it: never 0. `compareFrom` and `compareTo` name other days to hold the range against, as in `analytics.outcomes`: while the range is not over, the figures of `compared` stop as far into those days as `until` is into the range, and its steps are whole. To see which factory became slower or fails more, hold `took`, `failed`, `workflowSteps` and `failures` of `range` against those of `compared`, and read in `steps` since when. What the runs cost is in `economics.get`, their scores in `analytics.outcomes`, and how busy the machines and queues are in `queues.saturation`. For operators: needs the operator token when the control plane has one.",
+        "description": "For every hour of up to 7 days or every day of up to 92, also one in which nothing happened. Without `by`, hours for one or two days and days for more. A run counts in the step in which it happened: it is started where a worker first took it up, and finished, passed or failed where that was, with the whole time it took. A run that was reopened and made again counts each time. Work that waits for a person is `finished` and not `passed`, and the time a person takes is in neither `took` nor `waited`. A run that another run started counts for its own factory. Factorify's own factories are left out. With `workspaceId`, only the runs of that workspace count, in the figures and in what waits now. A time is in milliseconds, and null where nobody recorded it: never 0. `compareFrom` and `compareTo` name other days to hold the range against, as in `analytics.outcomes`: while the range is not over, the figures of `compared` stop as far into those days as `until` is into the range, and its steps are whole. To see which factory became slower or fails more, hold `took`, `failed`, `workflowSteps` and `failures` of `range` against those of `compared`, and read in `steps` since when. What the runs cost is in `economics.get`, their scores in `analytics.outcomes`, and how busy the machines and queues are in `queues.saturation`. For operators: needs the operator token when the control plane has one.",
         "security": [
           {
             "operatorBearer": []
@@ -32154,6 +32480,15 @@
             "in": "query",
             "required": false,
             "description": "Only this factory.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workspaceId",
+            "in": "query",
+            "required": false,
+            "description": "Only what belongs to this workspace: nothing of another workspace, and nothing of a run that belongs to none.",
             "schema": {
               "type": "string"
             }
@@ -33054,7 +33389,7 @@
           "Sessions, Bandits & Admin"
         ],
         "summary": "Read what the work of a factory cost, split into making, rework, scrap and stopped runs, and what one good unit of it did.",
-        "description": "Amounts are whole millicents, of which 100,000 make a dollar. Null means that nobody knows, not that it was free. A run counts on the day it started, whatever it cost or came to since, and together with every run that it started. What passed and has not been looked at yet counts as made, and `units` tells it apart from what somebody approved. For operators: needs the operator token when the control plane has one.",
+        "description": "Amounts are whole millicents, of which 100,000 make a dollar. Null means that nobody knows, not that it was free. A run counts on the day it started, whatever it cost or came to since, and together with every run that it started. What passed and has not been looked at yet counts as made, and `units` tells it apart from what somebody approved. With `workspaceId`, only the runs of that workspace are asked about, and `spentMillicents` is what was paid for them. A run that one of them started counts with it, as always. For operators: needs the operator token when the control plane has one.",
         "security": [
           {
             "operatorBearer": []
@@ -33105,6 +33440,15 @@
             "in": "query",
             "required": false,
             "description": "Where the days begin and end, such as Europe/London. By default UTC.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workspaceId",
+            "in": "query",
+            "required": false,
+            "description": "Only what belongs to this workspace: nothing of another workspace, and nothing of a run that belongs to none.",
             "schema": {
               "type": "string"
             }
@@ -34006,6 +34350,56 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ServiceAccountsRevokeOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          }
+        }
+      }
+    },
+    "/v1/workspaces": {
+      "get": {
+        "tags": [
+          "Sessions, Bandits & Admin"
+        ],
+        "summary": "List the workspaces that runs belong to, with how many runs each has, how many are under way and how many wait for a person.",
+        "description": "A workspace is the name that whoever starts a run gives with `workspaceId`: there is nothing to create, and one is listed from its first run on. The one of the newest run comes first. `totalCount` says how many there are when `limit` left some out, and `runsWithoutWorkspace` how many runs belong to none. The runs of Factorify's own factories are left out. For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "How many, up to 1000. By default 200.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspacesListOutput"
                 }
               }
             }

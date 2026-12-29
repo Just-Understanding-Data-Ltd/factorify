@@ -4,7 +4,7 @@ import { Head, UiSchema } from "effect/ui";
 import { Html, HtmlSubscription } from "effect/ui/html";
 import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
 import { counted, RUN_STATUSES } from "@factorify/application/control-plane/schemas";
-import { ChoiceFilter, FactoryFilter, SearchFilter } from "@wb/components/shared/factory-filter";
+import { ChoiceFilter, FactoryFilter, SearchFilter, WorkspaceFilter } from "@wb/components/shared/factory-filter";
 import { PageTitle } from "@wb/components/shared/page-title";
 import { QueryView } from "@wb/components/shared/query-view";
 import { Button, ButtonLink } from "@wb/components/ui/button";
@@ -21,7 +21,7 @@ import { clock } from "@wb/lib/clock";
 import { fmtAgo } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
 import { PlusIcon } from "@wb/lib/icons";
-import { FactoriesQuery, refresh } from "@wb/lib/queries";
+import { FactoriesQuery, refresh, WorkspacesQuery } from "@wb/lib/queries";
 import { lastLoaded, lastRead, loadedOr } from "@wb/lib/results";
 import { navigatePush, navigateReplace, navigateTable, openRun, reviewRun, WorkbenchRoute } from "@wb/lib/routes";
 import { RUN_WAITING_FOR_HUMAN, statusWords } from "@wb/lib/run-status";
@@ -55,6 +55,7 @@ const WorkflowsMsg = UiSchema.TaggedEnum({
   ShowNew: { first: Schema.String },
   SteppedTo: { runId: Schema.String },
   FilterFactory: { value: Schema.String },
+  FilterWorkspace: { value: Schema.String },
   FilterStatus: { value: Schema.String },
   SearchInput: { value: Schema.String },
   ToggleChildren: {},
@@ -85,12 +86,14 @@ export const WorkflowsPage = Html.component({
   message: WorkflowsMsg,
   queries: {
     factories: { query: FactoriesQuery, args: () => ({}) },
+    workspaces: { query: WorkspacesQuery, args: () => ({}) },
     arms: { query: BanditsQuery, args: () => ({}) },
     runs: {
       query: RunsListQuery,
       debounce: "250 millis",
       args: ({ props }) => ({
         factoryId: props.factory,
+        workspaceId: props.workspace,
         status: props.status,
         search: props.q?.trim() || undefined,
         cursor: props.cursor,
@@ -131,11 +134,12 @@ export const WorkflowsPage = Html.component({
       ShowNew: ({ first }) => $.evolve({ held: null }).run(focusOn(RowLink.at(first))),
       SteppedTo: ({ runId }) => $.run(focusOn(RowLink.at(runId))),
       FilterFactory: ({ value }) => $.evolve({ cursorHistory: [] }).run(navigatePush(filtered({ factory: value }))),
+      FilterWorkspace: ({ value }) => $.evolve({ cursorHistory: [] }).run(navigatePush(filtered({ workspace: value }))),
       FilterStatus: ({ value }) => $.evolve({ cursorHistory: [] }).run(navigatePush(filtered({ status: value }))),
       SearchInput: ({ value }) => $.evolve({ cursorHistory: [] }).run(navigateReplace(filtered({ q: value }))),
       ToggleChildren: () =>
         $.evolve({ cursorHistory: [] }).run(navigatePush(filtered({ rootsOnly: $.props.rootsOnly === "true" ? undefined : "true" }))),
-      ClearFilters: () => $.evolve({ cursorHistory: [] }).run(navigatePush(filtered({ factory: undefined, status: undefined, q: undefined, rootsOnly: undefined }))),
+      ClearFilters: () => $.evolve({ cursorHistory: [] }).run(navigatePush(filtered({ factory: undefined, workspace: undefined, status: undefined, q: undefined, rootsOnly: undefined }))),
       PageTurned: ({ next }) => {
         const { history, cursor } = turnPage($.model.cursorHistory, $.props.cursor, next);
         return $.evolve({ cursorHistory: history }).run(navigatePush(filtered({ cursor })));
@@ -148,7 +152,7 @@ export const WorkflowsPage = Html.component({
     });
   },
   view: (h, model) => {
-    const { cursor, factory, q, rootsOnly, status = "" } = h.props;
+    const { cursor, factory, q, rootsOnly, status = "", workspace } = h.props;
     const { runs } = h.queries;
     const factories = loadedOr(h.queries.factories, []);
     /** The list stays where it is while it can't be read again. */
@@ -182,6 +186,7 @@ export const WorkflowsPage = Html.component({
     const filters = h.div.class("flex flex-wrap items-center gap-2").children(
       SearchFilter(h, "Search by title, step or id", q, ({ value }) => WorkflowsMsg.SearchInput({ value })),
       FactoryFilter(h, factories, factory, ({ value }) => WorkflowsMsg.FilterFactory({ value })),
+      WorkspaceFilter(h, loadedOr(h.queries.workspaces, []), workspace, ({ value }) => WorkflowsMsg.FilterWorkspace({ value })),
       // Where one line does not hold them all, the next begins here, whatever the counts are.
       h.div.class("hidden basis-full sm:max-[1400px]:block"),
       h.div
@@ -206,7 +211,7 @@ export const WorkflowsPage = Html.component({
     );
 
     const nothing = () => {
-      if (q?.trim() || factory || status || rootsOnly === "true") {
+      if (q?.trim() || factory || workspace || status || rootsOnly === "true") {
         return Empty(h, { title: "No run matches these filters", action: Button(h, { variant: "outline", size: "sm" }).on("click", () => WorkflowsMsg.ClearFilters()).children("Clear filters") });
       }
       return Empty(h, {
@@ -280,7 +285,7 @@ export const WorkflowsPage = Html.component({
         onRetry: WorkflowsMsg.Refresh(),
         render: (page) => (page.runs.length === 0 && model.held === null && !cursor ? nothing() : list(page)),
       }),
-      model.isStarting && StartRun(h, { props: { factoryId: factory ?? lastLoaded(runs)?.runs[0]?.factory_id }, onEmit: { Closed: () => WorkflowsMsg.ClosedStart() } }),
+      model.isStarting && StartRun(h, { props: { factoryId: factory ?? lastLoaded(runs)?.runs[0]?.factory_id, ...(workspace ? { workspaceId: workspace } : {}) }, onEmit: { Closed: () => WorkflowsMsg.ClosedStart() } }),
     );
   },
 });

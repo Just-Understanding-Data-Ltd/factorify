@@ -12,6 +12,25 @@ const waiting = async (cp: Awaited<ReturnType<typeof open>>, runId: string, titl
   await attempt.askFor(...reviews);
 };
 
+it("lists what waits for a person in one workspace, and says of each run which one it belongs to", async () => {
+  const cp = await open();
+  await cp.post("/v1/queues/default/push", { factoryId: "example-editorial", workspaceId: "north", items: [{ runId: "run_north", title: "Northern rivers", payloadJson: "{}" }] });
+  const attempt = await (await cp.worker()).take();
+  await attempt.askFor("approve");
+  await waiting(cp, "run_free", "Rivers of nobody", "approve");
+
+  const all = (await cp.cli("review")).stdout;
+  expect(all).toContain('run_north  "Northern rivers"  (example-editorial, workspace north)');
+  expect(all).toContain('run_free  "Rivers of nobody"  (example-editorial)');
+  const north = (await cp.cli("review", "--workspace", "north")).stdout;
+  expect(north).toContain("run_north");
+  expect(north).not.toContain("run_free");
+  expect(north).toContain("1 run waits.");
+  expect((await cp.cli("review", "--workspace", "south")).stdout).toBe('Nothing in workspace "south" waits for a person.\n');
+  expect((await cp.cli("review", "--factory", "another", "--workspace", "north")).stdout).toBe('Nothing of "another" in workspace "north" waits for a person.\n');
+  expect(parseJson((await cp.cli("review", "--workspace", "north", "--json")).stdout)).toMatchObject({ reviews: [{ runId: "run_north", workspaceId: "north" }] });
+});
+
 it("lists what waits for a person, and how to decide it", async () => {
   const cp = await open();
   expect(await cp.cli("review")).toEqual({ exitCode: 0, stdout: "Nothing waits for a person.\n", stderr: "" });

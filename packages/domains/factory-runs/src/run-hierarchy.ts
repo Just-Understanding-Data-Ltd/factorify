@@ -18,6 +18,7 @@ import { MAX_WORKFLOW_DEPTH } from "./run-scope";
 import { isTerminalRunStatus } from "./run-status";
 import type { ChildWorkflowNode, DescendantRun, RunBreadcrumbNode } from "./run-tree-schema";
 import { factoryRefusal, pinRunManifest } from "./run-version-pin";
+import { workspaceRefusal } from "./run-workspace";
 import { factoryRuns, runActivities } from "./schema";
 
 export type RunActivity = typeof runActivities.$inferSelect;
@@ -114,7 +115,8 @@ const payloadOf = (payloadJson: string): Schema.Json =>
 /**
  * Create a queued child run under a parent run's stage and the parent's child_workflow activity
  * that waits on it, in the caller's transaction. The child is pinned to its factory's definition
- * and stores its parent-close policy (the configured default unless the spawn names one).
+ * and stores its parent-close policy (the configured default unless the spawn names one). It belongs to the
+ * workspace of its parent, unless the spawn names another.
  * A finished parent spawns nothing new (conflict); a spawn of a factory without a workflow, with an input that
  * the workflow cannot read, past MAX_WORKFLOW_DEPTH or past the per-parent maximum is a bad_request. A repeat (the same child id and input, or no id and the same parent
  * stage and input) returns the child it made, whatever its status, and creates nothing; the same
@@ -134,6 +136,7 @@ export const spawnChildRun = (
       status: factoryRuns.status,
       root_run_id: factoryRuns.root_run_id,
       depth: factoryRuns.depth,
+      workspace_id: factoryRuns.workspace_id,
     })
     .from(factoryRuns)
     .where(eq(factoryRuns.id, spawn.parentRunId))
@@ -179,7 +182,7 @@ export const spawnChildRun = (
   }
 
   // Nothing would ever carry the child out, and its parent would wait for good.
-  const refusal = factoryRefusal(db, spawn.factoryId);
+  const refusal = factoryRefusal(db, spawn.factoryId) ?? workspaceRefusal(spawn.workspaceId);
   if (refusal !== undefined) return refuse("bad_request", refusal);
   const misfit = inputMisfit(db, spawn.factoryId)(Option.getOrElse(decodeJson(spawn.payloadJson), () => ({})));
   if (misfit !== undefined) return refuse("bad_request", `The input ${misfit}`);
@@ -237,6 +240,8 @@ export const spawnChildRun = (
       depth,
       parent_close_policy: spawn.parentClosePolicy ?? context.defaultParentClosePolicy,
       execution_timeout_sec: spawn.executionTimeoutSec,
+      // A child belongs where its parent does, unless whoever starts it names another workspace (INV-DISPATCH-118).
+      workspace_id: spawn.workspaceId ?? parent.workspace_id,
       created_at: spawn.at,
       updated_at: spawn.at,
     })

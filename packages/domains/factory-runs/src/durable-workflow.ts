@@ -20,7 +20,7 @@
  * Writes to factory_runs and annotations go through their domains' functions, inside the
  * same BEGIN IMMEDIATE transaction.
  */
-import { and, asc, desc, eq, inArray, like, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, getColumns, inArray, like, or, sql, type SQL } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { attempt, ControlPlaneError, type ControlPlaneSqlite, decodeJson, inTransaction, refuse } from "@factorify/runtime";
 import { HUMAN_APPROVAL_SIGNAL, type RunEntry } from "@factorify/sdk/protocol";
@@ -36,7 +36,8 @@ import type { ApprovalDecision, SendWorkflowSignalInput } from "./run-requests";
 import { waitingGate } from "./run-reviews";
 import { insertSignal, oldestSignal } from "./run-scope";
 import { answerWithSignal, misfit, openSignalWait, ringDueTimers } from "./run-waits";
-import { approvalGates, workflowSignals } from "./schema";
+import { askedWorkspace } from "./run-workspace";
+import { approvalGates, factoryRuns, workflowSignals } from "./schema";
 
 export type WorkflowSignal = typeof workflowSignals.$inferSelect;
 
@@ -282,13 +283,21 @@ export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
       });
     }),
 
-  /** Gates waiting for a reviewer, of one run or of all, oldest first. */
-  listPendingApprovals: (runId?: string): Effect.Effect<ReadonlyArray<ApprovalGate>, ControlPlaneError> =>
+  /**
+   * Gates waiting for a reviewer, oldest first: of one run, of the runs of one workspace, or of all. Each says which
+   * workspace its run belongs to, null when to none.
+   */
+  listPendingApprovals: (
+    runId?: string,
+    workspaceId?: string,
+  ): Effect.Effect<ReadonlyArray<ApprovalGate & { readonly workspace_id: string | null }>, ControlPlaneError> =>
     attempt("all", () =>
       db
-        .select()
+        .select({ ...getColumns(approvalGates), workspace_id: factoryRuns.workspace_id })
         .from(approvalGates)
-        .where(and(eq(approvalGates.status, "pending"), runId === undefined ? undefined : eq(approvalGates.run_id, runId)))
+        // A gate outlives nothing of its run, so every one has it.
+        .leftJoin(factoryRuns, eq(factoryRuns.id, approvalGates.run_id))
+        .where(and(eq(approvalGates.status, "pending"), runId === undefined ? undefined : eq(approvalGates.run_id, runId), askedWorkspace(workspaceId)))
         .orderBy(asc(approvalGates.created_at))
         .all(),
     ),

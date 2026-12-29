@@ -207,6 +207,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
 
         const ts = new Date().toISOString();
         const priority = body.priority ?? "normal";
+        const workspaceId = body.workspaceId ?? null;
 
         const items = body.items.map((item) => ({ ...item, hash: sha256Hex(`${body.factoryId}::${item.title}::${item.payloadJson}`) }));
         const result = yield* inTransaction(deps.db.orm, (tx) => {
@@ -229,9 +230,12 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
             const clashes =
               (named !== undefined && named !== item.hash) ||
               (existing !== undefined &&
-                (existing.factory_id !== body.factoryId || existing.input_sha256 !== item.hash || (namedArm !== null && existing.arm_id !== namedArm)));
+                (existing.factory_id !== body.factoryId ||
+                  existing.input_sha256 !== item.hash ||
+                  (namedArm !== null && existing.arm_id !== namedArm) ||
+                  existing.workspace_id !== workspaceId));
             if (clashes) {
-              return refuse("conflict", `Run "${item.runId}" already exists with another factory, title, input or arm; nothing in this batch was queued`);
+              return refuse("conflict", `Run "${item.runId}" already exists with another factory, title, input, arm or workspace; nothing in this batch was queued`);
             }
             const inBatch = byFoldedId.get(item.runId.toLowerCase()) ?? item.runId;
             const twin = existing ? undefined : inBatch === item.runId ? findTwin(tx, item.runId) : inBatch;
@@ -241,7 +245,8 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
             if (existing !== undefined) takenIds.add(item.runId);
           }
 
-          const findInput = inputFinder(tx, { factoryId: body.factoryId, armId: namedArm });
+          // Only among the runs of the same workspace: the same input for another is other work.
+          const findInput = inputFinder(tx, { factoryId: body.factoryId, armId: namedArm, workspaceId });
           /** The run that has this item already, so that it makes none. */
           const duplicateOf = ({ runId, title, payloadJson, hash }: (typeof items)[number]): string | undefined =>
             runId !== undefined && takenIds.has(runId) ? runId : findInput({ inputSha256: hash, topicHash: computeTopicHash(body.factoryId, title, payloadJson) });
@@ -299,6 +304,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
               priority,
               manifestJson: manifest,
               executionTimeoutSec: body.executionTimeoutSec,
+              workspaceId,
               createdAt: ts,
             });
             enqueued.push({ runId, title: item.title, runConfigSha256, armId });
@@ -307,7 +313,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
           const push = { actor: "operator", factoryId: body.factoryId, queueId };
           const events = [
             ...enqueued.map(({ runId, armId, title, runConfigSha256 }) =>
-              makeFactoryEventEnvelope({ ...push, eventType: "run_created", runId, payload: { armId, priority, title, runConfigSha256 } }),
+              makeFactoryEventEnvelope({ ...push, eventType: "run_created", runId, payload: { armId, priority, title, runConfigSha256, ...(workspaceId === null ? {} : { workspaceId }) } }),
             ),
             makeFactoryEventEnvelope({
               ...push,

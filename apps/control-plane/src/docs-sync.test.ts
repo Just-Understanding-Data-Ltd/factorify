@@ -74,7 +74,7 @@ describe("Control Plane, Worker API & Instrumentation Docs Auto-Sync Guard", () 
     expect(undescribed).toEqual([]);
     expect(endpoint("POST /v1/queues/{queueId}/push-csv")).toMatchObject({
       requestBody: { contentTypes: ["text/csv"] },
-      queryParams: [{ name: "factoryId" }, { name: "armId" }],
+      queryParams: [{ name: "factoryId" }, { name: "armId" }, { name: "workspaceId" }],
     });
   });
 

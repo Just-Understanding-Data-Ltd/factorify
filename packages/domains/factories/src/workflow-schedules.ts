@@ -253,6 +253,7 @@ const triggerInTx = (
         config: { ...arm.config, ...schedulePayload },
         payload: schedulePayload,
       }),
+      workspaceId: row.workspace_id,
       createdAt: ts,
     });
     createdRunIds.push(runId);
@@ -348,6 +349,7 @@ export const makeWorkflowSchedules = (db: ControlPlaneSqlite, pacingSettings: ()
             priority: input.priority ?? "normal",
             payload_json: payloadJson,
             next_run_at: nextRunAt,
+            workspace_id: input.workspaceId ?? null,
             created_at: ts,
             updated_at: ts,
           })
@@ -386,6 +388,8 @@ export const makeWorkflowSchedules = (db: ControlPlaneSqlite, pacingSettings: ()
           priority: patch.priority ?? existing.priority,
           payload_json: payloadJson,
           next_run_at: nextRunAt,
+          // Null takes it away, and a patch that does not name it keeps it.
+          workspace_id: patch.workspaceId === undefined ? existing.workspace_id : patch.workspaceId,
           ...(restarted ? { last_error: null } : {}),
           ...(resumed ? { buffered_pending: 0 } : {}),
           updated_at: now.toISOString(),

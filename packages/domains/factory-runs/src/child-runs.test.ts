@@ -97,6 +97,39 @@ describe("child spawn bounds", () => {
   });
 });
 
+describe("the workspace of a child", () => {
+  const workspaceOf = (raw: DatabaseSync, id: string) => raw.prepare(`SELECT workspace_id AS w FROM factory_runs WHERE id = ?`).get(id)?.["w"];
+
+  // @spec INV-DISPATCH-118
+  it("is that of its parent, and that of a child of the child too, unless the start names another", () => {
+    const { raw, db } = openDb();
+    seedParent(raw, { id: "run_p" });
+    seedParent(raw, { id: "run_free" });
+    raw.prepare(`UPDATE factory_runs SET workspace_id = 'north' WHERE id = 'run_p'`).run();
+
+    const child = childOf(spawn(db, spawnOf({ runId: "child" })));
+    const grandchild = childOf(spawn(db, spawnOf({ parentRunId: child.childRunId, runId: "grandchild" })));
+    const moved = childOf(spawn(db, spawnOf({ runId: "moved", title: "Elsewhere", workspaceId: "south" })));
+    const below = childOf(spawn(db, spawnOf({ parentRunId: moved.childRunId, runId: "below" })));
+    expect([child, grandchild, moved, below].map(({ childRunId }) => workspaceOf(raw, childRunId))).toEqual(["north", "north", "south", "south"]);
+
+    // A parent that belongs to none gives none, and a child of it may still be put in one.
+    const free = childOf(spawn(db, spawnOf({ parentRunId: "run_free", runId: "free" })));
+    const placed = childOf(spawn(db, spawnOf({ parentRunId: "run_free", runId: "placed", title: "Placed", workspaceId: "south" })));
+    expect([workspaceOf(raw, free.childRunId), workspaceOf(raw, placed.childRunId)]).toEqual([null, "south"]);
+    // What the parent belongs to never changes.
+    expect([workspaceOf(raw, "run_p"), workspaceOf(raw, "run_free")]).toEqual(["north", null]);
+  });
+
+  it("is refused when it cannot name one, and nothing is created", () => {
+    const { raw, db } = openDb();
+    seedParent(raw, { id: "run_p" });
+    const before = counts(raw);
+    expect(spawn(db, spawnOf({ workspaceId: "two words" }))).toMatchObject({ code: "bad_request", message: '"two words" cannot name a workspace: use 1 to 128 letters, digits and . _ - : @' });
+    expect(counts(raw)).toEqual(before);
+  });
+});
+
 describe("child execution timeout", () => {
   // @spec INV-DUR-010
   it("stores an opt-in executionTimeoutSec on the spawned child and none when it is absent", () => {

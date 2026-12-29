@@ -89,6 +89,7 @@ const noRun: RunContext["Service"] & WorkflowRun["Service"] = {
   get armId() { return outside(NO_RUN); },
   get rubric() { return outside(NO_RUN); },
   get passMark() { return outside(NO_RUN); },
+  get workspaceId() { return outside(NO_RUN); },
   get settings() { return outside(NO_RUN); },
   get info() { return outside(NO_RUN); },
   get mistaken() { return outside(NO_RUN); },

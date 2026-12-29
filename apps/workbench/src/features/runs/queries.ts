@@ -12,6 +12,7 @@ import { AgentConversationSchema, WorkflowHierarchyDataSchema } from "@wb/lib/ty
 export class RunsListQuery extends Query.Service<RunsListQuery>()("workbench/RunsList", {
   args: {
     factoryId: optStr,
+    workspaceId: optStr,
     status: optStr,
     bucket: optStr,
     stage: optStr,

@@ -128,6 +128,8 @@ const REVIEWER = "operator";
 const DECISIONS = { good: "approved", bad: "rejected", rewind: "rewind" } as const;
 
 export const listFactories = () => ask(cp.factories.listFactories, {}).pipe(Effect.map((r) => r.factories));
+/** The workspaces that runs belong to, the one with the newest run first. */
+export const listWorkspaces = () => ask(cp.runTelemetry.listWorkspaces, {}).pipe(Effect.map((r) => r.workspaces));
 const listRunEntries = (runId: string) => ask(cp.runs.listRunEntries, { runId }).pipe(Effect.map((r) => r.entries));
 
 export const loadDashboard = () =>

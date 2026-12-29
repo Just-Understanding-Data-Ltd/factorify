@@ -290,6 +290,26 @@ describe("a run that has gone on since it was compared", () => {
 describe("what a run can be compared with", () => {
   const others = (test: ReturnType<typeof setup>, runId: string) => test.comparisons.others(runId);
 
+  // @spec INV-DISPATCH-119
+  it.effect("is a result of its own workspace, never one of another or of none, and two of different ones are not put side by side", () => Effect.gen(function* () {
+    const test = setup();
+    const put = (id: string, workspace: string) => test.raw.prepare(`UPDATE factory_runs SET workspace_id = ? WHERE id = ?`).run(workspace, id);
+    for (const id of ["north-1", "south-1", "free-1"]) test.waits(id);
+    put("north-1", "north");
+    put("south-1", "south");
+    expect(yield* Effect.forEach(["north-1", "south-1", "free-1"], (id) => others(test, id))).toMatchObject([{ compareWith: null }, { compareWith: null }, { compareWith: null }]);
+    test.waits("north-2");
+    put("north-2", "north");
+    test.waits("free-2");
+    expect(yield* Effect.forEach(["north-1", "south-1", "free-1"], (id) => others(test, id))).toMatchObject([{ compareWith: "north-2" }, { compareWith: null }, { compareWith: "free-2" }]);
+
+    const refused = (runId: string, withRunId: string) => Effect.flip(test.comparisons.open({ runId, withRunId }));
+    expect(yield* refused("north-1", "south-1")).toMatchObject({ code: "bad_request", message: "Run north-1 belongs to workspace north and run south-1 to workspace south. Compare two runs of one workspace" });
+    expect(yield* refused("free-1", "north-1")).toMatchObject({ code: "bad_request", message: "Run free-1 belongs to no workspace and run north-1 to workspace north. Compare two runs of one workspace" });
+    expect(yield* test.open("north-1", "north-2")).toMatch(/^cmp_/);
+    expect(yield* test.open("free-1", "free-2")).toMatch(/^cmp_/);
+  }));
+
   it.effect("is another result of its title that waits at the same review: one made from the same input first, then the oldest", () => Effect.gen(function* () {
     const test = setup();
     test.waits("r1", { input: { topic: "tides" }, createdAt: "2026-12-21T09:00:00.000Z" });

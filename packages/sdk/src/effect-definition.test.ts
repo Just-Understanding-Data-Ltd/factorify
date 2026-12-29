@@ -349,6 +349,21 @@ describe("another workflow's execute", () => {
       expect(yield* test.finishChild(child?.name ?? "", "clip.mp4")).toEqual({ status: "finished", value: "clip.mp4" });
     }));
 
+  // @spec INV-DISPATCH-118
+  it.effect("is put in the workspace that the caller names, and left to that of its parent when the caller names none", () =>
+    Effect.gen(function* () {
+      const Film = Workflow.make("film", { payload: {}, success: Schema.Array(Schema.String), error: Refused, idempotencyKey: () => "one" });
+      const clip = (scene: number, workspaceId?: string) => Clip.execute({ scene }).pipe(Effect.provideService(RunAs, { title: `Scene ${scene}`, ...(workspaceId === undefined ? {} : { workspaceId }) }));
+      const film = defineFactory({ workflow: Film, layer: Film.toLayer(() => Effect.all([clip(1), clip(2, "south")])) });
+      const test = yield* testFactory(film, { input: {} });
+      const [same] = test.entries();
+      expect(same?.wait).toEqual({ kind: "child", name: same?.name, factoryId: "clips", title: "Scene 1", input: { scene: 1 } });
+      yield* test.finishChild(same?.name ?? "", "same.mp4");
+      const [, other] = test.entries();
+      expect(other?.wait).toEqual({ kind: "child", name: other?.name, factoryId: "clips", title: "Scene 2", input: { scene: 2 }, workspaceId: "south" });
+      expect(yield* test.finishChild(other?.name ?? "", "south.mp4")).toEqual({ status: "finished", value: ["same.mp4", "south.mp4"] });
+    }));
+
   it.effect("fails with the child's own error, which the run then fails with, and with a defect when it was no failure of its code", () =>
     Effect.gen(function* () {
       const clips = defineFactory({ workflow: Clip, layer: Clip.toLayer(({ scene }) => new Refused({ code: scene })) });

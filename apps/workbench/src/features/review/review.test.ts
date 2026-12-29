@@ -16,7 +16,7 @@ import { ResetReviewSettingsCommand, SaveReviewSettingsCommand, SubmitReviewComm
 import { navigatePush, navigateReplace, openRun, WorkbenchRoute } from "../../lib/routes";
 import { UploadAttachmentsCommand } from "../runs/queries";
 import { anyAnswer, button, choice, escaped } from "../../testing";
-import { busy, factoryRow, runRow } from "../../testing/fixtures";
+import { busy, factoryRow, runRow, workspaceRow } from "../../testing/fixtures";
 
 const { text } = Locator;
 
@@ -30,6 +30,12 @@ describe("a run under review", () => {
 
   it("says which run it is, and where it stands", () => {
     open({ run: { title: "Tides" } }).expect(Locator.tag("header")).toHaveText(/Tides.*factory.*1 of 2/).click(button("Open the run")).expectHas(openRun("run_1"));
+  });
+
+  it("says which workspace the run belongs to, and nothing of it when it belongs to none", () => {
+    const badge = Locator.attr("title", "The workspace it belongs to");
+    open({ run: { title: "Tides", workspaceId: "north" } }).expect(Locator.inside(Locator.tag("header"), badge)).toHaveText("Workspace north");
+    open({ run: { title: "Tides" } }).expect(badge).toBeAbsent();
   });
 
   it("answers the review that waits with all that was said, then goes on to the next run", () => {
@@ -289,8 +295,8 @@ describe("going through the runs to review", () => {
   const list = (ids: ReadonlyArray<string>, totalCount = ids.length): RunsPageData => ({ runs: ids.map((id) => runRow({ id })), totalCount, hasMore: false, nextCursor: null });
   const none = list([]);
   const { Annotate, AnnotateRun } = WorkbenchRoute;
-  const open = (props: { readonly runId?: string; readonly entry?: string; readonly factory?: string; readonly queue?: string; readonly order?: string }, waiting = none, unjudged = none) =>
-    HtmlScene.start(ReviewQueuePage, props).loaded("factories", [factoryRow("films")]).loaded("waiting", waiting).loaded("unjudged", unjudged);
+  const open = (props: { readonly runId?: string; readonly entry?: string; readonly factory?: string; readonly workspace?: string; readonly queue?: string; readonly order?: string }, waiting = none, unjudged = none) =>
+    HtmlScene.start(ReviewQueuePage, props).loaded("factories", [factoryRow("films")]).loaded("workspaces", []).loaded("waiting", waiting).loaded("unjudged", unjudged);
   const shown = (scene: ReturnType<typeof open>) => Scene.children(scene.view, RunReview).map(({ key, props }) => ({ key, props }));
 
   it("opens on the first run that waits, and stays there when another joins the list", () => {
@@ -353,8 +359,67 @@ describe("going through the runs to review", () => {
     open({ runId: "a", order: "best" }, list(["a"])).change(choice("best"), "").expectHas(navigatePush(Annotate({ search: {} })));
   });
 
+  describe("of one workspace", () => {
+    const workspaces = [workspaceRow("north", { waitingForPerson: 2 }), workspaceRow("south")];
+    const filter = Locator.attr("aria-label", "Workspace");
+    const within = (props: Parameters<typeof open>[0], waiting = none, unjudged = none) => open(props, waiting, unjudged).loaded("workspaces", workspaces);
+    const asked = (props: Parameters<typeof open>[0]) => {
+      const { queryInfo } = open(props);
+      return ["waiting", "unjudged"].map((name) => queryInfo.find((query) => query.name === name)?.args);
+    };
+
+    it("asks for the runs of that workspace only, in the list that is gone through and in the other", () => {
+      expect(asked({ workspace: "north", factory: "films" })).toEqual([
+        { bucket: "human-approval", factoryId: "films", workspaceId: "north", limit: 100 },
+        { bucket: "unjudged", factoryId: "films", workspaceId: "north", limit: 1 },
+      ]);
+      expect(asked({ workspace: "south", queue: "unjudged", order: "best" })).toEqual([
+        { bucket: "human-approval", workspaceId: "south", order: "best", limit: 1 },
+        { bucket: "unjudged", workspaceId: "south", order: "best", limit: 100 },
+      ]);
+      expect(asked({})).toEqual([{ bucket: "human-approval", limit: 100 }, { bucket: "unjudged", limit: 1 }]);
+    });
+
+    it("offers the workspaces that runs belong to, beside the factories, and says which one is on", () => {
+      within({ runId: "a" }, list(["a"]))
+        .expect(filter).toHaveValue("")
+        .expect(Locator.inside(filter, Locator.tag("option"))).toHaveCount(3)
+        .expect(Locator.inside(filter, Locator.attr("value", ""))).toHaveText("All workspaces")
+        .expect(Locator.inside(filter, Locator.attr("value", "south"))).toHaveText("south");
+      within({ runId: "a", workspace: "north" }, list(["a"])).expect(filter).toHaveValue("north");
+    });
+
+    it("is not offered where no run belongs to a workspace, unless the address names one all the same", () => {
+      open({ runId: "a" }, list(["a"])).expect(filter).toBeAbsent();
+      HtmlScene.start(ReviewQueuePage, { runId: "a" }).loaded("factories", []).loadFailed("workspaces", busy).loaded("waiting", list(["a"])).loaded("unjudged", none).expect(filter).toBeAbsent();
+      // One that has no run any more can still be taken off.
+      open({ workspace: "gone" }).expect(filter).toHaveValue("gone").change(filter, "").expectHas(navigatePush(Annotate({ search: {} })));
+    });
+
+    it("changes the workspace from the start of the list, and keeps the other filters", () => {
+      within({ runId: "a", factory: "films", order: "best" }, list(["a"])).change(filter, "north").expectHas(navigatePush(Annotate({ search: { factory: "films", workspace: "north", order: "best" } })));
+      within({ runId: "a", workspace: "north", queue: "unjudged" }, none, list(["a"])).change(filter, "south").expectHas(navigatePush(Annotate({ search: { workspace: "south", queue: "unjudged" } })));
+      within({ runId: "a", workspace: "north", order: "best" }, list(["a"])).change(filter, "").expectHas(navigatePush(Annotate({ search: { order: "best" } })));
+    });
+
+    it("stays on while the reviewer goes through the list, changes list or factory, and comes back to the first run", () => {
+      within({ workspace: "north" }, list(["a", "b"])).expectHas(navigateReplace(AnnotateRun({ params: { runId: "a" }, search: { workspace: "north" } })));
+      within({ runId: "a", workspace: "north" }, list(["a", "b"])).childEmit(RunReview, "a", RunReviewEvents.WentOn({ runId: "b" })).expectHas(navigatePush(AnnotateRun({ params: { runId: "b" }, search: { workspace: "north" } })));
+      within({ runId: "a", workspace: "north" }, list(["a"])).click(button("Finished (0)")).expectHas(navigatePush(Annotate({ search: { workspace: "north", queue: "unjudged" } })));
+      within({ runId: "a", workspace: "north" }, list(["a"])).change(choice("films"), "films").expectHas(navigatePush(Annotate({ search: { factory: "films", workspace: "north" } })));
+      within({ workspace: "north" }, none, list(["a"], 94)).expectHas(navigateReplace(Annotate({ search: { workspace: "north", queue: "unjudged" } })));
+    });
+
+    it("never opens a run of the list of another workspace while its own is read", () => {
+      const from = (runId: string) => within({ runId, workspace: "north" }, list(["a", "b"]));
+      from("b").props({ workspace: "north" }).expectExact(navigateReplace(AnnotateRun({ params: { runId: "a" }, search: { workspace: "north" } })));
+      from("b").props({ workspace: "south" }).expectNone();
+      from("b").props({}).expectNone();
+    });
+  });
+
   it("shows the run it was opened for even when the list can't be read", () => {
-    const scene = HtmlScene.start(ReviewQueuePage, { runId: "a" }).loaded("factories", []).loadFailed("waiting", busy).loadFailed("unjudged", busy);
+    const scene = HtmlScene.start(ReviewQueuePage, { runId: "a" }).loaded("factories", []).loaded("workspaces", []).loadFailed("waiting", busy).loadFailed("unjudged", busy);
     expect(shown(scene)).toMatchObject([{ key: "a", props: { place: "", others: [] } }]);
   });
 });

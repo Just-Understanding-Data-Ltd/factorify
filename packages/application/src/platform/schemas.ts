@@ -3,6 +3,7 @@ import { ExecutionTimeoutSecSchema, RunPayloadJsonSchema, RunPrioritySchema } fr
 import { WorkerInstanceId } from "@domains/hosts/api";
 import { LEASE_TTL_MAX_SEC } from "@factorify/config/schema";
 import { ArmStatusSchema } from "@factorify/sdk/factory-settings";
+import { WORKSPACE_ID_HAS, WorkspaceIdSchema } from "@factorify/sdk/protocol";
 
 export { ARM_MARKS } from "@domains/bandit-arms/api";
 export { artifactUrl, ATTACHMENT_ENDINGS, CLOSING_EVENTS, isHumanApprovalSignal, isTerminalRunStatus, RUN_STATUSES } from "@domains/factory-runs/api";
@@ -73,11 +74,17 @@ const PushItem = Schema.StructWithRest(Item, [Schema.Record(Schema.String, Schem
   }),
 );
 
+/** The workspace that new runs belong to. They belong to none when it is left out. */
+export const RunWorkspace = Schema.optional(WorkspaceIdSchema).annotate({
+  description: `The workspace that the runs belong to: a name of your own for a tenant, a team or a project, of ${WORKSPACE_ID_HAS}. Left out, they belong to none.`,
+});
+
 export const QueuePushBodySchema = Schema.Struct({
   factoryId: Schema.String,
   armId: Schema.optional(Schema.String),
   priority: Schema.optional(RunPrioritySchema),
   executionTimeoutSec: ExecutionTimeoutSecSchema,
+  workspaceId: RunWorkspace,
   items: Schema.Array(PushItem),
 });
 export type QueuePushBody = typeof QueuePushBodySchema.Type;
@@ -97,6 +104,7 @@ export const WorkerRenewLeaseInputSchema = Schema.Struct({
 export const TopicProposalInputSchema = Schema.Struct({
   factoryId: Schema.String,
   armId: Schema.optional(Schema.String),
+  workspaceId: RunWorkspace,
   topics: Schema.Array(
     Schema.Struct({
       title: Schema.String,

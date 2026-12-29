@@ -6,6 +6,7 @@ import { and, asc, desc, eq, inArray, ne, notInArray, or, sql } from "drizzle-or
 import { Option } from "effect";
 import { type ControlPlaneSqlite, decodeJson, isJsonObject } from "@factorify/runtime";
 import { UNSUCCESSFUL_RUN_STATUSES } from "./run-status";
+import { inWorkspace } from "./run-workspace";
 import { factoryRuns } from "./schema";
 
 /** Why a run cannot take this text as its input, or undefined when it can (INV-DUR-056). */
@@ -15,7 +16,7 @@ export const inputRefusal = (payloadJson: string): string | undefined =>
 /** What a run id already stands for, or undefined when it is free (INV-DISPATCH-022). */
 export const findRunInput = (db: ControlPlaneSqlite, runId: string) =>
   db
-    .select({ factory_id: factoryRuns.factory_id, input_sha256: factoryRuns.input_sha256, arm_id: factoryRuns.arm_id })
+    .select({ factory_id: factoryRuns.factory_id, input_sha256: factoryRuns.input_sha256, arm_id: factoryRuns.arm_id, workspace_id: factoryRuns.workspace_id })
     .from(factoryRuns)
     .where(eq(factoryRuns.id, runId))
     .get();
@@ -35,9 +36,13 @@ export const twinRefusal = (runId: string, twin: string): string =>
 /**
  * Finds the first run of a factory that holds an input, of any arm when `armId` is null. A run that a topic proposal
  * created is keyed by its topic hash, which ignores case and spacing. A run that ended without a result does not hold
- * its input.
+ * its input. Only the runs of one workspace are looked at, or with null those of none: the same input for another
+ * workspace is other work (INV-DISPATCH-119).
  */
-export const inputFinder = (db: ControlPlaneSqlite, { factoryId, armId }: { readonly factoryId: string; readonly armId: string | null }) => {
+export const inputFinder = (
+  db: ControlPlaneSqlite,
+  { factoryId, armId, workspaceId = null }: { readonly factoryId: string; readonly armId: string | null; readonly workspaceId?: string | null | undefined },
+) => {
   const inputSha256 = sql.placeholder("inputSha256");
   const found = db
     .select({ id: factoryRuns.id })
@@ -49,6 +54,7 @@ export const inputFinder = (db: ControlPlaneSqlite, { factoryId, armId }: { read
         inArray(factoryRuns.input_sha256, [inputSha256, sql.placeholder("topicHash")]),
         or(eq(factoryRuns.input_sha256, inputSha256), sql`json_extract(${factoryRuns.manifest_json}, '$.topicHash') = ${factoryRuns.input_sha256}`),
         armId === null ? undefined : eq(factoryRuns.arm_id, armId),
+        inWorkspace(workspaceId),
         notInArray(factoryRuns.status, [...UNSUCCESSFUL_RUN_STATUSES]),
       ),
     )
@@ -64,13 +70,14 @@ export const topicTitle = (title: string): string => title.trim().toLowerCase();
 /**
  * Finds the run of a factory that a topic repeats: one of the same topic hash, else the first with the same title. It
  * knows the titles as they were when it was made. SQLite's LOWER changes only the letters of ASCII, so the titles are
- * compared here.
+ * compared here. Only the runs of one workspace are looked at, or with null those of none.
  */
-export const topicFinder = (db: ControlPlaneSqlite, factoryId: string) => {
+export const topicFinder = (db: ControlPlaneSqlite, factoryId: string, workspaceId: string | null = null) => {
+  const ofFactory = and(eq(factoryRuns.factory_id, factoryId), inWorkspace(workspaceId));
   const byHash = db
     .select({ id: factoryRuns.id })
     .from(factoryRuns)
-    .where(and(eq(factoryRuns.factory_id, factoryId), eq(factoryRuns.input_sha256, sql.placeholder("topicHash"))))
+    .where(and(ofFactory, eq(factoryRuns.input_sha256, sql.placeholder("topicHash"))))
     .limit(1)
     .prepare();
   // Newest first, so that the first run with a title is the one that stays in the map.
@@ -78,7 +85,7 @@ export const topicFinder = (db: ControlPlaneSqlite, factoryId: string) => {
     db
       .select({ id: factoryRuns.id, title: factoryRuns.title })
       .from(factoryRuns)
-      .where(eq(factoryRuns.factory_id, factoryId))
+      .where(ofFactory)
       .orderBy(desc(factoryRuns.created_at), desc(factoryRuns.id))
       .all()
       .map(({ id, title }) => [topicTitle(title), id]),

@@ -52,6 +52,8 @@ export const FactoryRunRowSchema = Schema.Struct({
   answered_by_json: NullableText,
   /** The arm that the run counts for when a fallback answered in it; null when that is `arm_id`, the one that was chosen. */
   counted_arm_id: NullableText,
+  /** The workspace that the run belongs to, as whoever started it named it; null when it belongs to none. */
+  workspace_id: NullableText,
 }).annotate({ identifier: "FactoryRunRow" });
 
 export const FactoryEventRowSchema = Schema.Struct({
@@ -106,6 +108,13 @@ export const ApprovalGateSchema = Schema.Struct({
   /** What the reviewer said with the decision, as an annotation. */
   annotation_id: NullableText,
 }).annotate({ identifier: "ApprovalGate" });
+
+/** A review that waits, as a list of them tells it: with the workspace that its run belongs to, null when to none. */
+export const PendingApprovalSchema = Schema.Struct({
+  ...ApprovalGateSchema.fields,
+  /** Absent from an older control plane. */
+  workspace_id: Schema.optionalKey(NullableText),
+}).annotate({ identifier: "PendingApproval" });
 
 export const WorkflowSignalSchema = Schema.Struct({
   id: Schema.String,

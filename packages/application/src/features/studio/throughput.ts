@@ -2,6 +2,7 @@
 import { Clock, DateTime, Effect, Option } from "effect";
 import type { FactoryThroughput, FlowOverTime, Throughput } from "@domains/factory-runs";
 import { type CalendarDays, countDays } from "../../platform/calendar";
+import { namedWorkspace } from "../../platform/contract";
 import { type ControlPlaneDeps, refuse } from "../../platform/use-case";
 import type * as contract from "./contract";
 import { asFarInto, type Step, stepsOf } from "./steps";
@@ -43,8 +44,9 @@ const nothingIn = (all: FlowOverTime, factoryId: string): FactoryThroughput => {
 
 const endOf = (steps: ReadonlyArray<Step>, otherwise: number): string => new Date(steps.at(-1)?.end ?? otherwise).toISOString();
 
-export const readThroughput = (deps: Deps, { from, to, timeZone, by, compareFrom, compareTo, factoryId }: typeof contract.getThroughput.input.Type) =>
+export const readThroughput = (deps: Deps, { from, to, timeZone, by, compareFrom, compareTo, factoryId, ...asked }: typeof contract.getThroughput.input.Type) =>
   Effect.gen(function* () {
+    const whose = { factoryId, workspaceId: namedWorkspace(asked.workspaceId) };
     const zone = Option.getOrUndefined(DateTime.zoneMakeNamed(timeZone));
     if (zone === undefined) return yield* refuse("bad_request", `No time zone is called "${timeZone}". Give one such as Europe/London.`);
     if ((compareFrom === undefined) !== (compareTo === undefined)) return yield* refuse("bad_request", "Give both compareFrom and compareTo, or neither.");
@@ -63,11 +65,11 @@ export const readThroughput = (deps: Deps, { from, to, timeZone, by, compareFrom
     const until = Math.min(now, steps.at(-1)?.end ?? now);
 
     // Nobody else is answered while the database is read, so everybody else has a turn between two readings.
-    const waiting = yield* deps.runThroughput.waitingNow(factoryId);
+    const waiting = yield* deps.runThroughput.waitingNow(whose);
     yield* Effect.yieldNow;
-    const inRange = yield* deps.runThroughput.between({ steps, until, now, factoryId });
+    const inRange = yield* deps.runThroughput.between({ steps, until, now, ...whose });
     yield* Effect.yieldNow;
-    const compared = comparedSteps === null ? null : yield* deps.runThroughput.between({ steps: comparedSteps, until: asFarInto(steps, comparedSteps, now), now, factoryId });
+    const compared = comparedSteps === null ? null : yield* deps.runThroughput.between({ steps: comparedSteps, until: asFarInto(steps, comparedSteps, now), now, ...whose });
 
     const ofFactory = ({ all, factories }: Throughput, id: string) => factories.find((each) => each.factoryId === id) ?? nothingIn(all, id);
     const period = <Flow extends FlowOverTime>(flow: Flow, itsSteps: ReadonlyArray<Step>) => ({ ...flow, end: endOf(itsSteps, now) });

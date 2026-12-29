@@ -357,6 +357,8 @@ export const factoryRuns = sqliteTable(
     answered_by_json: text("answered_by_json"),
     /** The arm that the run counts for when a fallback answered in it. Null when that is the one that was chosen, `arm_id`. */
     counted_arm_id: text("counted_arm_id"),
+    /** The workspace that the run belongs to, in the words of whoever started it (WorkspaceIdSchema). Null when it belongs to none. It never changes. */
+    workspace_id: text("workspace_id"),
   },
   (t) => [
     index("idx_runs_queue_status").on(t.queue_id, t.status),
@@ -375,6 +377,7 @@ export const factoryRuns = sqliteTable(
     index("idx_runs_id_nocase").on(t.id),
     index("idx_runs_claimable").on(t.status, t.not_before),
     index("idx_runs_title").on(t.factory_id, t.title),
+    index("idx_runs_workspace").on(t.workspace_id, t.created_at, t.id),
   ],
 );
 
