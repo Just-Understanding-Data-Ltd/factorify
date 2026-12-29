@@ -676,6 +676,8 @@ Over HTTP these are `PUT`, `PATCH`, `GET` and `DELETE /v1/workspaces/acme/budget
 
 A step is billed after it ran, so a workspace can end a little above its cap: by at most what the steps under way at that moment cost. Runs of other workspaces, and runs that belong to none, are never limited by any of this.
 
+The workbench has all of this on its **Workspaces** page. Each workspace is a row: what it has spent this month against its cap, how many of its runs are running against how many may, what one run may cost, and links to the runs that wait for a review, to all its runs and to its webhooks. A bar is amber from 80% of a cap and red once the cap is reached, and the row then says in words what is refused, so that the colour is never the only sign. A budget is set, changed and removed there: a change sends only the limits that you changed, as `PATCH` does, and removing asks first. **Set a budget** at the top takes a workspace of any name, also one that has no run yet.
+
 ## Telling another system
 
 An outbound webhook is an address that the control plane calls when a run waits for a person, passes, or ends in any other way. It is the other direction of [a webhook that starts runs](#started-by-another-system).
@@ -686,6 +688,8 @@ pnpm factorify outbound-webhooks create --name product --url https://product.exa
 ```
 
 The answer holds `signingSecretOnce`. Keep it: it is shown this once, and afterwards only a hint of it. Without `--workspace`, or with `*`, the webhook is told of every run. `list`, `show`, `update`, `delete`, `rotate-secret`, `deliveries` and `ping` are the other commands: `update` changes only what it names, and `--workbench-url none` takes that address off. And `/v1/outbound-webhooks` has the same over HTTP.
+
+In the workbench they are under **Settings**, as **Outbound webhooks**: the list says where each sends, whose runs and which events it is told of, whether it is on, paused or was turned off because nothing got through, and how its last try went. **Deliveries** shows what a webhook was sent, with the event, the answer of the receiver, how often it was tried and when. A webhook is made, changed, sent a ping, given a new secret and deleted there, and the list can be narrowed to one workspace, which a link on the Workspaces page does. The signing secret of a new webhook, or a new secret, is shown once, in a window that only its own button closes. The page keeps it nowhere else: not in the address, not in what the browser stores, and not in its history, so going back or loading the page again does not show it.
 
 Each delivery is a `POST` of JSON:
 
