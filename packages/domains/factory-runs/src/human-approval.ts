@@ -38,7 +38,7 @@ export const parseHumanApprovalSignalPayload = (payloadJson: string, fallbackRev
   const sent = Option.getOrUndefined(decodePayload(payloadJson));
   const decision = sent && DECISIONS.get(sent.decision.toLowerCase());
   if (!sent || !decision) return null;
-  const { tags, data } = sent;
+  const { tags, data, attachments } = sent;
   const note = sent.note?.trim() || fallbackNote;
   const rewindToStage = sent.rewindToStage?.trim();
   return {
@@ -47,6 +47,7 @@ export const parseHumanApprovalSignalPayload = (payloadJson: string, fallbackRev
     ...(note === undefined ? {} : { note }),
     ...(tags ? { tags } : {}),
     ...(data ? { data } : {}),
+    ...(attachments ? { attachments } : {}),
     ...(rewindToStage ? { rewindToStage } : {}),
   };
 };

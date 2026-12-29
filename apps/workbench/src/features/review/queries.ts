@@ -29,6 +29,17 @@ export class ReviewQuery extends Query.Service<ReviewQuery>()("workbench/Review"
   static readonly layer = this.toLayer((run) => api.ask(cp.runs.reviewRun, run));
 }
 
+/** The HTML of a review's own surface that its run published as a file, by the address it is served at. */
+export class SurfaceFileQuery extends Query.Service<SurfaceFileQuery>()("workbench/SurfaceFile", {
+  args: { url: Schema.String },
+  success: Schema.String,
+  error: WorkbenchApiError,
+  staleTime: "10 seconds",
+  tags: [RunDetailTag, AnnotateTag],
+}) {
+  static readonly layer = this.toLayer(({ url }) => api.readText(url));
+}
+
 /** Two results side by side. Which is which is in it once somebody has answered. */
 export class ComparisonQuery extends Query.Service<ComparisonQuery>()("workbench/Comparison", {
   args: cp.comparisons.getComparison.input.fields,
@@ -182,6 +193,7 @@ export class LetGoOnCommand extends Command.Service<LetGoOnCommand>()("workbench
 export const ReviewQueriesLayer = Layer.mergeAll(
   ApprovalsQuery.layer,
   ReviewQuery.layer,
+  SurfaceFileQuery.layer,
   ComparisonQuery.layer,
   ContestsQuery.layer,
   AnnotationsQuery.layer,

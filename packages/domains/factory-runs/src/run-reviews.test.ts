@@ -60,6 +60,7 @@ describe("what a person is shown of a run", () => {
   it.effect("is what it was asked for, what it has made, and the review that waits", () => Effect.gen(function* () {
     const { raw, db, start, finish, done, subject } = setup();
     raw.prepare(`UPDATE factory_runs SET manifest_json = ?, arm_id = 'warm' WHERE id = 'r1'`).run(JSON.stringify({ payload: { topic: "tea" }, workflow: { name: "film", version: 1 } }));
+    const surface = { html: "<h1>Is it warm?</h1>", css: "h1 { animation: rise 1s }" };
     done("script", { ok: true, value: { value: { lines: ["Hi"] }, thread: { instanceId: "claude", model: "opus", sessionId: "s1", turn: 1 } } });
     done("script##job", { ok: true, value: "a note of the step" });
     start("check", "eval");
@@ -69,13 +70,14 @@ describe("what a person is shown of a run", () => {
     finish("rest", { ok: true, value: null });
     start("optional");
     finish("optional", { ok: false, error: { signature: "no_model", message: "Not today" } });
-    start("cut", "review", { kind: "review", name: "cut", rewindTo: "script", show: { ask: "Is it warm?" }, page: "film" });
+    start("cut", "review", { kind: "review", name: "cut", rewindTo: "script", show: { ask: "Is it warm?" }, page: "film", surface });
     const approvalId = holdAtReview(db, { runId: "r1", gateId: "cut", factoryId: "films" });
 
     expect(yield* subject()).toEqual({
       run: { id: "r1", factoryId: "films", title: "Run", status: "waiting-human-review", ended: false, armId: "warm", input: { topic: "tea" }, score: 91, createdAt: "2026-12-21T00:00:00.000Z" },
       page: "film",
       show: { ask: "Is it warm?" },
+      surface,
       review: { approvalId, name: "cut", steps: ["script", "optional"], sendsBackTo: "script" },
       steps: [
         { name: "script", kind: "step", value: { lines: ["Hi"] }, error: null, score: null, blockers: null, criteria: [] },
@@ -93,7 +95,7 @@ describe("what a person is shown of a run", () => {
     start("look", "review", { kind: "review", name: "look", show: "v1", page: "film" });
     yield* makeDurableWorkflow(db).resolveApprovalGate(holdAtReview(db, { runId: "r1", gateId: "look" }), { decision: "approved", reviewer: "ann" });
     raw.prepare(`UPDATE factory_runs SET status = 'passed' WHERE id = 'r1'`).run();
-    expect(yield* subject()).toMatchObject({ run: { status: "passed", ended: true }, review: null, page: "film", show: "v1", steps: [{ name: "cut" }] });
+    expect(yield* subject()).toMatchObject({ run: { status: "passed", ended: true }, review: null, page: "film", show: "v1", surface: null, steps: [{ name: "cut" }] });
   }));
 
   it.effect("says that the run goes back to the step before the review when the workflow names none", () => Effect.gen(function* () {
@@ -229,9 +231,9 @@ describe("what to look at first", () => {
 describe("what is said about a run outside a review", () => {
   const said = { runId: "r1", factoryId: "films", reviewer: "ann" } as const;
   const setupSaid = () => {
-    const { raw, db, reviews, done } = setup();
+    const { raw, db, reviews, done, record } = setup();
     const list = () => Effect.map(makeAnnotations(db).list({ runId: "r1" }, { limit: 10 }), ({ annotations }) => annotations);
-    return { raw, db, reviews, done, list };
+    return { raw, db, reviews, done, record, list };
   };
 
   // @spec INV-DUR-031
@@ -278,6 +280,18 @@ describe("what is said about a run outside a review", () => {
       expect((yield* list()).map(({ verdict }) => verdict).sort(), status).toEqual(ended ? ["good", "note"] : ["note"]);
       expect(runState(raw, "r1").status).toBe(status);
     }
+  }));
+
+  it.effect("holds the pictures and films it attaches, which alone are something to say", () => Effect.gen(function* () {
+    const { reviews, record, list } = setupSaid();
+    const { id } = record("hands.png", "file:///uploads/r1/hands.png", "attachment");
+    const claimed = { artifactId: id, name: "claimed.png", mimeType: "image/png", url: "https://elsewhere.example/claimed.png", bytes: 1, sha256: "claimed" };
+    yield* reviews.annotate({ ...said, verdict: "note", attachments: [claimed] });
+    const kept = { artifactId: id, name: "hands.png", mimeType: "image/png", url: "/v1/artifacts/r1/hands.png", bytes: 10, sha256: "sha-hands.png" };
+    expect(yield* list()).toMatchObject([{ verdict: "note", note: null, attachments: [kept] }]);
+
+    expect(yield* failureCode(reviews.annotate({ ...said, verdict: "note", attachments: [{ ...claimed, artifactId: "art_gone" }] }))).toBe("bad_request");
+    expect(yield* list()).toHaveLength(1);
   }));
 
   it.effect("belongs to a run of the factory it names", () => Effect.gen(function* () {

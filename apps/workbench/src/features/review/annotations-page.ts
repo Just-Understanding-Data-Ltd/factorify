@@ -1,7 +1,7 @@
 import type { AnswerOf, controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
 import { counted } from "@factorify/application/control-plane/schemas";
 import { type Annotation, AnnotationVerdictSchema } from "@factorify/sdk/protocol";
-import { Value } from "@factorify/sdk/review";
+import { Attached, Value } from "@factorify/sdk/review";
 import { Schema } from "effect";
 import { Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -138,9 +138,10 @@ export const AnnotationsPage = Html.component({
           id: "note",
           header: "Note",
           long: true,
-          render: ({ note, tags }) =>
+          render: ({ note, tags, attachments }) =>
             h.div.class("space-y-1").children(
               note !== null && h.p.class("whitespace-pre-wrap break-words").children(note),
+              attachments.length > 0 && Attached(h, attachments),
               h.div.class("flex flex-wrap gap-1").children(
                 tags.map((one) => Button(h, { variant: one === tag ? "default" : "outline", size: "xs" }).key(one).on("click", Message.Filtered({ by: "tag", value: one })).children(one)),
               ),

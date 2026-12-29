@@ -170,7 +170,7 @@ export interface WorkflowTest<O> {
   /** What agents were asked so far: the step, the prompt, whom it went to with which settings, and the thread it carried on. */
   readonly asked: () => ReadonlyArray<AgentAsk & { readonly step: string }>;
   readonly approve: (review: string, options?: Remarks & { readonly by?: string }) => Effect.Effect<TestState<O>>;
-  /** Send the run back to a step, which is given the note, the review page's tags and fields, and what it made before. */
+  /** Send the run back to a step, which is given the note, the review page's tags and fields, what was attached, and what it made before. */
   readonly sendBack: (to: string, note: string, more?: Omit<Remarks, "note">) => Effect.Effect<TestState<O>>;
   /** Send a signal, even before the workflow waits for it. One that the workflow waits for and that does not fit its schema ends the test. */
   readonly signal: (name: string, value: Schema.Json) => Effect.Effect<TestState<O>>;
@@ -237,10 +237,10 @@ export const testWorkflow = <I, O>(workflow: Workflow<I, O>, { layer, ...options
       state: () => state,
       entries: memory.entries,
       asked: () => asked,
-      approve: (review, { by = "tester", note, tags, data } = {}) =>
+      approve: (review, { by = "tester", note, tags, data, attachments } = {}) =>
         answer(review, {
           ok: true,
-          value: { by, automatic: false, ...(note === undefined ? {} : { note }), ...(tags ? { tags } : {}), ...(data ? { data } : {}) },
+          value: { by, automatic: false, ...(note === undefined ? {} : { note }), ...(tags ? { tags } : {}), ...(data ? { data } : {}), ...(attachments ? { attachments } : {}) },
         }),
       sendBack: (to, note, more) =>
         Effect.suspend(() =>
@@ -406,6 +406,7 @@ export const reviewProps = ({ run, review = {}, settings, ...more }: TestReview 
   },
   page: null,
   show: null,
+  surface: null,
   review: review && { approvalId: "appr_1", name: "review", steps: [], sendsBackTo: null, ...review },
   steps: [],
   files: [],
@@ -415,6 +416,8 @@ export const reviewProps = ({ run, review = {}, settings, ...more }: TestReview 
   stillMaking: 0,
   settings: { ...DEFAULT_REVIEW_SETTINGS, ...settings },
   sending: false,
+  attachments: [],
+  attaching: false,
   ...more,
 });
 

@@ -5,8 +5,10 @@ import { makeAnnotations } from "@domains/annotations";
 import type { ControlPlaneSqlite } from "@factorify/runtime";
 import { holdRunForReview } from "./control-plane-runs";
 import { makeDurableWorkflow } from "./durable-workflow";
+import { recordArtifact } from "./run-artifacts";
 import { entryOutcome, findEntry, finishEntry, startEntry } from "./run-entries";
 import { lastSentBack, recordDecidedGate } from "./run-progress";
+import type { ApprovalDecision } from "./run-requests";
 import { RUN_STATUSES } from "./run-status";
 import { failureCode, holdAtReview, openDurableWorkflowDb, runState, seedRun, signalLimits, signalsOf } from "./testing";
 
@@ -174,6 +176,51 @@ describe("what a reviewer says with a decision", () => {
     expect(yield* kept("signal")).toEqual(byRoute);
   }));
 
+  /** A file somebody uploaded to a run, and how a browser may name it in an answer: only its id is believed. */
+  const upload = (db: ControlPlaneSqlite, runId: string, id: string, filename: string, mimeType = "image/png") => {
+    recordArtifact(db, { id, runId, filename, mimeType, backend: "local-fs", storageKey: filename, uri: `file:///uploads/${runId}/${filename}`, sha256: `sha-${filename}`, bytes: 10, retentionClass: "attachment" }, AT);
+    return { claimed: { artifactId: id, name: "claimed.png", mimeType: "image/png", url: "https://elsewhere.example/claimed.png", bytes: 1, sha256: "claimed" }, kept: { artifactId: id, name: filename, mimeType, url: `/v1/artifacts/${runId}/${filename}`, bytes: 10, sha256: `sha-${filename}` } };
+  };
+  const decidedVia = (db: ControlPlaneSqlite, via: "route" | "signal", approvalId: string, decision: ApprovalDecision) =>
+    via === "route"
+      ? Effect.asVoid(makeDurableWorkflow(db).resolveApprovalGate(approvalId, decision))
+      : Effect.asVoid(makeDurableWorkflow(db).sendSignal({ runId: "r1", signalName: "human_approval:cut", payloadJson: JSON.stringify(decision), limits: signalLimits }));
+
+  // @spec INV-DUR-030
+  it.effect("holds the pictures and films a reviewer attached, as the control plane knows them", () => Effect.gen(function* () {
+    for (const via of ["route", "signal"] as const) {
+      const { raw, db } = openDurableWorkflowDb();
+      seedRun(raw, { id: "r1" });
+      const hands = upload(db, "r1", "art_hands", "hands.png");
+      const cut = upload(db, "r1", "art_cut", "cut.mp4", "video/mp4");
+      const approvalId = holdAtReview(db, { runId: "r1", gateId: "cut" });
+      yield* decidedVia(db, via, approvalId, { decision: "approved", reviewer: "ann", attachments: [hands.claimed, cut.claimed] });
+      const { annotations } = yield* makeAnnotations(db).list({ runId: "r1" }, { limit: 5 });
+      expect(annotations, via).toMatchObject([{ verdict: "good", review: "cut", note: null, attachments: [hands.kept, cut.kept] }]);
+      const entry = findEntry(db, "r1", "cut");
+      expect(entry && entryOutcome(entry), via).toEqual({ ok: true, value: { by: "ann", attachments: [hands.kept, cut.kept], automatic: false } });
+    }
+  }));
+
+  // @spec INV-DUR-030
+  it.effect("is refused when what it attaches is no picture or film of the run, and nothing of it is kept", () => Effect.gen(function* () {
+    for (const via of ["route", "signal"] as const) {
+      const { raw, db } = openDurableWorkflowDb();
+      for (const id of ["r1", "r2"]) seedRun(raw, { id });
+      const own = upload(db, "r1", "art_hands", "hands.png");
+      const elsewhere = upload(db, "r2", "art_other", "other.png");
+      const text = upload(db, "r1", "art_text", "notes.txt", "text/plain");
+      const approvalId = holdAtReview(db, { runId: "r1", gateId: "cut" });
+      const state = () => ({ run: runState(raw, "r1"), said: annotationCount(raw, "r1"), gates: gatesOf(raw, "r1"), signals: signalsOf(raw, "r1"), finished: findEntry(db, "r1", "cut")?.finished_seq });
+      const before = state();
+      const many = Array.from({ length: 21 }, () => own.claimed);
+      for (const attachments of [[own.claimed, elsewhere.claimed], [text.claimed], [{ ...own.claimed, artifactId: "art_gone" }], many]) {
+        expect(yield* failureCode(decidedVia(db, via, approvalId, { decision: "rewind", reviewer: "ann", note: "Look", attachments })), via).toBe("bad_request");
+        expect(state(), via).toEqual(before);
+      }
+    }
+  }));
+
   // @spec INV-DUR-030
   it.effect("is kept with the decision or not at all", () => Effect.gen(function* () {
     for (const via of ["route", "signal"] as const) {
@@ -207,10 +254,16 @@ describe("what a reviewer says with a decision", () => {
     yield* workflow.resolveApprovalGate(approvalId, { decision: "rewind", reviewer: "ann", rewindToStage: "draft", note: "Fix the hands", ...said });
     expect(lastSentBack(db, "r1")).toEqual({ step: "draft", note: "Fix the hands", ...said });
 
-    // Nothing but a note: no empty tags or fields are handed on.
+    // Nothing but a note: no empty tags, fields or attachments are handed on.
     seedRun(raw, { id: "r2" });
-    yield* workflow.resolveApprovalGate(reviewedPass(db, "r2"), { decision: "rewind", reviewer: "ann", note: "Again", tags: [], data: {} });
+    yield* workflow.resolveApprovalGate(reviewedPass(db, "r2"), { decision: "rewind", reviewer: "ann", note: "Again", tags: [], data: {}, attachments: [] });
     expect(lastSentBack(db, "r2")).toEqual({ step: "layout", note: "Again" });
+
+    // A picture alone says what should change.
+    seedRun(raw, { id: "r3" });
+    const hands = upload(db, "r3", "art_hands", "hands.png");
+    yield* workflow.resolveApprovalGate(reviewedPass(db, "r3"), { decision: "rewind", reviewer: "ann", attachments: [hands.claimed] });
+    expect(lastSentBack(db, "r3")).toEqual({ step: "layout", note: "", attachments: [hands.kept] });
   }));
 
   // @spec INV-DUR-030

@@ -5,8 +5,8 @@
  */
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
-import { attempt, type ControlPlaneError, type ControlPlaneSqlite, newId } from "@factorify/runtime";
-import type { Artifact } from "@factorify/sdk/protocol";
+import { attempt, type ControlPlaneError, type ControlPlaneSqlite, newId, refuse } from "@factorify/runtime";
+import type { Artifact, Remarks } from "@factorify/sdk/protocol";
 import { artifactUrl, foldName, PLACE_SQL, placeOf, type PublishedFile, publishedFileAt, publishedPath } from "./published-file";
 import { ATTACHMENT_ENDINGS } from "./run-requests";
 import type { AttachmentRef } from "./run-row-schemas";
@@ -151,7 +151,7 @@ export const resolveRunAttachments = (
   db: ControlPlaneSqlite,
   runId: string,
   artifactIds: ReadonlyArray<string>,
-  per: "resume" | "turn",
+  per: "resume" | "turn" | "review",
 ): { readonly ok: true; readonly attachments: ReadonlyArray<AttachmentRef> } | { readonly ok: false; readonly message: string } => {
   if (artifactIds.length > MAX_RUN_ATTACHMENTS) {
     return { ok: false, message: `At most ${MAX_RUN_ATTACHMENTS} attachments are allowed per ${per}` };
@@ -173,6 +173,19 @@ export const resolveRunAttachments = (
     });
   }
   return { ok: true, attachments };
+};
+
+/**
+ * What a reviewer says of a run, with its attachments as the control plane knows them. Each is looked up by its
+ * `artifactId`, and nothing else of what was sent is believed. One that is no picture or film of this run is refused
+ * with `bad_request`. Joins the caller's transaction.
+ */
+export const withOwnAttachments = <Said extends Remarks>(db: ControlPlaneSqlite, runId: string, said: Said): Said | ControlPlaneError => {
+  if (said.attachments === undefined) return said;
+  const resolved = resolveRunAttachments(db, runId, said.attachments.map(({ artifactId }) => artifactId), "review");
+  if (!resolved.ok) return refuse("bad_request", resolved.message);
+  const attachments = resolved.attachments.map(({ artifactId, filename, mediaUrl, mimeType, bytes, sha256 }) => ({ artifactId, name: filename, url: mediaUrl, mimeType, bytes, sha256 }));
+  return { ...said, attachments };
 };
 
 /** The run artifacts service on the control-plane database. */

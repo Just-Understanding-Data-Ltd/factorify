@@ -26,6 +26,7 @@ import { attempt, ControlPlaneError, type ControlPlaneSqlite, decodeJson, inTran
 import { HUMAN_APPROVAL_SIGNAL, type RunEntry } from "@factorify/sdk/protocol";
 import { applyApprovalDecision, type ApprovalGate, checkDecision, withRewindTarget } from "./approval-gates";
 import { runStatus } from "./control-plane-runs";
+import { withOwnAttachments } from "./run-artifacts";
 import { isHumanApprovalSignal, parseHumanApprovalSignalPayload } from "./human-approval";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
 import { wakeForAnswer } from "./run-state-machine";
@@ -146,7 +147,9 @@ const readDecision = (
   if (!given) return refuse("bad_request", `The payload of "${sent.signalName}" is not a review decision`);
   const gate = pendingGateForSignal(db, sent.runId, sent.signalName, sent.linkedApprovalId);
   if (!gate) return refuse("conflict", `No review of run "${sent.runId}" waits for this decision`);
-  const decision = withRewindTarget(db, gate, given);
+  const said = withOwnAttachments(db, gate.run_id, given);
+  if (said instanceof ControlPlaneError) return said;
+  const decision = withRewindTarget(db, gate, said);
   const rewind = checkDecision(db, gate, decision, sent.at);
   return rewind instanceof ControlPlaneError ? rewind : { gate, decision, rewind };
 };
@@ -318,7 +321,9 @@ export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
       if (gate.status !== "pending") {
         return refuse("conflict", `Approval gate "${approvalId}" is already resolved or superseded`);
       }
-      const decision = withRewindTarget(tx, gate, input);
+      const said = withOwnAttachments(tx, gate.run_id, input);
+      if (said instanceof ControlPlaneError) return said;
+      const decision = withRewindTarget(tx, gate, said);
       const rewind = checkDecision(tx, gate, decision, at);
       if (rewind instanceof ControlPlaneError) return rewind;
       // The waiter takes the decision before the run moves: a run the decision ends times out

@@ -328,6 +328,15 @@ yield* humanReview("approve", { rewindTo: "draft-1", show: draft.value }); // th
 
 The run waits, without holding a worker, until someone approves it, rejects it or sends it back with a note, on the workbench's Review page. `show` is what they are to judge: a film, a picture, a text, or an object with several of those and a question. Sending it back to a step forgets that step and everything that started after it finished. `rewindTo` is the step it goes back to when the reviewer names none, and the step before the review when it is left out. The run fails when it has no step of that name. `agent` adds what the reviewer said to its prompt by itself, and a handler of your own finds it in `StepContext`'s `feedback`.
 
+A reviewer can attach pictures (PNG, JPEG, WebP) and films (MP4, WebM) to any answer, up to 20, by picking them or dropping them on the verdict. They show what is meant, so a picture alone is enough to send a run back. The review answers with them, and so does the step the run goes back to:
+
+```ts
+const { note, attachments = [] } = yield* humanReview("approve", { show: draft.value });
+// each: { artifactId, name, mimeType, url, bytes, sha256 }, with `url` the address the control plane serves it at
+```
+
+Each is a file of the run, uploaded to it before the answer. An answer sent to the API names them the same way, and only `artifactId` is believed: the control plane looks up the rest, and refuses a file of another run.
+
 Whether a run waits at all is the factory's `approval`:
 
 | `approval` | A review | A last verdict below the pass mark |
@@ -380,6 +389,7 @@ export default reviewPage(FilmReview);
 - **`Decision`** is the note, the tags and the buttons with their keys. `data` holds the fields of your page. They are kept with the verdict, `humanReview` answers with them, and a step that the run is sent back to is given them. When the page itself has the reviewer pick the step, such as the one clip to make again, offer only that one: `review: h.props.review && { ...h.props.review, steps: ["clip-3"], sendsBackTo: "clip-3" }`. `h.props.review` is null when no review waits.
 - **The other pieces** are `Ticks` for faults, `mediaTime` and `playMedia` to mark a moment in a film and go back to it, `Section`, `Press`, `Value`, `Scores`, `Steps` and `Earlier`. Tailwind's classes work too.
 - **For one review,** name another page: `humanReview("cut", { page: "film-cut" })` uses `review/film-cut.ts`.
+- **Pictures and films** that the reviewer attaches are `Decision`'s work. Hand its events on as you do an answer, and it is given them back as `attachments` in `h.props`. `Attached` draws them elsewhere.
 
 Build the workbench after you change a page: `pnpm --filter @factorify/workbench build`, with `FACTORIFY_VERTICALS_DIR` set when your factories live elsewhere. While you write one, `pnpm --filter @factorify/workbench dev` shows each change at once. When a page breaks, the standard one takes its place and says why.
 
@@ -390,6 +400,54 @@ A few settings need no page. A person can change them in the workbench too:
 ```ts
 defineFactory({ workflow: film, review: { quickTags: ["great hook", "too slow"], autoPlay: false } });
 ```
+
+### A surface for one review
+
+A review can bring HTML and CSS of its own, without a page in the workbench and without building it again. It is drawn where the run's media would be, beside the same verdict, note, attachments and keys:
+
+```ts
+yield* humanReview("storyboard", {
+  rewindTo: "storyboard",
+  show: { scenes },
+  surface: {
+    html: `<ol id="scenes"></ol>
+      <script>
+        review.onContext(({ show, review: waits }) => {
+          scenes.replaceChildren(...show.scenes.map((scene, index) => {
+            const item = document.createElement("li");
+            item.textContent = scene.title;
+            item.onclick = () => {
+              review.setData({ tooDark: [index] });
+              review.setNote("Scene " + (index + 1) + " is too dark");
+              if (waits?.steps.includes("storyboard")) review.pickStep("storyboard");
+            };
+            return item;
+          }));
+        });
+      </script>`,
+    css: `li { animation: rise 0.4s both } @keyframes rise { from { opacity: 0; translate: 0 8px } }`,
+  },
+});
+```
+
+`surface` is `{ html, css }` written out, up to 262,144 characters together, or `{ file: "board.html" }`: an `.html` file the run published, by its name or its address. With `ForReview` it is the same field. A review that names a `page` as well is drawn on that page, which is given `surface` in its props and places it with `Surface`.
+
+The surface runs in a frame that is no part of the workbench (`sandbox="allow-scripts"`, never `allow-same-origin`). It has no sign-in, no storage and no way to the page around it. Its own scripts, styles, `@keyframes`, SVG, canvas and WebGL run as written. It can load pictures, films and sounds from the run's own files and nothing else: no script, style or font from another address, no request from a script, no form, no pop-up. So everything it needs is in the HTML, or among the run's files.
+
+That keeps the workbench and its sign-in out of a surface's reach. It is no promise that a surface written to do harm can send nothing of what it is shown away: no policy of a browser forbids WebRTC, for one. A surface is part of its workflow and is trusted as that code is, so do not publish one that an agent or a stranger wrote and nobody read.
+
+It talks to the review through `window.review`:
+
+| | |
+| --- | --- |
+| `review.onContext(listener)` | Calls `listener` with what there is to judge, now and whenever it changes: `{ type, run, review, show, files, attachments, theme }`. `type` is `init` the first time and `update` after that. Returns a function that stops it |
+| `review.context` | What it was last told, or null before the first time |
+| `review.setData(fields)` | Fields that go with the verdict as `data`, added to those it set before |
+| `review.setNote(text)` | Writes the note. The reviewer can still change it |
+| `review.pickStep(name)` | Picks the step under "Goes back to". One the review does not offer is ignored |
+| `review.resize(height?)` | The frame is as high as the document by itself. This measures again, or says the height in pixels |
+
+The same messages can be posted by hand: the workbench sends `{ type: "init" | "update", ... }` to the frame, and hears `{ type: "resize", height }`, `{ type: "setData", data }`, `{ type: "pickStep", step }` and `{ type: "setNote", note }` from it. Anything else is left unheard. A surface cannot give the verdict: the reviewer does, with the buttons or with G, R, B and N, which also work while the surface has the focus. `files` and `attachments` come with whole addresses, for `<img>` and `<video>`. `theme` has the workbench's colours, which are also CSS variables of the surface's root, such as `var(--foreground)`.
 
 ### Two results side by side
 
@@ -409,7 +467,7 @@ export const compare = comparePage(FilmComparison); // takes CompareProps, emits
 
 ### Everything people said
 
-Each answer is an *annotation*: the verdict, the note, the tags and the fields of the page it was given on. All of them are on the workbench's Annotations page. To read them elsewhere, use `pnpm factorify cp annotations.list --factoryId films`.
+Each answer is an *annotation*: the verdict, the note, the tags, the fields of the page it was given on, and the pictures and films attached to it. All of them are on the workbench's Annotations page. To read them elsewhere, use `pnpm factorify cp annotations.list --factoryId films`.
 
 ## Rewarding what happened afterwards
 

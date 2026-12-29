@@ -10,6 +10,7 @@ import {
   recordStepOutput,
   resolveRunAttachments,
   type RunArtifactInput,
+  withOwnAttachments,
 } from "./run-artifacts";
 import { artifacts } from "./schema";
 
@@ -180,6 +181,30 @@ describe("run artifacts", () => {
     recordArtifact(db, input({ id: "art_other", runId: "run_b", mimeType: "image/png" }), at);
 
     expect(resolveRunAttachments(db, "run_a", ids, per)).toEqual({ ok: false, message });
+  });
+
+  it("believes only the id of what a reviewer attached, and says the rest itself", () => {
+    const { db } = setup();
+    const at = "2026-01-01T00:00:00.000Z";
+    recordArtifact(db, input({ id: "art_png", filename: "a frame.png", mimeType: "image/png", bytes: 7, sha256: "p", retentionClass: "attachment" }), at);
+    recordArtifact(db, input({ id: "art_other", runId: "run_b", mimeType: "image/png" }), at);
+    const claimed = { artifactId: "art_png", name: "passwords.txt", mimeType: "text/html", url: "https://elsewhere.example/x", bytes: 1, sha256: "x" };
+
+    expect(withOwnAttachments(db, "run_a", { note: "Look", attachments: [claimed] })).toEqual({
+      note: "Look",
+      attachments: [{ artifactId: "art_png", name: "a frame.png", mimeType: "image/png", url: "/v1/artifacts/run_a/a%20frame.png", bytes: 7, sha256: "p" }],
+    });
+    // Nothing attached is nothing to look up: what was said stays as it is.
+    expect(withOwnAttachments(db, "run_a", { note: "Look" })).toEqual({ note: "Look" });
+    expect(withOwnAttachments(db, "run_a", { attachments: [] })).toEqual({ attachments: [] });
+    expect(withOwnAttachments(db, "run_a", { attachments: [{ ...claimed, artifactId: "art_other" }] })).toMatchObject({
+      code: "bad_request",
+      message: 'Attachment "art_other" not found for run "run_a"',
+    });
+    expect(withOwnAttachments(db, "run_a", { attachments: Array.from({ length: MAX_RUN_ATTACHMENTS + 1 }, () => claimed) })).toMatchObject({
+      code: "bad_request",
+      message: "At most 20 attachments are allowed per review",
+    });
   });
 
   it("accepts exactly MAX_RUN_ATTACHMENTS attachments", () => {

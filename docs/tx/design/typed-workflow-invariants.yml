@@ -801,6 +801,11 @@ invariants:
     enforcement: integration_test
     subsystem: reviews
     test_ref: apps/workbench/src/features/review/review.play.test.ts
+  - id: INV-WF-185
+    rule: "A surface that a review brings shall run in a frame that may run scripts and nothing else, never with the origin of the workbench, under a policy that is in force before anything of the surface and lets it load nothing but the run's own files. The workbench shall act on nothing a surface posts but its height, fields for the verdict, a step to go back to, a note and a key of the verdict, and only from the window of that frame. A surface shall never give the verdict itself."
+    enforcement: integration_test
+    subsystem: reviews
+    test_ref: packages/sdk/src/review/bridge.test.ts
   - id: INV-WF-152
     rule: "No news of a run shall take the focus from the field that a reviewer writes in, as the next letter of their note would then be a shortcut, and could go on to the next run or decide it."
     enforcement: integration_test

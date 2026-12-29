@@ -128,7 +128,7 @@ describe("a value to read", () => {
 });
 
 const said = (verdict: Annotation["verdict"], more: Partial<Annotation> = {}): Annotation => ({
-  id: "ann_1", runId: "run_1", runTitle: "A run", factoryId: "factory", verdict, reviewer: "ann", note: null, tags: [], review: null, comparison: null, data: {}, judgePassed: null, createdAt: "2026-01-01T00:00:00.000Z", ...more,
+  id: "ann_1", runId: "run_1", runTitle: "A run", factoryId: "factory", verdict, reviewer: "ann", note: null, tags: [], review: null, comparison: null, data: {}, attachments: [], judgePassed: null, createdAt: "2026-01-01T00:00:00.000Z", ...more,
 });
 const step = { kind: "step", error: null, score: null, blockers: null, criteria: [] } as const;
 
@@ -149,6 +149,19 @@ describe("what is known of a run", () => {
     const data = { likeness: 2, lips: null, faults: [], note: "", sure: false, moments: [{ at: 0 }] };
     expect(Locator.textOf(drawn((h) => Earlier(h, [said("bad", { data })])))).toMatch(/Rejected by ann.*likeness2moments.*at0$/);
     expect(Locator.textOf(drawn((h) => Earlier(h, [said("good", { data: { lips: null } })])))).not.toContain("lips");
+  });
+
+  it("shows the pictures and films that went with what was said, which nobody can take off any more", () => {
+    const attachments = [
+      { artifactId: "art_1", name: "hands.png", mimeType: "image/png", url: "/v1/artifacts/run_1/hands.png", bytes: 2048, sha256: "a" },
+      { artifactId: "art_2", name: "cut.mp4", mimeType: "video/mp4", url: "/v1/artifacts/run_1/cut.mp4", bytes: 4096, sha256: "b" },
+    ];
+    const earlier = drawn((h) => Earlier(h, [said("rewind", { note: "Like this", attachments }), said("good")]));
+    expect(Locator.all(earlier, HtmlLocator.role("list", { name: "Attached" }))).toHaveLength(1);
+    expect(Locator.get(earlier, HtmlLocator.role("img", { name: "hands.png" })).attrs).toMatchObject({ src: "/v1/artifacts/run_1/hands.png" });
+    expect(Locator.get(earlier, Locator.tag("video")).attrs).toMatchObject({ src: "/v1/artifacts/run_1/cut.mp4", "aria-label": "cut.mp4" });
+    expect(Locator.all(earlier, Locator.tag("a")).map(({ attrs }) => attrs?.href)).toEqual(["/v1/artifacts/run_1/hands.png", "/v1/artifacts/run_1/cut.mp4"]);
+    expect(Locator.all(earlier, button(/^Remove/))).toEqual([]);
   });
 
   it("is nothing where there is nothing", () => {

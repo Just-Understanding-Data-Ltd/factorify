@@ -12,7 +12,7 @@ const { Annotations } = WorkbenchRoute;
 
 describe("what people said about runs", () => {
   const said = (id: string, over: Partial<Annotation>): Annotation => ({
-    id, runId: "run_1", runTitle: "Tides", factoryId: "articles", verdict: "good", reviewer: "operator", note: null, tags: [], review: null, comparison: null, data: {},
+    id, runId: "run_1", runTitle: "Tides", factoryId: "articles", verdict: "good", reviewer: "operator", note: null, tags: [], review: null, comparison: null, data: {}, attachments: [],
     judgePassed: null, createdAt: "2026-12-21T07:00:00Z", ...over,
   });
   const page = (annotations: ReadonlyArray<Annotation>) => ({
@@ -32,6 +32,14 @@ describe("what people said about runs", () => {
       .expect(row("Tides")).toHaveText(/Articles.*approved.*Clear.*great.*clarity.*4.*faults.*filler.*operator.*did not pass/)
       .expect(row("Moons")).toHaveText(/Clips.*sent back.*at cut.*likeness.*2.*operator.*passed/)
       .expect(button("clarity")).toBeAbsent();
+  });
+
+  it("shows the pictures and films that went with what was said", () => {
+    const hands = { artifactId: "art_1", name: "hands.png", mimeType: "image/png", url: "/v1/artifacts/run_1/hands.png", bytes: 2048, sha256: "sha" };
+    open({}, [said("a1", { verdict: "rewind", attachments: [hands] }), clip])
+      .expect(HtmlLocator.role("img", { name: "hands.png" })).toHaveAttribute("src", "/v1/artifacts/run_1/hands.png")
+      .expect(HtmlLocator.role("list", { name: "Attached" })).toHaveCount(1)
+      .expect(button("Remove hands.png")).toBeAbsent();
   });
 
   it("says one verdict for one", () => {

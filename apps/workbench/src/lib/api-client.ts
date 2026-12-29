@@ -85,6 +85,27 @@ export const uploadAttachment = (runId: string, file: File): Effect.Effect<Attac
     return attachment;
   });
 
+/** The most characters of a file that is read as text: a page of a review's own, which the browser then holds twice. */
+const MAX_TEXT_CHARS = 4 * 1024 * 1024;
+
+/** A file of a run as text, by the address the control plane serves it at. */
+export const readText = (path: string): Effect.Effect<string, WorkbenchApiError> =>
+  Effect.gen(function* () {
+    const { res, text } = yield* Effect.tryPromise({
+      try: async () => {
+        const res = await fetch(path);
+        return { res, text: await res.text() };
+      },
+      catch: (cause) => new WorkbenchApiError({ status: 0, message: `Network error calling ${path}: ${String(cause)}`, path }),
+    });
+    if (!res.ok) {
+      const message = Option.match(decodeErrorBody(text), { onNone: () => `The file could not be read (${res.status})`, onSome: ({ error }) => error });
+      return yield* new WorkbenchApiError({ status: res.status, message, path });
+    }
+    if (text.length > MAX_TEXT_CHARS) return yield* new WorkbenchApiError({ status: 413, message: `The file takes ${text.length} characters; the most is ${MAX_TEXT_CHARS}`, path });
+    return text;
+  });
+
 /** The run list's filters as the pages hold them; a query string carries its flags and limit as text. */
 type RunListParams = Omit<Input<typeof cp.runTelemetry.listRuns>, "rootsOnly" | "limit"> & {
   readonly rootsOnly?: boolean | undefined;

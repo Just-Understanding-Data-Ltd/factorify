@@ -5,9 +5,9 @@
  */
 import { and, desc, eq, gt, inArray, isNotNull, isNull, lte, notExists, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
-import { Effect } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite, newId, parseJsonObject, parseStrings } from "@factorify/runtime";
-import type { Annotation, AnnotationVerdict, Remarks } from "@factorify/sdk/protocol";
+import { type Annotation, type AnnotationVerdict, type Remarks, ReviewAttachmentSchema } from "@factorify/sdk/protocol";
 import { annotations } from "./schema";
 
 export interface NewAnnotation extends Remarks {
@@ -41,21 +41,30 @@ export const insertAnnotation = (db: ControlPlaneSqlite, said: NewAnnotation): s
       review: said.review ?? null,
       data_json: JSON.stringify(said.data ?? {}),
       comparison_id: said.comparison ?? null,
+      attachments_json: JSON.stringify(said.attachments ?? []),
     })
     .run();
   return id;
 };
 
-/** The tags and the page's own fields of a row, or none for a row that has gone. */
-export const readRemarks = (row: { readonly tags_json: string | null; readonly data_json: string | null }): Pick<Annotation, "tags" | "data"> => ({
+const decodeAttachments = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(ReviewAttachmentSchema)));
+
+/** The tags, the page's own fields and the attachments of a row, or none for a row that has gone. */
+export const readRemarks = (row: {
+  readonly tags_json: string | null;
+  readonly data_json: string | null;
+  readonly attachments_json: string | null;
+}): Pick<Annotation, "tags" | "data" | "attachments"> => ({
   tags: parseStrings(row.tags_json),
   data: parseJsonObject(row.data_json),
+  attachments: Option.getOrElse(decodeAttachments(row.attachments_json), () => []),
 });
 
-/** The tags and fields that hold something. A workflow is not given empty ones. */
-export const filledIn = ({ tags, data }: Remarks) => ({
+/** The tags, fields and attachments that hold something. A workflow is not given empty ones. */
+export const filledIn = ({ tags, data, attachments }: Remarks) => ({
   ...(tags && tags.length > 0 ? { tags } : {}),
   ...(data && Object.keys(data).length > 0 ? { data } : {}),
+  ...(attachments && attachments.length > 0 ? { attachments } : {}),
 });
 
 export interface AnnotationFilter {

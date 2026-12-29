@@ -4,6 +4,7 @@ import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { type Annotation, ArtifactSchema, type Remarks, type ReviewFile, type ReviewStep, type ReviewSubject } from "../protocol";
 import { Section } from "./controls";
+import { Attached } from "./attachments";
 import { FileLink, sizeOf, storedName } from "./media";
 
 const artifactIn = Schema.decodeUnknownOption(ArtifactSchema);
@@ -13,9 +14,13 @@ export const isFilledIn = (value: Schema.Json | Remarks | undefined): boolean =>
   typeof value === "object" && value !== null ? Object.values(value).some(isFilledIn) : value !== null && value !== undefined && value !== "" && value !== false;
 
 /** What a reviewer said, with nothing in it that they left empty. */
-export const remarksOf = (said: { readonly note: string; readonly tags: ReadonlyArray<string> }, data: Remarks["data"]): Remarks => {
+export const remarksOf = (
+  said: { readonly note: string; readonly tags: ReadonlyArray<string> },
+  data: Remarks["data"],
+  attachments: NonNullable<Remarks["attachments"]> = [],
+): Remarks => {
   const note = said.note.trim();
-  return { ...(note ? { note } : {}), ...(said.tags.length > 0 ? { tags: said.tags } : {}), ...(data ? { data } : {}) };
+  return { ...(note ? { note } : {}), ...(said.tags.length > 0 ? { tags: said.tags } : {}), ...(data ? { data } : {}), ...(attachments.length > 0 ? { attachments } : {}) };
 };
 
 /** The address of a file on some machine or in storage, which nobody can open as it is. */
@@ -100,12 +105,13 @@ const VERDICTS: Readonly<Record<Annotation["verdict"], string>> = {
 export const Earlier = <M>(h: Html.H<M>, annotations: ReadonlyArray<Annotation>) =>
   annotations.length > 0 &&
   Section(h, "Said before").children(
-    annotations.map(({ id, verdict, reviewer, note, tags, data, createdAt }) =>
+    annotations.map(({ id, verdict, reviewer, note, tags, data, attachments, createdAt }) =>
       h.article.key(id).class("space-y-1").children(
         h.p.children(h.strong.children(VERDICTS[verdict]), ` by ${reviewer}, `, h.time.attr("datetime", createdAt).children(new Date(createdAt).toLocaleString())),
         note !== null && h.p.class("whitespace-pre-wrap break-words").children(note),
         tags.length > 0 && h.p.class("text-muted-foreground").children(tags.join(", ")),
         isFilledIn(data) && Value(h, Object.fromEntries(Object.entries(data).filter(([, value]) => isFilledIn(value)))),
+        attachments.length > 0 && Attached(h, attachments),
       ),
     ),
   );

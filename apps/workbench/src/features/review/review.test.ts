@@ -14,6 +14,7 @@ import { reviewPages } from "./review-pages";
 import { ReviewQueuePage } from "./review-queue-page";
 import { ResetReviewSettingsCommand, SaveReviewSettingsCommand, SubmitReviewCommand } from "./queries";
 import { navigatePush, navigateReplace, openRun, WorkbenchRoute } from "../../lib/routes";
+import { UploadAttachmentsCommand } from "../runs/queries";
 import { anyAnswer, button, choice, escaped } from "../../testing";
 import { busy, factoryRow, runRow } from "../../testing/fixtures";
 
@@ -87,6 +88,57 @@ describe("a run under review", () => {
 
   it("says so when there is no other run to go on to", () => {
     open({}, { others: [] }).childEmit(page, "0", ReviewEvents.Skipped()).sent(ToastProvider, toast.info({ id: "review-next", title: "There is no other run to go on to" }));
+  });
+
+  describe("with pictures and films to show what is meant", () => {
+    const picture = new File(["hands"], "hands.png", { type: "image/png" });
+    const stored = { artifactId: "art_1", mimeType: "image/png", filename: "hands.png", mediaUrl: "/v1/artifacts/run_1/hands.png", bytes: 2048, sha256: "sha" };
+    const hands = { artifactId: "art_1", name: "hands.png", mimeType: "image/png", url: "/v1/artifacts/run_1/hands.png", bytes: 2048, sha256: "sha" };
+    const upload = UploadAttachmentsCommand.make({ runId: "run_1", files: [picture] }).pipe(anyAnswer);
+    const attached = () => open().childEmit(page, "0", ReviewEvents.Attached({ files: [picture] }));
+
+    it("uploads them to the run, and takes no answer and no more files until they are there", () => {
+      const { pending } = attached().expectHas(upload).keepPending(UploadAttachmentsCommand)
+        .childEmit(page, "0", ReviewEvents.Approved({}))
+        .childEmit(page, "0", ReviewEvents.Attached({ files: [picture] }));
+      expect(pending).toHaveLength(1);
+      // Going on to the next run is no answer.
+      attached().keepPending(UploadAttachmentsCommand).childEmit(page, "0", ReviewEvents.Skipped()).emitted(RunReviewEvents.WentOn({ runId: "run_2" }));
+    });
+
+    it("sends them with the answer, as the page gives it", () => {
+      attached().resolve(UploadAttachmentsCommand, [stored])
+        .childEmit(page, "0", ReviewEvents.SentBack({ to: "script", attachments: [hands] }))
+        .expectHas(SubmitReviewCommand.make({ ...answered, approvalId: "appr_1", verdict: "rewind", to: "script", attachments: [hands] }).pipe(anyAnswer));
+    });
+
+    it("says why when they could not be uploaded, and takes an answer again", () => {
+      attached().fail(UploadAttachmentsCommand, busy)
+        .sent(ToastProvider, toast.error({ id: "review-err", title: "The files were not attached", description: "Busy" }))
+        .childEmit(page, "0", ReviewEvents.Approved({}))
+        .expectHas(SubmitReviewCommand.make({ ...answered, approvalId: "appr_1", verdict: "good" }).pipe(anyAnswer));
+    });
+  });
+
+  describe("whose review brings a surface of its own", () => {
+    const board = { name: "board.html", url: "/v1/artifacts/run_1/board.html", mimeType: "text/html", bytes: 64, step: null, width: null, height: null, seconds: null };
+    const own = reviewPages.find(({ name }) => name === "example-editorial")?.component;
+    if (own === undefined) throw new Error("The example has no review page");
+
+    it("is on the standard page, which draws it, also in a factory with a page of its own", () => {
+      open({ run: { factoryId: "example-editorial" }, surface: { html: "<h1>Hi</h1>" } }).childEmit(page, "0", ReviewEvents.Skipped()).emitted(RunReviewEvents.WentOn({ runId: "run_2" }));
+    });
+
+    it("is on the page its workflow names, when it names one", () => {
+      open({ run: { factoryId: "letters" }, page: "example-editorial", surface: { html: "<h1>Hi</h1>" } }).childEmit(own, "0", ReviewEvents.Skipped()).emitted(RunReviewEvents.WentOn({ runId: "run_2" }));
+    });
+
+    it("reads a surface that is a file of the run by the address the file is served at, and no other file", () => {
+      const asksFor = (over: TestReview) => open(over).current.queryInfo().find(({ name }) => name === "surface")?.args;
+      expect(asksFor({ surface: { file: "board.html" }, files: [board] })).toEqual({ url: "/v1/artifacts/run_1/board.html" });
+      expect(asksFor({ surface: { file: "file:///media/run_1/attempt-2/board.html" }, files: [board] })).toEqual({ url: "/v1/artifacts/run_1/board.html" });
+      for (const none of [{ surface: { file: "other.html" }, files: [board] }, { surface: { html: "<h1>Hi</h1>" }, files: [board] }, { files: [board] }]) expect(asksFor(none)).toBeUndefined();
+    });
   });
 
   describe("that was opened for one of its reviews", () => {

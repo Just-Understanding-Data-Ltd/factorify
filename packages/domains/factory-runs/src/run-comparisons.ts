@@ -8,7 +8,7 @@ import { and, asc, desc, eq, exists, inArray, isNotNull, isNull, ne, not, notInA
 import { alias } from "drizzle-orm/sqlite-core";
 import { type Effect, Schema } from "effect";
 import { insertAnnotation } from "@domains/annotations";
-import { attempt, type ControlPlaneError, type ControlPlaneSqlite, inTransaction, isJsonObject, newId, refuse } from "@factorify/runtime";
+import { attempt, ControlPlaneError, type ControlPlaneSqlite, inTransaction, isJsonObject, newId, refuse } from "@factorify/runtime";
 import {
   ArtifactSchema,
   type ComparedResult,
@@ -21,6 +21,7 @@ import {
   type Side,
 } from "@factorify/sdk/protocol";
 import { runAiPassed } from "./control-plane-runs";
+import { withOwnAttachments } from "./run-artifacts";
 import { type FactoryRunRow, findRunRow, PASSED_UNJUDGED } from "./run-list";
 import { findRunUnderReview, type RunUnderReview, waitingGate } from "./run-reviews";
 import { isMade, isTerminalRunStatus, TERMINAL_RUN_STATUSES } from "./run-status";
@@ -212,12 +213,17 @@ const answerComparison = (db: ControlPlaneSqlite, { id, better, reviewer, ...sai
   if (row.better !== null) return refuse("conflict", `Comparison ${id} was answered already, by ${row.reviewer ?? "somebody"}`);
   const refused = whyNotJudged(db, row);
   if (refused) return refused;
+  // The refusal names the side and not its run, which the reviewer has yet to be told.
+  const [ofA, ofB] = [withOwnAttachments(db, row.a_run_id, said.a ?? {}), withOwnAttachments(db, row.b_run_id, said.b ?? {})];
+  if (ofA instanceof ControlPlaneError) return refuse("bad_request", "What is attached to side a is no picture or film of its run");
+  if (ofB instanceof ControlPlaneError) return refuse("bad_request", "What is attached to side b is no picture or film of its run");
+  const remarks = { a: ofA, b: ofB };
   db.update(runComparisons).set({ better, reviewer, answered_at: at }).where(eq(runComparisons.id, id)).run();
   return (["a", "b"] as const).map((side) => {
     const runId = runOn(row, side);
     const verdict = better === "same" ? "same" : better === side ? "better" : "worse";
     const factoryId = row.factory_id;
-    insertAnnotation(db, { ...said[side], runId, factoryId, verdict, reviewer, review: waitingGate(db, runId)?.gate_id, comparison: id, aiPassed: runAiPassed(db, runId), createdAt: at });
+    insertAnnotation(db, { ...remarks[side], runId, factoryId, verdict, reviewer, review: waitingGate(db, runId)?.gate_id, comparison: id, aiPassed: runAiPassed(db, runId), createdAt: at });
     return { side, runId, factoryId, verdict };
   });
 };

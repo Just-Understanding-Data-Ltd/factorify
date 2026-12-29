@@ -7,7 +7,7 @@ import { Locator } from "effect/ui/testing";
 import { inWorkbench } from "../testing";
 import { answered, asked as question, ran } from "../testing/conversation";
 import { article, factoryRow, olderRunData, paused, runRow, waitingRun, workflowRunData } from "../testing/fixtures";
-import { ask, getConversation, getLatestWorkflowRun, getWorkflowHierarchy, listFactories } from "./api-client";
+import { ask, getConversation, getLatestWorkflowRun, getWorkflowHierarchy, listFactories, readText } from "./api-client";
 import type { WorkbenchApiError } from "./errors";
 import type { WorkflowHierarchyData } from "./types";
 
@@ -108,6 +108,17 @@ describe("the control plane client", () => {
       }),
     );
   });
+
+  it.effect("reads a file of a run as text, by the address it is served at, and says why when it can't", () => Effect.gen(function* () {
+    const files = new Map([["/v1/artifacts/run_1/board.html", new Response("<h1>Hi</h1>", { headers: { "Content-Disposition": "attachment" } })], ["/v1/artifacts/run_1/huge.html", new Response("x".repeat(4 * 1024 * 1024 + 1))]]);
+    vi.stubGlobal("fetch", (url: string) => Promise.resolve(files.get(url) ?? Response.json({ error: "The file has been pruned" }, { status: 404 })));
+    expect(yield* readText("/v1/artifacts/run_1/board.html")).toBe("<h1>Hi</h1>");
+    expect(yield* Effect.flip(readText("/v1/artifacts/run_1/gone.html"))).toMatchObject({ status: 404, message: "The file has been pruned", path: "/v1/artifacts/run_1/gone.html" });
+    // A page that large would be held twice by the browser, as text and as a document.
+    expect(yield* Effect.flip(readText("/v1/artifacts/run_1/huge.html"))).toMatchObject({ status: 413, message: "The file takes 4194305 characters; the most is 4194304" });
+    vi.stubGlobal("fetch", () => Promise.reject(new Error("offline")));
+    expect(yield* Effect.flip(readText("/v1/artifacts/run_1/board.html"))).toMatchObject({ status: 0, message: "Network error calling /v1/artifacts/run_1/board.html: Error: offline" });
+  }));
 
   it.effect("asks for no entries of a run from before workflows were code", () => Effect.gen(function* () {
     const asked = serve(olderRunData());

@@ -1,6 +1,6 @@
 /** What is sent to a run from outside: a child to start, a signal, a decision, a remark, a number or a finding. */
 import { Schema } from "effect";
-import { MomentSchema, PARENT_CLOSE_POLICIES, RemarksSchema } from "@factorify/sdk/protocol";
+import { ATTACHMENT_TYPES, MomentSchema, PARENT_CLOSE_POLICIES, RemarksSchema } from "@factorify/sdk/protocol";
 import { RunPrioritySchema } from "./run-status";
 
 /**
@@ -82,11 +82,13 @@ export const EnrichmentUpsertInputSchema = Schema.Struct({
 });
 export type RunEnrichmentInput = typeof EnrichmentUpsertInputSchema.Type;
 
+const ENDINGS: Readonly<Record<(typeof ATTACHMENT_TYPES)[number], string>> = {
+  "image/png": ".png",
+  "image/jpeg": ".jpg",
+  "image/webp": ".webp",
+  "video/mp4": ".mp4",
+  "video/webm": ".webm",
+};
+
 /** The types of file a person may attach to a run, and the ending each is kept with. */
-export const ATTACHMENT_ENDINGS: ReadonlyMap<string, string> = new Map([
-  ["image/png", ".png"],
-  ["image/jpeg", ".jpg"],
-  ["image/webp", ".webp"],
-  ["video/mp4", ".mp4"],
-  ["video/webm", ".webm"],
-]);
+export const ATTACHMENT_ENDINGS: ReadonlyMap<string, string> = new Map(Object.entries(ENDINGS));
