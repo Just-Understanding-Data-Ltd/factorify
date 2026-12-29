@@ -11,6 +11,8 @@ const PUBLIC_ENTRIES = new Set([
   // Writing typed workflows, and the engine that runs them.
   "@factorify/sdk",
   "@factorify/sdk/engine",
+  // What a picture, a video or a sound on the machine is, asked from a step. It needs Node.
+  "@factorify/sdk/media-probe",
   // Putting what others wrote into a prompt.
   "@factorify/sdk/prompt",
   // What a worker and the control plane say to each other: schemas only.
