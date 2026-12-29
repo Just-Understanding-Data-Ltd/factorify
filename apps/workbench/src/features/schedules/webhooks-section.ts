@@ -9,7 +9,7 @@ import { SettingsSection } from "@wb/components/shared/settings-section";
 import { Button } from "@wb/components/ui/button";
 import { AlertDialog } from "@wb/components/ui/dialog";
 import { ToastProvider, toast } from "@wb/components/ui/sonner";
-import { actionsId } from "@wb/features/schedules/components/list-row";
+import { actionsId } from "@wb/components/shared/list-row";
 import { WebhookAccess } from "@wb/features/schedules/components/webhook-access";
 import { WebhookCalls } from "@wb/features/schedules/components/webhook-calls";
 import { WebhookForm } from "@wb/features/schedules/components/webhook-form";

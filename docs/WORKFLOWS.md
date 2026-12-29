@@ -662,10 +662,11 @@ pnpm factorify workspaces set-budget acme --monthly-usd 50 --per-run-usd 2 --max
 pnpm factorify workspaces set-budget acme --monthly-usd 80 --per-run-usd none   # the others stay, and none takes one off
 pnpm factorify workspaces usage acme          # spent this month, what is left, runs under way, by factory
 pnpm factorify workspaces budget acme
+pnpm factorify workspaces budgets             # every budget there is, also of a workspace without a run yet
 pnpm factorify workspaces remove-budget acme  # no limit again
 ```
 
-Over HTTP these are `PUT`, `PATCH`, `GET` and `DELETE /v1/workspaces/acme/budget` with `{"monthlyUsdCap": 50, "perRunUsdCap": 2, "maxConcurrentRuns": 3}`, and `GET /v1/workspaces/acme/usage`. A `PUT` takes the place of the budget before, so send every limit that is to hold. A `PATCH`, which is what `set-budget` sends, keeps the limits that it does not name, and `null` takes one off. Either is refused when no limit would be left: to take the budget off, use `DELETE`. A cap of 0 lets nothing start, in any month, until it is raised. The month is the calendar month of UTC, and what a run cost counts in the month in which it was paid.
+Over HTTP these are `PUT`, `PATCH`, `GET` and `DELETE /v1/workspaces/acme/budget` with `{"monthlyUsdCap": 50, "perRunUsdCap": 2, "maxConcurrentRuns": 3}`, `GET /v1/workspaces/acme/usage`, and `GET /v1/workspace-budgets` for all of them. A `PUT` takes the place of the budget before, so send every limit that is to hold. A `PATCH`, which is what `set-budget` sends, keeps the limits that it does not name, and `null` takes one off. Either is refused when no limit would be left: to take the budget off, use `DELETE`. A cap of 0 lets nothing start, in any month, until it is raised. The month is the calendar month of UTC, and what a run cost counts in the month in which it was paid.
 
 - **Starting.** Once the month's cap is spent, whatever would start a run for the workspace is refused with 402 and the code `budget_exceeded`, whose `details` hold `capUsd`, `spentUsd`, `remainingUsd`, `periodStart` and `periodEnd`. That is a push, a file, a topic proposal, a webhook and a child run alike. A schedule skips the slot and says why. Whoever sends a webhook is told the code and no figures, which are the operator's.
 - **Waiting in line.** Queued runs of the workspace wait while its month is spent, or would be by what its running runs may still spend, and while `maxConcurrentRuns` of its runs are running. That holds for a run that goes on after a review as well. `pnpm factorify diagnose <run>` says which, with the command that raises the limit.
@@ -674,6 +675,8 @@ Over HTTP these are `PUT`, `PATCH`, `GET` and `DELETE /v1/workspaces/acme/budget
 - **Both caps together.** The month alone is told to each run whole: runs under way at once can each spend what is left of it in the step they are at. Set `perRunUsdCap` as well where that matters, since then no more runs are claimed than the month has room for.
 
 A step is billed after it ran, so a workspace can end a little above its cap: by at most what the steps under way at that moment cost. Runs of other workspaces, and runs that belong to none, are never limited by any of this.
+
+The workbench has all of this on its **Workspaces** page. Each workspace is a row: what it has spent this month against its cap, how many of its runs are running against how many may, what one run may cost, and links to the runs that wait for a review, to all its runs and to its webhooks. A bar is amber from 80% of a cap and red once the cap is reached, and the row then says in words what is refused, so that the colour is never the only sign. A budget is set, changed and removed there: a change sends only the limits that you changed, as `PATCH` does, and removing asks first. **Set a budget** at the top takes a workspace of any name, also one that has no run yet.
 
 ## Telling another system
 
@@ -685,6 +688,8 @@ pnpm factorify outbound-webhooks create --name product --url https://product.exa
 ```
 
 The answer holds `signingSecretOnce`. Keep it: it is shown this once, and afterwards only a hint of it. Without `--workspace`, or with `*`, the webhook is told of every run. `list`, `show`, `update`, `delete`, `rotate-secret`, `deliveries` and `ping` are the other commands: `update` changes only what it names, and `--workbench-url none` takes that address off. And `/v1/outbound-webhooks` has the same over HTTP.
+
+In the workbench they are under **Settings**, as **Outbound webhooks**: the list says where each sends, whose runs and which events it is told of, whether it is on, paused or was turned off because nothing got through, and how its last try went. **Deliveries** shows what a webhook was sent, with the event, the answer of the receiver, how often it was tried and when. A webhook is made, changed, sent a ping, given a new secret and deleted there, and the list can be narrowed to one workspace, which a link on the Workspaces page does. The signing secret of a new webhook, or a new secret, is shown once, in a window that only its own button closes. The page keeps it nowhere else: not in the address, not in what the browser stores, and not in its history, so going back or loading the page again does not show it.
 
 Each delivery is a `POST` of JSON:
 

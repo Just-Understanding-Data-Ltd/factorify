@@ -9,9 +9,11 @@ import {
   FileTextIcon,
   GitBranchIcon,
   InboxIcon,
+  LayersIcon,
   LayoutGridIcon,
   LockKeyholeIcon,
   PieChartIcon,
+  SendIcon,
   ShieldAlertIcon,
   SparklesIcon,
   TerminalIcon,
@@ -43,6 +45,7 @@ export const WORKBENCH_NAV: ReadonlyArray<{ readonly label: string; readonly ite
       { label: "Dashboard", icon: LayoutGridIcon, route: WorkbenchRoute.Dashboard({ search: {} }), pages: ["Factory"] },
       { label: "Notifications", icon: BellIcon, route: WorkbenchRoute.Notifications() },
       { label: "Workflows", icon: GitBranchIcon, route: WorkbenchRoute.Workflows({ search: {} }), pages: ["WorkflowDetail", "LegacyRunDetail"] },
+      { label: "Workspaces", icon: LayersIcon, route: WorkbenchRoute.Workspaces() },
       { label: "Schedules", icon: CalendarDaysIcon, route: WorkbenchRoute.Schedules() },
       { label: "Queue", icon: InboxIcon, route: WorkbenchRoute.Queue({ search: { bucket: "human-approval" } }) },
       { label: "Sessions", icon: BotIcon, route: WorkbenchRoute.Sessions({ search: {} }) },
@@ -69,6 +72,7 @@ export const WORKBENCH_NAV: ReadonlyArray<{ readonly label: string; readonly ite
 export const WORKBENCH_SETTINGS: ReadonlyArray<PageItem> = [
   { label: "Approvals", icon: CircleCheckIcon, route: WorkbenchRoute.Approvals() },
   { label: "Providers", icon: LockKeyholeIcon, route: WorkbenchRoute.Providers({ search: {} }) },
+  { label: "Outbound webhooks", icon: SendIcon, route: WorkbenchRoute.OutboundWebhooks({ search: {} }) },
   { label: "Events", icon: TerminalIcon, route: WorkbenchRoute.Events({ search: {} }) },
   { label: "Audit log", icon: ShieldAlertIcon, route: WorkbenchRoute.Audit({ search: {} }) },
 ];

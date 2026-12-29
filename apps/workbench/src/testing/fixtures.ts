@@ -4,7 +4,7 @@ import type { AnswerOf, controlPlaneContracts as cp } from "@factorify/applicati
 import { defaultWorkflowDetailViewConfig, type Finding } from "@factorify/application/control-plane/schemas";
 import { type RunEntry, RunEntrySchema } from "@factorify/sdk/protocol";
 import { WorkbenchApiError } from "../lib/errors";
-import type { ApprovalRow, BanditArmRow, BanditsPageData, FactoryRow, GepaState, NotificationRow, OutcomesData, ProviderCredentialView, QueueRow, RunActivityRow, RunRow, Supervision, WebhookTriggerView, WorkerRow, WorkflowHierarchyData, WorkflowScheduleRow, WorkspaceRow } from "../lib/types";
+import type { ApprovalRow, BanditArmRow, BanditsPageData, FactoryRow, GepaState, NotificationRow, OutboundDelivery, OutboundWebhookView, OutcomesData, ProviderCredentialView, QueueRow, RunActivityRow, RunRow, Supervision, WebhookTriggerView, WorkerRow, WorkflowHierarchyData, WorkflowScheduleRow, WorkspaceBudget, WorkspaceRow, WorkspaceUsage } from "../lib/types";
 
 type EntryJson = typeof RunEntrySchema.Encoded;
 const decodeEntry = Schema.decodeSync(RunEntrySchema);
@@ -106,6 +106,44 @@ export const workspaceRow = (workspaceId: string, over: Partial<WorkspaceRow> = 
   unjudged: 0,
   lastRunAt: "2026-12-21T08:00:00.000Z",
   ...over,
+});
+
+/** A budget with a monthly cap of fifty dollars and no other limit. */
+export const budget = (workspaceId: string, over: Partial<WorkspaceBudget> = {}): WorkspaceBudget => ({
+  workspaceId,
+  perRunUsdCap: null,
+  monthlyUsdCap: 50,
+  maxConcurrentRuns: null,
+  createdAt: "2026-12-01T07:00:00.000Z",
+  updatedAt: "2026-12-01T07:00:00.000Z",
+  ...over,
+});
+
+/** What a workspace has spent in December 2026: nothing, with no run under way, unless it is said. */
+export const usage = (workspaceId: string, over: Partial<WorkspaceUsage> = {}): WorkspaceUsage => ({
+  workspaceId,
+  period: { start: "2026-12-01T00:00:00.000Z", end: "2027-01-01T00:00:00.000Z" },
+  spentUsd: 0,
+  budget: null,
+  remainingUsd: null,
+  exhausted: false,
+  activeRuns: 0,
+  runningRuns: 0,
+  byFactory: [],
+  ...over,
+});
+
+/** An address that is told of every run, and has been sent nothing yet. */
+export const outboundWebhook = (over: Partial<OutboundWebhookView> = {}): OutboundWebhookView => ({
+  id: "owh-1", name: "Billing", url: "https://billing.example/hooks/factorify", workspaceId: "*", events: ["run.completed", "run.failed"], secretHint: "whsec_ab••••9f", workbenchUrl: null,
+  enabled: true, failureCount: 0, lastStatus: null, lastError: null, lastAttemptAt: null, lastSuccessAt: null, pendingDeliveries: 0,
+  createdAt: "2026-12-01T07:00:00.000Z", updatedAt: "2026-12-01T07:00:00.000Z", ...over,
+});
+
+/** Something that an address was sent, which got through at the first try. */
+export const delivery = (over: Partial<OutboundDelivery> = {}): OutboundDelivery => ({
+  id: "dlv-1", webhookId: "owh-1", eventType: "run.completed", runId: "run_1", status: "delivered", attempts: 1, nextAttemptAt: null, responseStatus: 200, lastError: null,
+  createdAt: "2026-12-21T13:30:00.000Z", finishedAt: "2026-12-21T13:30:01.000Z", ...over,
 });
 
 export const factoryRow = (id: string, over: Partial<FactoryRow> = {}): FactoryRow => ({

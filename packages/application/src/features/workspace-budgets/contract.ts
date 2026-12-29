@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { WorkspaceBudgetChangeSchema, WorkspaceBudgetInputSchema, WorkspaceBudgetSchema, WorkspaceUsageSchema } from "@domains/spend/api";
 import { WorkspaceIdSchema } from "@factorify/sdk/protocol";
-import { contract, DELETE, Done, WRITE_IDEMPOTENT } from "../../platform/contract";
+import { contract, DELETE, Done, QueryWholeNumber, WRITE_IDEMPOTENT } from "../../platform/contract";
 
 const WorkspaceBudgetAnswer = Schema.Struct({ workspaceId: Schema.String, budget: WorkspaceBudgetSchema });
 
@@ -11,6 +11,20 @@ const WorkspaceInput = Schema.Struct({
 
 const BUDGET_ERROR =
   "Once the monthly cap is spent, whatever would start a run for the workspace is refused with 402 and the code `budget_exceeded`, whose `details` give `capUsd`, `spentUsd`, `remainingUsd`, `periodStart` and `periodEnd`.";
+
+const MOST_BUDGETS = 1000;
+
+export const listWorkspaceBudgets = contract({
+  id: "workspaces.listBudgets",
+  summary: "List the budgets that workspaces have, by the name of the workspace.",
+  details:
+    "A workspace can be given a budget before its first run, and workspaces.list has only those that have runs: this has every budget there is. " +
+    "`totalCount` says how many there are when `limit` left some out. workspaces.usage tells what was spent against one.",
+  auth: "tailscale-operator",
+  http: { method: "GET", path: "/v1/workspace-budgets" },
+  input: Schema.Struct({ limit: QueryWholeNumber(200, `How many, up to ${MOST_BUDGETS}.`, MOST_BUDGETS) }),
+  output: Schema.Struct({ budgets: Schema.Array(WorkspaceBudgetSchema), totalCount: Schema.Finite }),
+});
 
 export const getWorkspaceBudget = contract({
   id: "workspaces.getBudget",
@@ -74,4 +88,4 @@ export const getWorkspaceUsage = contract({
   output: WorkspaceUsageSchema,
 });
 
-export const contracts = [getWorkspaceBudget, setWorkspaceBudget, changeWorkspaceBudget, removeWorkspaceBudget, getWorkspaceUsage] as const;
+export const contracts = [listWorkspaceBudgets, getWorkspaceBudget, setWorkspaceBudget, changeWorkspaceBudget, removeWorkspaceBudget, getWorkspaceUsage] as const;

@@ -33,6 +33,7 @@ export const WorkbenchRoute = Route.union({
   Factory: Route.make("/factories/:factoryId", { params: { factoryId: Schema.String } }),
   Notifications: Route.make("/notifications"),
   Schedules: Route.make("/schedules"),
+  Workspaces: Route.make("/workspaces"),
   Queue: Route.make("/queue", {
     search: {
       ...TABLE_URL_SEARCH_FIELDS,
@@ -76,6 +77,8 @@ export const WorkbenchRoute = Route.union({
   }),
   Approvals: Route.make("/settings/approvals"),
   Providers: Route.make("/settings/providers", { search: { provider: optStr } }),
+  /** With `workspace`, those that are told of its runs: "*" for the ones that are told of every run and no others. */
+  OutboundWebhooks: Route.make("/settings/outbound-webhooks", { search: { workspace: optStr } }),
   Audit: Route.make("/audit", {
     search: {
       ...TABLE_URL_SEARCH_FIELDS,

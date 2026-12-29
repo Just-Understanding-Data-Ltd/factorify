@@ -18,6 +18,8 @@ export const SchedulesTag = Query.Tag("workbench/schedules");
 export const ProvidersTag = Query.Tag("workbench/providers");
 export const WebhooksTag = Query.Tag("workbench/webhooks");
 export const BenchmarksTag = Query.Tag("workbench/benchmarks");
+export const WorkspacesTag = Query.Tag("workbench/workspaces");
+export const OutboundWebhooksTag = Query.Tag("workbench/outbound-webhooks");
 
 const SCOPE_TAGS = {
   dashboard: DashboardTag,
@@ -37,6 +39,8 @@ const SCOPE_TAGS = {
   providers: ProvidersTag,
   webhooks: WebhooksTag,
   benchmarks: BenchmarksTag,
+  workspaces: WorkspacesTag,
+  "outbound-webhooks": OutboundWebhooksTag,
 };
 
 export const RefreshScope = Schema.Literals([...Struct.keys(SCOPE_TAGS), "all"]);
