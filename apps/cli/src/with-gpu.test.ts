@@ -188,6 +188,8 @@ describe("stopping it", () => {
     const { child, ended } = spawnWithGpu(...sh(`echo $$ >> ${file}; sleep 60 & echo $! >> ${file}; wait`));
     await until(() => expect(pids()).toHaveLength(2));
     strays.push(...pids());
+    // The guard is started just after the command, which may have written this much before it is there.
+    await until(() => expect(pids().flatMap(guardsOf)).toHaveLength(1));
     child.kill("SIGKILL");
     await until(() => expect(pids().filter(isAlive)).toEqual([]));
     expect(await ended).toEqual({ code: null, output: "" });
