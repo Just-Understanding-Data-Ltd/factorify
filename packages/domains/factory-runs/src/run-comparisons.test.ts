@@ -184,6 +184,25 @@ describe("the reviewer's answer", () => {
     expect([(yield* said("r1")).length, (yield* said("r2")).length]).toEqual([1, 1]);
   }));
 
+  it.effect("holds a picture of the run it is said of, and is refused with one of another run", () => Effect.gen(function* () {
+    const { db, waits, open, get, sideOf, answer, said } = setup();
+    waits("r1");
+    waits("r2");
+    const id = yield* open("r1", "r2");
+    const [side, other] = sideOf(id, "r1") === "a" ? (["a", "b"] as const) : (["b", "a"] as const);
+    const { id: artifactId } = recordArtifact(db, { runId: "r1", filename: "blink.png", mimeType: "image/png", backend: "local-fs", storageKey: "blink.png", uri: "file:///uploads/r1/blink.png", sha256: "sha-blink", bytes: 10, retentionClass: "attachment" }, "2026-12-21T11:00:00.000Z");
+    const claimed = { artifactId, name: "claimed.png", mimeType: "image/png", url: "https://elsewhere.example/claimed.png", bytes: 1, sha256: "claimed" };
+
+    const refused = yield* Effect.flip(answer(id, side, { [other]: { attachments: [claimed] } }));
+    expect(refused).toMatchObject({ code: "bad_request", message: `What is attached to side ${other} is no picture or film of its run` });
+    expect((yield* get(id)).outcome).toBeNull();
+    expect([yield* said("r1"), yield* said("r2")]).toEqual([[], []]);
+
+    yield* answer(id, side, { [side]: { attachments: [claimed] } });
+    expect(yield* said("r1")).toMatchObject([{ verdict: "better", attachments: [{ artifactId, name: "blink.png", url: "/v1/artifacts/r1/blink.png", bytes: 10, sha256: "sha-blink" }] }]);
+    expect(yield* said("r2")).toMatchObject([{ verdict: "worse", attachments: [] }]);
+  }));
+
   it.effect("can be that there is no difference", () => Effect.gen(function* () {
     const { waits, open, answer, said } = setup();
     waits("r1");

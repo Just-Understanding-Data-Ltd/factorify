@@ -724,6 +724,8 @@ const EXTRA_COLUMNS: Readonly<Record<string, ReadonlyArray<readonly [string, str
     ["data_json", "TEXT NOT NULL DEFAULT '{}'"],
     // The comparison with another run it was given in.
     ["comparison_id", "TEXT"],
+    // The pictures and films a reviewer attached to it.
+    ["attachments_json", "TEXT NOT NULL DEFAULT '[]'"],
   ],
   // What the reviewer said with the decision.
   approval_gates: [["annotation_id", "TEXT"]],
@@ -878,7 +880,7 @@ const SPEND_GUARDS = immutable("spend_entries", "spend") + immutable("step_usage
  * Which tables this program knows, kept in the file as user_version. Raise it with every migration: a
  * program that knows a lower number refuses to open the file (INV-DUR-035).
  */
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 export const runMigrations = (db: SqliteDb): Effect.Effect<void, ControlPlaneError> =>
   Effect.gen(function* () {

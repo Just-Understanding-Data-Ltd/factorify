@@ -100,6 +100,25 @@ describe("an author's workflow", () => {
       });
     }));
 
+  it.effect("gives a review a surface of its own, and the workflow what the reviewer attached", () =>
+    Effect.gen(function* () {
+      const surface = { html: "<h1>Is it warm?</h1>", css: "h1 { animation: rise 1s }" };
+      const hands = { artifactId: "art_1", name: "hands.png", mimeType: "image/png", url: "/v1/artifacts/r1/hands.png", bytes: 10, sha256: "sha" };
+      const asked: Array<string> = [];
+      const film = workflow("film", { version: 1, input: Topic }, () =>
+        Effect.gen(function* () {
+          yield* agent("cut", { prompt: "Cut it" });
+          const { attachments = [] } = yield* humanReview("look", { rewindTo: "cut", surface });
+          return attachments.map(({ name }) => name);
+        }),
+      );
+      const test = yield* testWorkflow(film, { input, agent: ({ prompt }) => (asked.push(prompt), "a cut") });
+      expect(test.entries().at(-1)?.wait).toEqual({ kind: "review", name: "look", rewindTo: "cut", surface });
+      yield* test.sendBack("cut", "", { attachments: [hands] });
+      expect(asked[1]).toMatch(/It was sent back\.\n\nThe reviewer attached, to show what is meant:\n- hands\.png \(image\/png\), at \/v1\/artifacts\/r1\/hands\.png$/);
+      expect(yield* test.approve("look", { attachments: [hands] })).toEqual({ status: "finished", value: ["hands.png"] });
+    }));
+
   it.effect("lets a workflow rework with a loop and numbered names", () =>
     Effect.gen(function* () {
       const reworked = workflow("reworked", { version: 1, input: Topic }, () =>

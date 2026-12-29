@@ -222,6 +222,33 @@ export const criteriaIn = (value: Schema.Json): ReadonlyArray<CriterionResult> =
 /** Names a review page: the file `review/<page>.ts` of a vertical. */
 const PageNameSchema = Schema.String.pipe(Schema.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/)));
 
+/** The most characters the HTML and the CSS of a surface may take together when a workflow writes them out. A larger one is published as a file. */
+export const MAX_SURFACE_CHARS = 262_144;
+
+/**
+ * A surface of a review's own, drawn where the workbench would show the run's media: HTML and CSS written out, or an
+ * `.html` file that the run published, by the name it is kept under or its address. It runs in a frame that can reach
+ * neither the workbench nor the network, and talks to the review through `review` (see `review/bridge.ts`).
+ */
+export const ReviewSurfaceSchema = Schema.Union([
+  Schema.Struct({ html: Schema.String, css: Schema.optional(Schema.String) }),
+  Schema.Struct({ file: Schema.String.pipe(Schema.check(Schema.isPattern(/\.html?$/i))) }),
+]);
+export type ReviewSurface = typeof ReviewSurfaceSchema.Type;
+
+/** A surface as a workflow may ask for it, which is kept with the run: one that is written out has to be small. */
+const AskedSurfaceSchema = ReviewSurfaceSchema.pipe(
+  Schema.check(
+    Schema.makeFilter((surface) => {
+      const size = "html" in surface ? surface.html.length + (surface.css?.length ?? 0) : 0;
+      return size > MAX_SURFACE_CHARS ? `The surface takes ${size} characters; the most is ${MAX_SURFACE_CHARS}. Publish it as an .html file instead` : undefined;
+    }),
+  ),
+);
+
+/** The types of file a person may attach to a run: pictures and films. */
+export const ATTACHMENT_TYPES = ["image/png", "image/jpeg", "image/webp", "video/mp4", "video/webm"] as const;
+
 /** The most characters a review page's own fields may take as JSON. */
 const MAX_ANNOTATION_DATA_CHARS = 65_536;
 
@@ -235,11 +262,32 @@ export const AnnotationDataSchema = Schema.JsonObject.pipe(
   ),
 );
 
+/** The most pictures and films that go with one answer. */
+export const MAX_REVIEW_ATTACHMENTS = 20;
+
+/**
+ * A picture or a film that a reviewer attached to what they say. It is an artifact of the run, uploaded to it before the
+ * answer. Of what a reviewer sends only `artifactId` is believed: the control plane looks up the rest.
+ */
+export const ReviewAttachmentSchema = Schema.Struct({
+  artifactId: Schema.String,
+  /** The name it is kept under, which is also the one it is served by. */
+  name: Schema.String,
+  mimeType: Schema.String,
+  /** Where the workbench loads it from, on the control plane. */
+  url: Schema.String,
+  bytes: Schema.Finite,
+  sha256: Schema.String,
+});
+export type ReviewAttachment = typeof ReviewAttachmentSchema.Type;
+
 /** What a reviewer can say with any answer. */
 export const RemarksSchema = Schema.Struct({
   note: Schema.optional(Schema.String),
   tags: Schema.optional(Schema.Array(Schema.String)),
   data: Schema.optional(AnnotationDataSchema),
+  /** Pictures and films that show what is meant. */
+  attachments: Schema.optional(Schema.Array(ReviewAttachmentSchema).pipe(Schema.check(Schema.isMaxLength(MAX_REVIEW_ATTACHMENTS)))),
 });
 export type Remarks = typeof RemarksSchema.Type;
 
@@ -516,6 +564,8 @@ export const WaitSchema = Schema.Union([
     show: Schema.optional(Schema.Json),
     /** The page it is reviewed on; the factory's own when absent. */
     page: Schema.optional(PageNameSchema),
+    /** A surface of its own to judge the work on, in place of the run's media. */
+    surface: Schema.optional(AskedSurfaceSchema),
   }),
   Schema.Struct({ kind: Schema.Literal("timer"), name: EntryNameSchema, durationMs: Schema.Finite }),
   Schema.Struct({
@@ -642,6 +692,8 @@ export const AnnotationSchema = Schema.Struct({
   /** The review it was given at; null outside one. */
   review: Schema.NullOr(Schema.String),
   data: Schema.JsonObject,
+  /** The pictures and films that were attached to it. */
+  attachments: Schema.Array(ReviewAttachmentSchema),
   /** Whether the judge had passed the run; null when nothing had judged it. */
   judgePassed: Schema.NullOr(Schema.Boolean),
   /** The comparison it was given in; null outside one. */
@@ -717,6 +769,8 @@ export const ReviewSubjectSchema = Schema.Struct({
   page: Schema.NullOr(Schema.String),
   /** What the workflow asks the reviewer to look at: `show` of the review that waits, or else of the last one. Null when there is none. */
   show: Schema.Json,
+  /** The surface the workflow has it judged on, of the same review as `show`; null for the run's media. */
+  surface: Schema.NullOr(ReviewSurfaceSchema),
   /** The review that waits for an answer; null when none does. */
   review: Schema.NullOr(
     Schema.Struct({

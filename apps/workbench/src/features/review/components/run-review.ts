@@ -1,5 +1,5 @@
 /** One run under review: the page it is reviewed on, or the one it is compared with another on, and what becomes of the reviewer's answer. */
-import { type ReviewSubject, ReviewSubjectSchema } from "@factorify/sdk/protocol";
+import { ReviewAttachmentSchema, type ReviewSubject, ReviewSubjectSchema, type ReviewSurface } from "@factorify/sdk/protocol";
 import { type ReviewEvent, ReviewEvents, standardPage } from "@factorify/sdk/review";
 import { Schema } from "effect";
 import { Command, UiSchema } from "effect/ui";
@@ -12,12 +12,13 @@ import { OutOfDate, QueryView } from "@wb/components/shared/query-view";
 import { StatusBadge } from "@wb/components/shared/status-badge";
 import { Button } from "@wb/components/ui/button";
 import { toast, ToastProvider } from "@wb/components/ui/sonner";
-import { NullableString, optStr, untilAnswered } from "@wb/lib/field-schemas";
+import { Busy, NullableString, optStr, untilAnswered } from "@wb/lib/field-schemas";
 import { focusOn } from "@wb/lib/focus";
 import { Icon } from "@wb/lib/icon";
 import { GitBranchIcon, Settings2Icon } from "@wb/lib/icons";
-import { choosePage, reviewPages } from "@wb/features/review/review-pages";
-import { OpenComparisonCommand, ReviewQuery, SubmitReviewCommand } from "@wb/features/review/queries";
+import { type ChosenPage, choosePage, reviewPages } from "@wb/features/review/review-pages";
+import { OpenComparisonCommand, ReviewQuery, SubmitReviewCommand, SurfaceFileQuery } from "@wb/features/review/queries";
+import { UploadAttachmentsCommand } from "@wb/features/runs/queries";
 import { refresh } from "@wb/lib/queries";
 import { answeredBy, lastLoaded, whyNotLoaded } from "@wb/lib/results";
 import { openRun } from "@wb/lib/routes";
@@ -39,6 +40,9 @@ const Message = UiSchema.TaggedEnum({
   /** Done with the comparison. */
   Compared: {},
   Answered: { event: ReviewEvents },
+  /** The files have reached the run, and go with the answer that is being written. */
+  Attached: { attachments: Schema.Array(ReviewAttachmentSchema) },
+  NotAttached: { why: Schema.String },
   /** The answer is in, and what this page shows has been read again. A note decides nothing. */
   Sent: { title: Schema.String, next: NullableString, decided: Schema.Boolean },
   NotSent: { why: Schema.String },
@@ -67,7 +71,14 @@ const NO_OTHER = toast.info({ id: "review-next", title: "There is no other run t
 const LOOK_FIRST = toast.info({ id: "review-err", title: "Look at the new version first", description: "This run has gone on since you opened it, so nothing was decided." });
 
 /** What there is to judge. A file is named after what is in it. */
-const workOf = ({ files, main, page, run, show, steps }: ReviewSubject): string => JSON.stringify([run.input, page, show, steps, files, main]);
+const workOf = ({ files, main, page, run, show, steps, surface }: ReviewSubject): string => JSON.stringify([run.input, page, show, surface, steps, files, main]);
+
+/** The file that a review's own surface is, among the run's. Undefined when the surface is written out, or the run has no such file. */
+const surfaceFileOf = ({ files, surface }: ReviewSubject) =>
+  surface !== null && "file" in surface ? files.find(({ name }) => surface.file === name || surface.file.endsWith(`/${name}`)) : undefined;
+
+/** A review that brings a surface of its own is on the standard page, unless its workflow names another. */
+const STANDARD: ChosenPage = { page: null, problem: null };
 
 /** Whether the run is no longer what the reviewer opened: its review is over, and there is something else to judge or another review waits. One that had ended is made again. */
 const hasGoneOn = (shown: ReviewSubject | null, subject: ReviewSubject): boolean => {
@@ -107,17 +118,32 @@ export const RunReview = Html.component({
     form: Schema.NullOr(Schema.Literals(["settings", "compare"])),
     /** Whether it is compared with another, when its page does that: `alone` once the reviewer wants to see it by itself, `early` when they began on it before there was another, or before its page did that. */
     pair: Schema.Union([Schema.Literals(["none", "asked", "alone", "early"]), Schema.Struct({ comparisonId: Schema.String, withRunId: Schema.String })]),
+    /** The pictures and films that go with the answer the reviewer is writing. */
+    attachments: Schema.Array(ReviewAttachmentSchema),
+    /** Files are on their way to the run. */
+    attaching: Busy,
   }),
   message: Message,
   events: RunReviewEvents,
   queries: {
     subject: { query: ReviewQuery, args: ({ props: { runId, entry } }) => ({ runId, ...filled({ entry }) }), onChange: (result) => (result._tag === "Success" && !result.waiting ? Message.Loaded() : undefined) },
+    /** The HTML of the review's own surface, when that is a file of the run. */
+    surface: {
+      query: SurfaceFileQuery,
+      args: ({ model, queries }) => {
+        const subject = model.shown ?? lastLoaded(queries.subject);
+        const file = subject === null ? undefined : surfaceFileOf(subject);
+        return file === undefined ? undefined : { url: file.url };
+      },
+      // Another run's surface is not the one to judge this run on.
+      dropPrevious: true,
+    },
   },
   // Whoever goes back never hears that the two were brought together. They see this one by itself, and how to compare it.
   restore: (model) => (model.pair === "asked" ? { ...model, pair: "early" as const } : model),
 }).make({
   // Who came for one review of a run has seen whose it is, and is shown that one.
-  init: ({ props }) => ({ sending: null, round: 0, shown: null, form: null, pair: props.entry === undefined ? "none" : "alone" }),
+  init: ({ props }) => ({ sending: null, round: 0, shown: null, form: null, pair: props.entry === undefined ? "none" : "alone", attachments: [], attaching: false }),
   update: {
     Loaded: ($) => {
       const subject = lastLoaded($.queries.subject);
@@ -156,6 +182,20 @@ export const RunReview = Html.component({
         if (next !== null) return $.emit(RunReviewEvents.WentOn({ runId: next }));
         return entry === undefined ? $.send(ToastProvider, NO_OTHER) : $.run(openRun($.props.runId));
       }
+      if (event._tag === "Attached") {
+        if ($.model.attaching) return $.model;
+        const attached = answeredBy((why) => Message.NotAttached({ why }));
+        return $.evolve({ attaching: true }).run(
+          UploadAttachmentsCommand.make({ runId: subject.run.id, files: event.files }).pipe(
+            attached((uploaded) =>
+              Message.Attached({ attachments: uploaded.map(({ artifactId, filename, mediaUrl, mimeType, bytes, sha256 }) => ({ artifactId, name: filename, url: mediaUrl, mimeType, bytes, sha256 })) }),
+            ),
+          ),
+        );
+      }
+      if (event._tag === "Detached") return $.evolve({ attachments: (attached) => attached.filter(({ artifactId }) => artifactId !== event.artifactId) });
+      // What is still on its way would not go with the answer.
+      if ($.model.attaching) return $.model;
       const { _tag, ...said } = event;
       const verdict = VERDICTS[_tag];
       const { review, run, settings } = subject;
@@ -170,6 +210,8 @@ export const RunReview = Html.component({
         ),
       );
     },
+    Attached: ($, { attachments }) => $.evolve({ attaching: false, attachments: (attached) => [...attached, ...attachments] }),
+    NotAttached: ($, { why }) => $.send(ToastProvider, toast.error({ id: "review-err", title: "The files were not attached", description: why })).evolve({ attaching: false }),
     Sent: ($, { title, next, decided }) => {
       const { runId, entry } = $.props;
       const subject = lastLoaded($.queries.subject);
@@ -177,7 +219,8 @@ export const RunReview = Html.component({
       if (next !== null) return told.emit(RunReviewEvents.WentOn({ runId: next }));
       // Who came for one review came from its run, and there is nothing left to do here.
       if (decided && entry !== undefined) return told.run(openRun(runId));
-      const now = told.evolve({ sending: null, round: (round) => round + 1, shown: decided ? subject : readAgain($.model.shown, subject) });
+      // What was attached went with the answer, and the next one begins with nothing.
+      const now = told.evolve({ sending: null, round: (round) => round + 1, attachments: [], shown: decided ? subject : readAgain($.model.shown, subject) });
       return decided ? now.run(focusOn(Title)) : now;
     },
     NotSent: ($, { why }) =>
@@ -202,13 +245,25 @@ export const RunReview = Html.component({
 
     const { annotations, compareWith, review, run, settings, stillMaking } = subject;
     const shown = model.shown ?? subject;
-    const chosen = choosePage(reviewPages, { page: shown.page, factoryId: run.factoryId });
+    const chosen = shown.surface !== null && shown.page === null ? STANDARD : choosePage(reviewPages, { page: shown.page, factoryId: run.factoryId });
+    /** The surface as a page can draw it: a file's HTML once it is read. None, and why, for one that can't be read. */
+    const drawn = (): { readonly surface: ReviewSurface | null; readonly problem: string | null } => {
+      const { surface } = shown;
+      if (surface === null || "html" in surface) return { surface, problem: null };
+      const file = surfaceFileOf(shown);
+      if (file === undefined) return { surface: null, problem: `The run has published no file called ${surface.file}` };
+      const html = lastLoaded(h.queries.surface);
+      if (html !== null) return { surface: { html }, problem: null };
+      const unread = whyNotLoaded(h.queries.surface);
+      return unread === null ? { surface, problem: null } : { surface: null, problem: `${file.name} could not be read: ${unread.replace(/\.$/, "")}` };
+    };
+    const { surface, problem: noSurface } = drawn();
     const { pair } = model;
     // Nothing of this run by itself is shown while it is compared: that would give away which of the two it is.
     const compared = typeof pair !== "string" || pair === "asked" || (pair === "none" && model.shown === null && settings.mode === "blind-comparison" && compareWith !== null);
-    const now = { annotations, run, settings, review: review === null ? null : (shown.review ?? review), sending: model.sending !== null };
+    const now = { annotations, run, settings, review: review === null ? null : (shown.review ?? review), sending: model.sending !== null, attachments: model.attachments, attaching: model.attaching };
     const page = () => {
-      const options = { key: `${model.round}`, props: { ...shown, ...now }, onEmit: (event: ReviewEvent) => Message.Answered({ event }) };
+      const options = { key: `${model.round}`, props: { ...shown, ...now, surface }, onEmit: (event: ReviewEvent) => Message.Answered({ event }) };
       return onItsPage(h, chosen, { own: ({ component }, fallback) => component(h, { ...options, fallback }), standard: () => standardPage.component(h, options) });
     };
 
@@ -254,6 +309,7 @@ export const RunReview = Html.component({
         (pair === "early" && compareWith !== null
           ? notice(h, "Another of this title is there now", "Skip this one to compare the two, or judge it by itself now.")
           : stillMaking > 0 && notice(h, `${stillMaking} more of this title ${stillMaking === 1 ? "is" : "are"} still being made`, "Skip this one to compare it when the other is there, or judge it by itself now.")),
+      !compared && noSurface !== null && notice(h, "This review's own surface can't be shown", `${noSurface}. The run's files are shown in its place.`),
       // By its key it is the same page when the two are opened again, with all that was written of each.
       !compared ? page() : typeof pair === "string" ? loading(h) : RunComparison(h, { key: pair.withRunId, props: { comparisonId: pair.comparisonId, canOpenAnew: true }, onEmit: { WentOn: () => Message.Compared(), WantedNew: () => Message.WantedNewPair() } }),
       model.form === "settings" && ReviewSettingsForm(h, { props: { factoryId: run.factoryId, settings, page: chosen.page?.file ?? null }, onEmit: { Closed: () => Message.Closed() } }),

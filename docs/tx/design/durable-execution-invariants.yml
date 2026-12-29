@@ -212,7 +212,7 @@ invariants:
     subsystem: approvals
     test_ref: packages/application/src/workflows/run-workflow/waits.test.ts
   - id: INV-DUR-030
-    rule: "When a reviewer decides a review, the control plane shall keep the verdict, note, tags and the review page's own fields as one annotation in the transaction of the decision, and shall hand the same to the workflow as the review's value, or to the step the run is sent back to."
+    rule: "When a reviewer decides a review, the control plane shall keep the verdict, note, tags, the review page's own fields and the pictures and films attached as one annotation in the transaction of the decision, and shall hand the same to the workflow as the review's value, or to the step the run is sent back to. Of an attachment only its id shall be believed: an answer that attaches what is no picture or film of the run shall be refused with bad_request, and nothing of it kept."
     enforcement: integration_test
     subsystem: approvals
     test_ref: packages/domains/factory-runs/src/durable-approvals.test.ts

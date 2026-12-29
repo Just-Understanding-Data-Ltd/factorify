@@ -6,7 +6,7 @@
 import { Duration, Effect, type Schema } from "effect";
 import { armNamed, type Factory } from "./factory";
 import type { StepFailed } from "./failure";
-import { acceptedBy, type ParentClosePolicy, type ReviewValue, ReviewValueSchema } from "./protocol";
+import { acceptedBy, type ParentClosePolicy, type ReviewSurface, type ReviewValue, ReviewValueSchema } from "./protocol";
 import { WorkflowRun } from "./runtime";
 import { savedWith } from "./values";
 import type { Workflow } from "./workflow";
@@ -16,7 +16,8 @@ const reviews = savedWith(ReviewValueSchema);
 /**
  * Wait for a person to approve, or for the factory's rule to do so. A reviewer who sends the run back
  * restarts it from a step: `rewindTo`, unless they name another. What the review page asked for besides
- * the verdict is in `data`; nothing is, when the review passed by itself.
+ * the verdict is in `data`, and the pictures and films they attached in `attachments`; nothing is, when the review
+ * passed by itself.
  */
 export const humanReview = (
   name: string,
@@ -26,6 +27,8 @@ export const humanReview = (
     readonly show?: Schema.Json | undefined;
     /** The review page to show it on: `review/<page>.ts` of a vertical. The factory's own by default. */
     readonly page?: string | undefined;
+    /** A surface of this review's own, in place of the run's media: see `ForReview`. */
+    readonly surface?: ReviewSurface | undefined;
   } = {},
 ): Effect.Effect<ReviewValue, StepFailed, WorkflowRun> =>
   WorkflowRun.use((run) => run.wait({ kind: "review", name, ...options })).pipe(Effect.flatMap((value) => reviews.decode(value, name)));

@@ -3,6 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <!-- A review's own surface is drawn in a frame from its srcdoc, which this allows. No address may be loaded into a frame, so a surface cannot take itself, and what it was told, elsewhere. -->
+    <meta http-equiv="Content-Security-Policy" content="frame-src 'none'" />
     <title>Factorify</title>
   </head>
   <body class="bg-[#09090b] text-zinc-100 antialiased selection:bg-zinc-100 selection:text-zinc-950">

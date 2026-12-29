@@ -23,12 +23,13 @@ const setup = () => {
 describe("annotations", () => {
   it.effect("keeps what people say about any run in one place, each with the fields of its own review page", () => Effect.gen(function* () {
     const { service, say } = setup();
-    say({ runId: "r1", review: "cut", verdict: "rewind", note: "Fix the hands", tags: ["hands"], data: { likeness: 2, faults: ["Lip sync"] }, aiPassed: 1 });
+    const attachments = [{ artifactId: "art_1", name: "hands.png", mimeType: "image/png", url: "/v1/artifacts/r1/art_1/content", bytes: 10, sha256: "sha-hands" }];
+    say({ runId: "r1", review: "cut", verdict: "rewind", note: "Fix the hands", tags: ["hands"], data: { likeness: 2, faults: ["Lip sync"] }, attachments, aiPassed: 1 });
     say({ runId: "a1", factoryId: "articles", verdict: "note", reviewer: "bob", data: { clearest: "Intro" }, aiPassed: 0 });
     const { annotations: all, hasMore } = yield* service.list({}, { limit: 50 });
     expect(all.map(({ id }) => id)).toEqual([expect.stringMatching(/^ann_/), expect.stringMatching(/^ann_/)]);
     expect(all).toEqual([
-      expect.objectContaining({ runId: "a1", runTitle: "a1", factoryId: "articles", verdict: "note", reviewer: "bob", note: null, tags: [], review: null, data: { clearest: "Intro" }, judgePassed: false }),
+      expect.objectContaining({ runId: "a1", runTitle: "a1", factoryId: "articles", verdict: "note", reviewer: "bob", note: null, tags: [], review: null, data: { clearest: "Intro" }, attachments: [], judgePassed: false }),
       {
         id: all[1]?.id,
         runId: "r1",
@@ -40,6 +41,7 @@ describe("annotations", () => {
         tags: ["hands"],
         review: "cut",
         data: { likeness: 2, faults: ["Lip sync"] },
+        attachments,
         judgePassed: true,
         comparison: null,
         createdAt: "2026-12-21T00:01:00.000Z",

@@ -57,7 +57,7 @@ export const applyApprovalDecision = (
   at: string,
 ): { readonly events: ReadonlyArray<FactoryEventEnvelope>; readonly nextStatus: string } => {
   const { humanVerdict, nextStatus } = OUTCOMES[input.decision];
-  const { reviewer, note, tags, data } = input;
+  const { reviewer, note, tags, data, attachments } = input;
   const annotationId = insertAnnotation(db, {
     runId: gate.run_id,
     factoryId: gate.factory_id,
@@ -67,6 +67,7 @@ export const applyApprovalDecision = (
     note,
     tags,
     data,
+    attachments,
     aiPassed: runAiPassed(db, gate.run_id),
     createdAt: at,
   });

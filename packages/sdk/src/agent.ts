@@ -103,10 +103,12 @@ const readIn = <S extends AnswerSchema>(returns: S, { text, thread }: AgentReply
 const asText = (value: Schema.Json): string => (typeof value === "string" ? value : JSON.stringify(value));
 
 /** What the reviewer said when the run was sent back, for the end of a prompt. */
-const sentBackWith = ({ note, tags = [], data = {} }: Feedback): ReadonlyArray<string> => [
+const sentBackWith = ({ note, tags = [], data = {}, attachments = [] }: Feedback): ReadonlyArray<string> => [
   note === "" ? "It was sent back." : `It was sent back with this note:\n${note}`,
   ...(tags.length > 0 ? [`The reviewer marked it: ${tags.join(", ")}`] : []),
   ...(Object.keys(data).length > 0 ? [`The reviewer's own fields:\n${JSON.stringify(data)}`] : []),
+  // By the address the control plane serves each at: a step that can fetch them reads `feedback.attachments` itself.
+  ...(attachments.length > 0 ? [`The reviewer attached, to show what is meant:\n${attachments.map(({ name, mimeType, url }) => `- ${name} (${mimeType}), at ${url}`).join("\n")}`] : []),
 ];
 
 const CUT_OFF = "An earlier try at this did not finish. Files it made and things it did may remain: check before you do them again.";

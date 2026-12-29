@@ -31,13 +31,33 @@
  * The workbench gives it the run and sends its answer. Its own fields (`data`) are kept with the verdict, next to
  * everyone else's annotations, and the workflow is given them too. `h.div` and Tailwind's classes do the rest.
  *
+ * `Decision` also takes the pictures and films a reviewer attaches. Hand its events on as above: the workbench uploads the
+ * files, and gives them back as `attachments` of the props.
+ *
+ * A review can bring a surface of its own instead, without a page in the workbench: HTML and CSS that the workflow
+ * gives with `ForReview`, drawn in a frame beside the verdict. `bridge.ts` says what such a surface can do. A page
+ * of your own can place it with `Surface`.
+ *
  * The same file can export `compare`, the page two results are compared on: see `comparePage`.
  */
-export { type Annotation, type ReviewFile, type ReviewSettings, type ReviewStep, type ReviewSubject, type Side, SideSchema } from "../protocol";
+export {
+  type Annotation,
+  type ReviewAttachment,
+  type ReviewFile,
+  type ReviewSettings,
+  type ReviewStep,
+  type ReviewSubject,
+  type ReviewSurface,
+  type Side,
+  SideSchema,
+} from "../protocol";
+export { Attached } from "./attachments";
+export { type FromSurface, FromSurfaceSchema, type SurfaceSubject, type SurfaceTheme, surfaceDocument, surfacePolicy, type ToSurface, ToSurfaceSchema } from "./bridge";
 export { type CompareEvent, CompareEvents, ComparePage, comparePage, CompareProps, Preference, Sides, standardComparison } from "./compare";
 export { Press, Score, Section, Ticks, toggled } from "./controls";
 export { Decision } from "./decision";
 export { FileLink, Media, MediaTime, mediaTime, PlayMedia, playMedia } from "./media";
 export { type ReviewEvent, ReviewEvents, ReviewPage, reviewPage, ReviewProps } from "./page";
 export { standardPage } from "./standard";
+export { Surface, SurfaceBridge, type SurfaceEvent, SurfaceEvents } from "./surface";
 export { Earlier, savedFields, Scores, Steps, stepValue, Value } from "./values";

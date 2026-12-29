@@ -71,7 +71,13 @@ export const lastSentBack = (db: ControlPlaneSqlite, runId: string, step?: strin
       ),
     );
   const last = db
-    .select({ note: approvalGates.note, step: approvalGates.rewind_to_stage, tags_json: annotations.tags_json, data_json: annotations.data_json })
+    .select({
+      note: approvalGates.note,
+      step: approvalGates.rewind_to_stage,
+      tags_json: annotations.tags_json,
+      data_json: annotations.data_json,
+      attachments_json: annotations.attachments_json,
+    })
     .from(approvalGates)
     // An operator's resume goes back to a step without an annotation.
     .leftJoin(annotations, eq(annotations.id, approvalGates.annotation_id))

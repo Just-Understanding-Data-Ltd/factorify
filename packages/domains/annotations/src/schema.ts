@@ -27,6 +27,8 @@ export const annotations = sqliteTable(
     data_json: text("data_json").notNull().default("{}"),
     /** The comparison it was given in; null outside one. */
     comparison_id: text("comparison_id"),
+    /** The pictures and films that were attached to it: a JSON list of ReviewAttachment. */
+    attachments_json: text("attachments_json").notNull().default("[]"),
   },
   (t) => [
     index("idx_annotations_run").on(t.run_id, t.created_at),

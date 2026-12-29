@@ -1,17 +1,21 @@
 /** What a review page is: a component that is given everything about one run, and answers with the reviewer's verdict. */
 import { Schema } from "effect";
 import { type Component, UiSchema } from "effect/ui";
-import { RemarksSchema, ReviewSubjectSchema } from "../protocol";
+import { RemarksSchema, ReviewAttachmentSchema, ReviewSubjectSchema } from "../protocol";
 
 /** What a review page is given. */
 export const ReviewProps = Schema.Struct({
   ...ReviewSubjectSchema.fields,
   /** An answer is on its way, so another would be too many. */
   sending: Schema.Boolean,
+  /** The pictures and films the reviewer has attached to the answer they are writing. They go with it, whichever it is. */
+  attachments: Schema.Array(ReviewAttachmentSchema),
+  /** Files are on their way to the run, so the answer has to wait for them. */
+  attaching: Schema.Boolean,
 });
 export type ReviewProps = typeof ReviewProps.Type;
 
-/** What a review page can answer. Each takes a note, tags and the page's own fields (`data`). */
+/** What a review page can answer. Each answer takes a note, tags, the page's own fields (`data`) and what was attached. */
 export const ReviewEvents = UiSchema.TaggedEnum({
   /** Answers the review that waits, or calls a run that has ended good. */
   Approved: RemarksSchema.fields,
@@ -23,6 +27,10 @@ export const ReviewEvents = UiSchema.TaggedEnum({
   Noted: RemarksSchema.fields,
   /** Goes on to the next run. */
   Skipped: {},
+  /** Picked or dropped pictures and films to go with the answer. The workbench uploads them to the run, and gives them back as `attachments`. */
+  Attached: { files: Schema.Array(Schema.instanceOf(File)) },
+  /** Took one of them off again. */
+  Detached: { artifactId: Schema.String },
 });
 export type ReviewEvent = typeof ReviewEvents.Type;
 

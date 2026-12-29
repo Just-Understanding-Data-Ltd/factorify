@@ -5,12 +5,13 @@
 import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import { Array as Arr, type Effect, Option, Schema } from "effect";
 import { insertAnnotation } from "@domains/annotations";
-import { attempt, type ControlPlaneError, type ControlPlaneSqlite, inTransaction, refuse } from "@factorify/runtime";
+import { attempt, ControlPlaneError, type ControlPlaneSqlite, inTransaction, refuse } from "@factorify/runtime";
 import { answerIn, criteriaIn, isNote, type ReviewFile, type ReviewStep, type ReviewSubject, type RunEntry } from "@factorify/sdk/protocol";
 import { rewindTargetOf } from "./approval-gates";
 import { runAiPassed, RUN_PASS_THRESHOLD_SQL } from "./control-plane-runs";
 import { artifactUrl } from "./published-file";
 import { asEntryRow, entryWait, listRunEntries, LIVE_ENTRY, liveEntries, placesToGoBack } from "./run-entries";
+import { withOwnAttachments } from "./run-artifacts";
 import { MEDIA_PROBE_ENRICHER } from "./run-enrichments";
 import { findRunRow } from "./run-list";
 import type { RunRemark } from "./run-requests";
@@ -169,7 +170,7 @@ export const findRunUnderReview = (db: ControlPlaneSqlite, runId: string, entry?
   const name = entry ?? gate?.gate_id;
   const asked = name === undefined ? reviews.at(-1) : reviews.find(({ activity_name }) => activity_name === name);
   const wait = asked && entryWait(asked);
-  const { show = null, page = null } = wait?.kind === "review" ? wait : {};
+  const { show = null, page = null, surface = null } = wait?.kind === "review" ? wait : {};
   return {
     run: {
       id: runId,
@@ -184,6 +185,7 @@ export const findRunUnderReview = (db: ControlPlaneSqlite, runId: string, entry?
     },
     page,
     show,
+    surface,
     review: gate
       ? {
           approvalId: gate.id,
@@ -208,13 +210,15 @@ export const annotateRun = (db: ControlPlaneSqlite, remark: RunRemark, at: strin
   const run = findRunRow(db, runId);
   if (!run) return refuse("not_found", `Run ${runId} not found`);
   if (run.factory_id !== factoryId) return refuse("bad_request", `Run ${runId} belongs to factory ${run.factory_id}, not ${factoryId}`);
+  const said = withOwnAttachments(db, runId, remark);
+  if (said instanceof ControlPlaneError) return said;
   const gate = waitingGate(db, runId);
   if (verdict !== "note") {
     if (gate) return refuse("conflict", `Run ${runId} waits for review "${gate.gate_id}": answer it with approval ${gate.id}`);
     if (!isTerminalRunStatus(run.status)) return refuse("conflict", `Run ${runId} is ${run.status}, so it cannot be judged yet. Leave a note instead`);
     db.update(factoryRuns).set({ human_verdict: verdict, updated_at: at }).where(eq(factoryRuns.id, runId)).run();
   }
-  return { id: insertAnnotation(db, { ...remark, review: gate?.gate_id, aiPassed: runAiPassed(db, runId), createdAt: at }), createdAt: at };
+  return { id: insertAnnotation(db, { ...said, review: gate?.gate_id, aiPassed: runAiPassed(db, runId), createdAt: at }), createdAt: at };
 };
 
 /** The service behind judging runs, on the control-plane database. */

@@ -14,7 +14,7 @@ export const listApprovals = contract({
 export const resolveApproval = contract({
   id: "approvals.resolve",
   summary: "Approve, reject or rewind a gated run, auditing the reviewer's decision.",
-  details: "The note, the tags and the review page's own fields (`data`) are kept as one annotation, and go to the workflow, or to the step the run goes back to.",
+  details: "The note, the tags, the review page's own fields (`data`) and the pictures and films attached (`attachments`) are kept as one annotation, and go to the workflow, or to the step the run goes back to. An attachment is a file uploaded to the run before: only its `artifactId` is believed, and one of another run is refused.",
   auth: "tailscale-operator",
   http: {
     method: "POST",

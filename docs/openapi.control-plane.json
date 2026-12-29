@@ -1440,6 +1440,49 @@
                       }
                     ]
                   },
+                  "attachments": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "artifactId": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "mimeType": {
+                              "type": "string"
+                            },
+                            "url": {
+                              "type": "string"
+                            },
+                            "bytes": {
+                              "type": "number"
+                            },
+                            "sha256": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "artifactId",
+                            "name",
+                            "mimeType",
+                            "url",
+                            "bytes",
+                            "sha256"
+                          ],
+                          "additionalProperties": true
+                        },
+                        "maxItems": 20
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "previous": {
                     "anyOf": [
                       {},
@@ -1615,6 +1658,49 @@
                         "anyOf": [
                           {
                             "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "attachments": {
+                        "anyOf": [
+                          {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "artifactId": {
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "type": "string"
+                                },
+                                "mimeType": {
+                                  "type": "string"
+                                },
+                                "url": {
+                                  "type": "string"
+                                },
+                                "bytes": {
+                                  "type": "number"
+                                },
+                                "sha256": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "artifactId",
+                                "name",
+                                "mimeType",
+                                "url",
+                                "bytes",
+                                "sha256"
+                              ],
+                              "additionalProperties": true
+                            },
+                            "maxItems": 20
                           },
                           {
                             "type": "null"
@@ -2588,6 +2674,47 @@
                     "anyOf": [
                       {
                         "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "surface": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "html": {
+                            "type": "string"
+                          },
+                          "css": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "html"
+                        ],
+                        "additionalProperties": true
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "file": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "file"
+                        ],
+                        "additionalProperties": true
                       },
                       {
                         "type": "null"
@@ -7879,6 +8006,47 @@
             ]
           },
           "show": {},
+          "surface": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "html": {
+                    "type": "string"
+                  },
+                  "css": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "html"
+                ],
+                "additionalProperties": true
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "file"
+                ],
+                "additionalProperties": true
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "review": {
             "anyOf": [
               {
@@ -8269,6 +8437,41 @@
                 "data": {
                   "type": "object"
                 },
+                "attachments": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "artifactId": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "mimeType": {
+                        "type": "string"
+                      },
+                      "url": {
+                        "type": "string"
+                      },
+                      "bytes": {
+                        "type": "number"
+                      },
+                      "sha256": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "artifactId",
+                      "name",
+                      "mimeType",
+                      "url",
+                      "bytes",
+                      "sha256"
+                    ],
+                    "additionalProperties": true
+                  }
+                },
                 "judgePassed": {
                   "anyOf": [
                     {
@@ -8304,6 +8507,7 @@
                 "tags",
                 "review",
                 "data",
+                "attachments",
                 "judgePassed",
                 "comparison",
                 "createdAt"
@@ -8347,6 +8551,7 @@
           "run",
           "page",
           "show",
+          "surface",
           "review",
           "steps",
           "files",
@@ -12903,6 +13108,41 @@
                 "data": {
                   "type": "object"
                 },
+                "attachments": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "artifactId": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "mimeType": {
+                        "type": "string"
+                      },
+                      "url": {
+                        "type": "string"
+                      },
+                      "bytes": {
+                        "type": "number"
+                      },
+                      "sha256": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "artifactId",
+                      "name",
+                      "mimeType",
+                      "url",
+                      "bytes",
+                      "sha256"
+                    ],
+                    "additionalProperties": true
+                  }
+                },
                 "judgePassed": {
                   "anyOf": [
                     {
@@ -12938,6 +13178,7 @@
                 "tags",
                 "review",
                 "data",
+                "attachments",
                 "judgePassed",
                 "comparison",
                 "createdAt"
@@ -13046,6 +13287,49 @@
             "anyOf": [
               {
                 "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "attachments": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "artifactId": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "mimeType": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    },
+                    "bytes": {
+                      "type": "number"
+                    },
+                    "sha256": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "artifactId",
+                    "name",
+                    "mimeType",
+                    "url",
+                    "bytes",
+                    "sha256"
+                  ],
+                  "additionalProperties": true
+                },
+                "maxItems": 20
               },
               {
                 "type": "null"
@@ -13532,6 +13816,49 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "attachments": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "artifactId": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "mimeType": {
+                              "type": "string"
+                            },
+                            "url": {
+                              "type": "string"
+                            },
+                            "bytes": {
+                              "type": "number"
+                            },
+                            "sha256": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "artifactId",
+                            "name",
+                            "mimeType",
+                            "url",
+                            "bytes",
+                            "sha256"
+                          ],
+                          "additionalProperties": true
+                        },
+                        "maxItems": 20
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "additionalProperties": true
@@ -13573,6 +13900,49 @@
                     "anyOf": [
                       {
                         "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "attachments": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "artifactId": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "mimeType": {
+                              "type": "string"
+                            },
+                            "url": {
+                              "type": "string"
+                            },
+                            "bytes": {
+                              "type": "number"
+                            },
+                            "sha256": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "artifactId",
+                            "name",
+                            "mimeType",
+                            "url",
+                            "bytes",
+                            "sha256"
+                          ],
+                          "additionalProperties": true
+                        },
+                        "maxItems": 20
                       },
                       {
                         "type": "null"
@@ -14103,6 +14473,49 @@
             "anyOf": [
               {
                 "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "attachments": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "artifactId": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "mimeType": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    },
+                    "bytes": {
+                      "type": "number"
+                    },
+                    "sha256": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "artifactId",
+                    "name",
+                    "mimeType",
+                    "url",
+                    "bytes",
+                    "sha256"
+                  ],
+                  "additionalProperties": true
+                },
+                "maxItems": 20
               },
               {
                 "type": "null"
@@ -21409,6 +21822,41 @@
                 "data": {
                   "type": "object"
                 },
+                "attachments": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "artifactId": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "mimeType": {
+                        "type": "string"
+                      },
+                      "url": {
+                        "type": "string"
+                      },
+                      "bytes": {
+                        "type": "number"
+                      },
+                      "sha256": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "artifactId",
+                      "name",
+                      "mimeType",
+                      "url",
+                      "bytes",
+                      "sha256"
+                    ],
+                    "additionalProperties": true
+                  }
+                },
                 "judgePassed": {
                   "anyOf": [
                     {
@@ -21444,6 +21892,7 @@
                 "tags",
                 "review",
                 "data",
+                "attachments",
                 "judgePassed",
                 "comparison",
                 "createdAt"
@@ -29687,7 +30136,7 @@
           "Approvals & Annotations"
         ],
         "summary": "Approve, reject or rewind a gated run, auditing the reviewer's decision.",
-        "description": "The note, the tags and the review page's own fields (`data`) are kept as one annotation, and go to the workflow, or to the step the run goes back to. Can start work that costs money. For operators: needs the operator token when the control plane has one.",
+        "description": "The note, the tags, the review page's own fields (`data`) and the pictures and films attached (`attachments`) are kept as one annotation, and go to the workflow, or to the step the run goes back to. An attachment is a file uploaded to the run before: only its `artifactId` is believed, and one of another run is refused. Can start work that costs money. For operators: needs the operator token when the control plane has one.",
         "security": [
           {
             "operatorBearer": []

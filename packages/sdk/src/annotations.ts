@@ -4,7 +4,7 @@
  */
 import { Context, type Duration, type Schema, SchemaAST } from "effect";
 import type { Agent } from "./agent";
-import { type ParentClosePolicy, ReviewValueSchema } from "./protocol";
+import { type ParentClosePolicy, type ReviewSurface, ReviewValueSchema } from "./protocol";
 import type { Whom } from "./settings";
 
 /**
@@ -45,8 +45,17 @@ interface ForReview {
   readonly rewindTo?: string;
   /** The review page to show it on: `review/<page>.ts` of a vertical. The factory's own by default. */
   readonly page?: string;
+  /**
+   * A surface of this review's own, in place of the run's media: `{ html, css }` written out, or `{ file }`, an `.html`
+   * file the run published. It is drawn in a frame that reaches neither the workbench nor the network, and needs no page
+   * built into the workbench. `review/bridge.ts` says how it talks to the review.
+   */
+  readonly surface?: ReviewSurface;
 }
-/** What a reviewer is given: `DurableDeferred.await(Approval).pipe(Effect.provideService(ForReview, { show: draft, rewindTo: "draft" }))`. */
+/**
+ * What a reviewer is given: `DurableDeferred.await(Approval).pipe(Effect.provideService(ForReview, { show: draft, rewindTo: "draft" }))`,
+ * or with a surface of its own `{ show: scenes, surface: { html: "<ol id=scenes></ol><script>...</script>", css: "li { animation: rise 0.4s }" } }`.
+ */
 export const ForReview = Context.Reference<ForReview>("@factorify/sdk/ForReview", { defaultValue: () => ({}) });
 
 /** The annotation of a schema whose values the factory acts on. */
@@ -57,6 +66,7 @@ export const standsFor = (schema: Schema.Constraint | undefined): Schema.Json | 
 
 /**
  * What a reviewer decides. A deferred whose success it is waits for a person, or for the factory's rule, where any other one
- * waits for a signal: `DurableDeferred.make("approve", { success: Reviewed })`.
+ * waits for a signal: `DurableDeferred.make("approve", { success: Reviewed })`. With the note, the tags and the page's own
+ * fields (`data`) come the pictures and films the reviewer attached (`attachments`).
  */
 export const Reviewed = ReviewValueSchema.annotate({ [STANDS_FOR]: "review" });
