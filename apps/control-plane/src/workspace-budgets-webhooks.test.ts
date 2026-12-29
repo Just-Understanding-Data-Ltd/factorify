@@ -1,10 +1,8 @@
 /** The budget of a workspace and the outbound webhooks over HTTP, against a control plane that listens, with a receiver that does too. */
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 import { verifyDelivery } from "@domains/audit/testing";
 import { Schema } from "effect";
-import { expect, it, onTestFinished, vi } from "vitest";
-import { articleWorker, boot, postJson, pushRun, readJson } from "./testing";
+import { expect, it, vi } from "vitest";
+import { articleWorker, boot, postJson, pushRun, readJson, receiver } from "./testing";
 
 const send = (url: string, method: "PUT" | "PATCH" | "DELETE" | "POST", body?: object | string) =>
   fetch(url, { method, ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: typeof body === "string" ? body : JSON.stringify(body) }) });
@@ -100,27 +98,6 @@ it("keeps a workspace to its budget over HTTP: it is set, read and taken off, a 
   expect(await readJson(fetch(budget), Budget)).toEqual({ workspaceId: "north", budget: null });
   expect(await usage()).toMatchObject({ spentUsd: 1.2, remainingUsd: null, exhausted: false });
 }, 60_000);
-
-/** A receiver on this machine, which keeps what it is sent and says so to whoever waits for it. */
-const receiver = async () => {
-  const got: Array<{ readonly body: string; readonly signature: string | undefined; readonly event: string | undefined }> = [];
-  const server = createServer((request, response) => {
-    const chunks: Array<Buffer> = [];
-    request.on("data", (chunk: Buffer) => chunks.push(chunk));
-    request.on("end", () => {
-      const header = (name: string) => {
-        const value = request.headers[name];
-        return typeof value === "string" ? value : undefined;
-      };
-      got.push({ body: Buffer.concat(chunks).toString("utf8"), signature: header("x-factorify-signature"), event: header("x-factorify-event") });
-      response.writeHead(204).end();
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  onTestFinished(() => void server.close());
-  const address: AddressInfo | string | null = server.address();
-  return { got, url: `http://127.0.0.1:${address !== null && typeof address === "object" ? address.port : 0}/hooks/factorify` };
-};
 
 it("lists the budgets that there are over HTTP, also of a workspace without a run, which the list of workspaces leaves out", async () => {
   const { base } = await boot();

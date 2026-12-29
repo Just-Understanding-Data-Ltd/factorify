@@ -1,4 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { signWebhookPayload } from "@domains/factories/testing";
 import { makeLocalFileMover, noNameLookup, registerVerticalPlugin, type SqliteDb, sweepControlPlane } from "@factorify/application/control-plane";
@@ -104,6 +106,27 @@ export const articleWorker = (base: string, workerId: string, token = "") => {
     return call("finish-run", runId, attempt, { outcome: { ok: true, value: null } });
   };
   return { register, claim, call, finish };
+};
+
+/** A receiver on this machine, which keeps what it is sent and says so to whoever waits for it. */
+export const receiver = async () => {
+  const got: Array<{ readonly body: string; readonly signature: string | undefined; readonly event: string | undefined }> = [];
+  const server = createServer((request, response) => {
+    const chunks: Array<Buffer> = [];
+    request.on("data", (chunk: Buffer) => chunks.push(chunk));
+    request.on("end", () => {
+      const header = (name: string) => {
+        const value = request.headers[name];
+        return typeof value === "string" ? value : undefined;
+      };
+      got.push({ body: Buffer.concat(chunks).toString("utf8"), signature: header("x-factorify-signature"), event: header("x-factorify-event") });
+      response.writeHead(204).end();
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  onTestFinished(() => void server.close());
+  const address: AddressInfo | string | null = server.address();
+  return { got, url: `http://127.0.0.1:${address !== null && typeof address === "object" ? address.port : 0}/hooks/factorify` };
 };
 
 /** A folder of verticals holding one factory of the workflow `article@1`, `example-editorial`, with more settings when it is given any. */
