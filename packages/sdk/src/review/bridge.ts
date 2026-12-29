@@ -130,6 +130,9 @@ const mediaFrom = (media: ReadonlyArray<string>): string => ["data:", "blob:", .
 /**
  * The policy of a surface. Its own inline scripts and styles run. Pictures, films and sounds load from `media` alone,
  * and nothing else loads at all: no script, style or font from elsewhere, no request from a script, no frame, no form.
+ *
+ * This keeps the workbench's sign-in from a surface. It does not keep a surface from sending what it is shown away
+ * by WebRTC, which no directive of a policy forbids in today's browsers: a surface is trusted as its workflow is.
  */
 export const surfacePolicy = (media: ReadonlyArray<string>): string =>
   [

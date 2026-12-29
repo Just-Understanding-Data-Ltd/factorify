@@ -434,6 +434,8 @@ yield* humanReview("storyboard", {
 
 The surface runs in a frame that is no part of the workbench (`sandbox="allow-scripts"`, never `allow-same-origin`). It has no sign-in, no storage and no way to the page around it. Its own scripts, styles, `@keyframes`, SVG, canvas and WebGL run as written. It can load pictures, films and sounds from the run's own files and nothing else: no script, style or font from another address, no request from a script, no form, no pop-up. So everything it needs is in the HTML, or among the run's files.
 
+That keeps the workbench and its sign-in out of a surface's reach. It is no promise that a surface written to do harm can send nothing of what it is shown away: no policy of a browser forbids WebRTC, for one. A surface is part of its workflow and is trusted as that code is, so do not publish one that an agent or a stranger wrote and nobody read.
+
 It talks to the review through `window.review`:
 
 | | |
