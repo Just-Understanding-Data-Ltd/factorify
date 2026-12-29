@@ -13,6 +13,7 @@ import {
   factoryRefusal,
   recordRunSpend,
   insertQueuedRootRun,
+  workspaceStartRefusal,
   CLEAR_RUN_LEASE,
   closeAttempt,
   closeRunScope,
@@ -258,6 +259,10 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
             }
           }
 
+          // A workspace that has spent its month starts nothing (INV-DISPATCH-120). A push of runs that are all here already is still answered.
+          const overBudget = items.some((item) => duplicateOf(item) === undefined) ? workspaceStartRefusal(tx, workspaceId, ts) : undefined;
+          if (overBudget !== undefined) return overBudget;
+
           // Only here, because a refusal that is returned keeps what was written before it.
           ensureIntakeQueue(tx, { id: queueId, updatedAt: ts });
           const enqueued: Array<{ readonly runId: string; readonly title: string; readonly runConfigSha256: string; readonly armId: string }> = [];
@@ -493,10 +498,11 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
           } else if (nextStatus === "queued" && signal !== undefined) {
             // The queue runs less at once and tries this again. Several runs meet one rate limit together, so
             // counting them would slow the queue to one run before that can help. The last try of each still counts.
-          } else if (!isNeverSlowed && nextStatus !== "cancelled" && failureKind !== "aborted") {
+          } else if (!isNeverSlowed && nextStatus !== "cancelled" && failureKind !== "aborted" && failureKind !== "budget") {
             // An attempt stopped by a cancellation, a lost lease or a worker restart is not a stage
             // failure, so it never slows the queue. Repeated spend refusals do: each would fail the
-            // next run too, and one run at a time keeps the rest of the queue from burning down.
+            // next run too, and one run at a time keeps the rest of the queue from burning down. A workspace
+            // that has used up its budget does not: its queue has the runs of other workspaces too.
             const signature = `${input.stageId}:${input.errorSignature ?? input.errorMessage ?? "unknown"}`;
             const failures = countQueueFailure(tx, { queueId: run.queue_id, signature, at: ts });
             // The queue goes on, one run at a time (queueLimit), so this says it again as the failures go on.

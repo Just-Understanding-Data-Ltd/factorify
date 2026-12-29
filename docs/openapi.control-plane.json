@@ -1621,7 +1621,9 @@
                     "enum": [
                       "per-run",
                       "daily",
-                      "queue"
+                      "queue",
+                      "workspace-run",
+                      "workspace-month"
                     ]
                   },
                   "millicents": {
@@ -17406,6 +17408,495 @@
         ],
         "additionalProperties": true
       },
+      "OutboundWebhook": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "What every other operation names it by."
+          },
+          "name": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string",
+            "description": "Where its deliveries are sent."
+          },
+          "workspaceId": {
+            "type": "string",
+            "description": "The workspace whose runs it is told of, or \"*\" for every run."
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What it is told of: run.waiting_for_review, run.completed, run.failed."
+          },
+          "secretHint": {
+            "type": "string",
+            "description": "The start and the end of the signing secret. The secret itself is told once, when it is made."
+          },
+          "workbenchUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What `reviewUrl` of a delivery begins with. Null when that is a path."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "False when it was turned off, by a person or because its deliveries kept failing: `lastError` then says why. Nothing is sent meanwhile."
+          },
+          "failureCount": {
+            "type": "number",
+            "description": "How many tries in a row did not get through. 0 once one does."
+          },
+          "lastStatus": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How the last try ended: `delivered` or `failed`. Null before the first."
+          },
+          "lastError": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the last try that failed did. Null once one gets through."
+          },
+          "lastAttemptAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When a delivery was last tried. Null before the first."
+          },
+          "lastSuccessAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When one last got through. Null before the first."
+          },
+          "pendingDeliveries": {
+            "type": "number",
+            "description": "How many deliveries wait to be sent, or to be tried again."
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "url",
+          "workspaceId",
+          "events",
+          "secretHint",
+          "workbenchUrl",
+          "enabled",
+          "failureCount",
+          "lastStatus",
+          "lastError",
+          "lastAttemptAt",
+          "lastSuccessAt",
+          "pendingDeliveries",
+          "createdAt",
+          "updatedAt"
+        ],
+        "additionalProperties": true
+      },
+      "OutboundWebhooksListOutput": {
+        "type": "object",
+        "properties": {
+          "webhooks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OutboundWebhook"
+            }
+          }
+        },
+        "required": [
+          "webhooks"
+        ],
+        "additionalProperties": true
+      },
+      "OutboundWebhooksCreateInput": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "url": {
+            "description": "Where deliveries are sent: an http or https address without a user name or a password in it. One that leads to this machine or a private network is refused unless the control plane was started with FACTORIFY_WEBHOOK_PRIVATE_ADDRESSES=1.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048
+          },
+          "events": {
+            "description": "The events to be told of: run.waiting_for_review, run.completed, run.failed. At least one.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "run.waiting_for_review",
+                "run.completed",
+                "run.failed"
+              ]
+            }
+          },
+          "workspaceId": {
+            "description": "Only the runs of this workspace are told of. \"*\", or nothing, tells of every run, of a workspace or of none.",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "workbenchUrl": {
+            "description": "Where people reach the workbench, such as https://factory.example.com. `reviewUrl` of a delivery begins with it. Without one, or with null, it is a path.",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "enabled": {
+            "description": "False makes it turned off: nothing is sent, and nothing kept to send, until it is turned on. True when left out.",
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "url",
+          "events"
+        ]
+      },
+      "OutboundWebhooksCreateOutput": {
+        "type": "object",
+        "properties": {
+          "webhook": {
+            "$ref": "#/components/schemas/OutboundWebhook"
+          },
+          "signingSecretOnce": {
+            "type": "string",
+            "description": "The secret that every delivery is signed with. It is told this once: keep it where the receiver reads it."
+          }
+        },
+        "required": [
+          "webhook",
+          "signingSecretOnce"
+        ],
+        "additionalProperties": true
+      },
+      "OutboundWebhooksGetOutput": {
+        "type": "object",
+        "properties": {
+          "webhook": {
+            "$ref": "#/components/schemas/OutboundWebhook"
+          }
+        },
+        "required": [
+          "webhook"
+        ],
+        "additionalProperties": true
+      },
+      "OutboundWebhooksUpdateInput": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "description": "What people call it, as in the alert that says it was turned off.",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "url": {
+            "description": "Where deliveries are sent from now on, also those that wait. It is checked as when the webhook was made.",
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "events": {
+            "description": "The events to be told of: run.waiting_for_review, run.completed, run.failed. At least one. A delivery that waits for an event which is no longer among them is given up.",
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "run.waiting_for_review",
+                    "run.completed",
+                    "run.failed"
+                  ]
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "workspaceId": {
+            "description": "Only the runs of this workspace are told of from now on, or \"*\" for every run. A delivery that waits for a run of another workspace is given up.",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "workbenchUrl": {
+            "description": "Where people reach the workbench, such as https://factory.example.com. `reviewUrl` of a delivery begins with it. Without one, or with null, it is a path.",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "enabled": {
+            "description": "False sends nothing and keeps nothing new to send. True sends what waited, in order, and counts what failed from nothing again.",
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": []
+      },
+      "OutboundWebhooksUpdateOutput": {
+        "type": "object",
+        "properties": {
+          "webhook": {
+            "$ref": "#/components/schemas/OutboundWebhook"
+          }
+        },
+        "required": [
+          "webhook"
+        ],
+        "additionalProperties": true
+      },
+      "OutboundWebhooksDeleteOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": true
+      },
+      "OutboundWebhooksRotateSecretOutput": {
+        "type": "object",
+        "properties": {
+          "webhook": {
+            "$ref": "#/components/schemas/OutboundWebhook"
+          },
+          "signingSecretOnce": {
+            "type": "string",
+            "description": "The secret that every delivery is signed with. It is told this once: keep it where the receiver reads it."
+          }
+        },
+        "required": [
+          "webhook",
+          "signingSecretOnce"
+        ],
+        "additionalProperties": true
+      },
+      "OutboundWebhookDelivery": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The `id` of its body and its `X-Factorify-Delivery` header, the same over every try."
+          },
+          "webhookId": {
+            "type": "string"
+          },
+          "eventType": {
+            "type": "string",
+            "description": "What it tells of: one of the webhook's events, or `webhook.ping` for one that was asked for."
+          },
+          "runId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The run that it tells of. Null for a ping."
+          },
+          "status": {
+            "type": "string",
+            "description": "`pending` until it got through (`delivered`) or was given up (`failed`)."
+          },
+          "attempts": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "How often it was tried."
+          },
+          "nextAttemptAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it is tried next. Those of one webhook are sent in order, so it also waits for the ones before it."
+          },
+          "responseStatus": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The HTTP status of the receiver's last answer. Null when it did not answer."
+          },
+          "lastError": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the last try failed, or why it was given up. Null when none failed."
+          },
+          "createdAt": {
+            "type": "string",
+            "description": "When what it tells of happened."
+          },
+          "finishedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it got through or was given up. Null while it waits."
+          }
+        },
+        "required": [
+          "id",
+          "webhookId",
+          "eventType",
+          "runId",
+          "status",
+          "attempts",
+          "nextAttemptAt",
+          "responseStatus",
+          "lastError",
+          "createdAt",
+          "finishedAt"
+        ],
+        "additionalProperties": true
+      },
+      "OutboundWebhooksListDeliveriesOutput": {
+        "type": "object",
+        "properties": {
+          "deliveries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OutboundWebhookDelivery"
+            }
+          }
+        },
+        "required": [
+          "deliveries"
+        ],
+        "additionalProperties": true
+      },
+      "OutboundWebhooksPingOutput": {
+        "type": "object",
+        "properties": {
+          "delivery": {
+            "$ref": "#/components/schemas/OutboundWebhookDelivery"
+          }
+        },
+        "required": [
+          "delivery"
+        ],
+        "additionalProperties": true
+      },
       "BenchmarksListOutput": {
         "type": "object",
         "properties": {
@@ -25543,6 +26034,353 @@
           "prunedCount"
         ],
         "additionalProperties": true
+      },
+      "WorkspaceBudget": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "perRunUsdCap": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The most that one run may cost, in dollars, together with the runs that it started in the same workspace. Null for no cap."
+          },
+          "monthlyUsdCap": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The most that all runs of the workspace may cost in one calendar month of UTC, in dollars. Null for no cap."
+          },
+          "maxConcurrentRuns": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many runs of the workspace may be running at once. Null for no limit."
+          },
+          "createdAt": {
+            "type": "string",
+            "description": "When the workspace was first given a budget that it still has."
+          },
+          "updatedAt": {
+            "type": "string",
+            "description": "When it was last given or changed."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "perRunUsdCap",
+          "monthlyUsdCap",
+          "maxConcurrentRuns",
+          "createdAt",
+          "updatedAt"
+        ],
+        "additionalProperties": true
+      },
+      "WorkspacesGetBudgetOutput": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "budget": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkspaceBudget"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "workspaceId",
+          "budget"
+        ],
+        "additionalProperties": true
+      },
+      "WorkspacesSetBudgetInput": {
+        "type": "object",
+        "properties": {
+          "perRunUsdCap": {
+            "description": "The most that one run may cost, in dollars, together with the runs that it started in the same workspace. A step is told what is left of it and may spend no more, none begins once it is spent, and the run then fails with `workspace_budget_exceeded`. Null or absent for none.",
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1000000000
+              },
+              {
+                "type": "null"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "monthlyUsdCap": {
+            "description": "The most that all runs of the workspace may cost in one calendar month of UTC, in dollars. Once it is spent, no run is started for the workspace, none of its queued runs is claimed, and a run under way fails with `workspace_budget_exceeded` when it would spend more. 0 lets nothing start. Null or absent for none.",
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1000000000
+              },
+              {
+                "type": "null"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maxConcurrentRuns": {
+            "description": "How many runs of the workspace may be running at once. The others wait in their queues. Null or absent for none.",
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 10000
+              },
+              {
+                "type": "null"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": []
+      },
+      "WorkspacesSetBudgetOutput": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "budget": {
+            "$ref": "#/components/schemas/WorkspaceBudget"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "budget"
+        ],
+        "additionalProperties": true
+      },
+      "WorkspacesChangeBudgetInput": {
+        "type": "object",
+        "properties": {
+          "perRunUsdCap": {
+            "description": "The most that one run may cost, in dollars, together with the runs that it started in the same workspace. A step is told what is left of it and may spend no more, none begins once it is spent, and the run then fails with `workspace_budget_exceeded`. Null takes it off, and absent keeps it as it is.",
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1000000000
+              },
+              {
+                "type": "null"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "monthlyUsdCap": {
+            "description": "The most that all runs of the workspace may cost in one calendar month of UTC, in dollars. Once it is spent, no run is started for the workspace, none of its queued runs is claimed, and a run under way fails with `workspace_budget_exceeded` when it would spend more. 0 lets nothing start. Null takes it off, and absent keeps it as it is.",
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1000000000
+              },
+              {
+                "type": "null"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maxConcurrentRuns": {
+            "description": "How many runs of the workspace may be running at once. The others wait in their queues. Null takes it off, and absent keeps it as it is.",
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 10000
+              },
+              {
+                "type": "null"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": []
+      },
+      "WorkspacesChangeBudgetOutput": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "budget": {
+            "$ref": "#/components/schemas/WorkspaceBudget"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "budget"
+        ],
+        "additionalProperties": true
+      },
+      "WorkspacesRemoveBudgetOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": true
+      },
+      "WorkspaceUsage": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "period": {
+            "type": "object",
+            "properties": {
+              "start": {
+                "type": "string"
+              },
+              "end": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "start",
+              "end"
+            ],
+            "additionalProperties": true,
+            "description": "The calendar month of UTC that is counted: from its first instant until the first instant of the next, which is left out."
+          },
+          "spentUsd": {
+            "type": "number",
+            "description": "What was paid for the runs of the workspace within the period, whenever each run started. A run counts once, also when another run of the workspace started it."
+          },
+          "budget": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkspaceBudget"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the workspace has no budget, and so no limit."
+          },
+          "remainingUsd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What is left of the monthly cap, never less than 0. Null when there is no monthly cap."
+          },
+          "exhausted": {
+            "type": "boolean",
+            "description": "Whether the monthly cap is spent, so that nothing more is started for the workspace."
+          },
+          "activeRuns": {
+            "type": "number",
+            "description": "The runs of the workspace that have not ended: queued, running, asleep or waiting for a person."
+          },
+          "runningRuns": {
+            "type": "number",
+            "description": "Those of them that a worker is carrying out now, which `maxConcurrentRuns` counts."
+          },
+          "byFactory": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "factoryId": {
+                  "type": "string"
+                },
+                "spentUsd": {
+                  "type": "number",
+                  "description": "What was paid for its runs within the period."
+                },
+                "runs": {
+                  "type": "number",
+                  "description": "How many of its runs were paid for within the period."
+                },
+                "activeRuns": {
+                  "type": "number",
+                  "description": "How many of its runs have not ended."
+                }
+              },
+              "required": [
+                "factoryId",
+                "spentUsd",
+                "runs",
+                "activeRuns"
+              ],
+              "additionalProperties": true
+            },
+            "description": "The same for each factory that has runs of the workspace which were paid for in the period or have not ended, the one that cost the most first."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "period",
+          "spentUsd",
+          "budget",
+          "remainingUsd",
+          "exhausted",
+          "activeRuns",
+          "runningRuns",
+          "byFactory"
+        ],
+        "additionalProperties": true
+      },
+      "WorkspacesUsageOutput": {
+        "$ref": "#/components/schemas/WorkspaceUsage"
       }
     }
   },
@@ -26899,6 +27737,9 @@
           "401": {
             "description": "No token, or one that may not call this"
           },
+          "402": {
+            "description": "The workspace of the runs has spent its monthly budget, so nothing was queued. The code is `budget_exceeded`, and `details` say what was spent"
+          },
           "404": {
             "description": "There is no such record"
           },
@@ -26988,6 +27829,9 @@
           "401": {
             "description": "No token, or one that may not call this"
           },
+          "402": {
+            "description": "The workspace of the runs has spent its monthly budget, so nothing was queued. The code is `budget_exceeded`, and `details` say what was spent"
+          },
           "404": {
             "description": "There is no such record"
           }
@@ -27046,6 +27890,9 @@
           },
           "401": {
             "description": "No token, or one that may not call this"
+          },
+          "402": {
+            "description": "The workspace of the runs has spent its monthly budget, so nothing was queued. The code is `budget_exceeded`, and `details` say what was spent"
           },
           "404": {
             "description": "There is no such record"
@@ -27328,6 +28175,9 @@
           },
           "401": {
             "description": "No token, or one that may not call this"
+          },
+          "402": {
+            "description": "The workspace of the runs has spent its monthly budget, so nothing was queued. The code is `budget_exceeded`, and `details` say what was spent"
           },
           "404": {
             "description": "There is no such record"
@@ -27883,6 +28733,9 @@
           },
           "401": {
             "description": "No token, or one that may not call this"
+          },
+          "402": {
+            "description": "The workspace of the runs has spent its monthly budget, so nothing was queued. The code is `budget_exceeded`, and `details` say what was spent"
           },
           "404": {
             "description": "There is no such record"
@@ -31571,6 +32424,9 @@
           "401": {
             "description": "The signature does not match"
           },
+          "402": {
+            "description": "The workspace that the trigger starts runs for has spent its monthly budget. The code is `budget_exceeded`, and the sender is told no figures"
+          },
           "404": {
             "description": "There is no such record"
           },
@@ -31632,6 +32488,9 @@
           },
           "401": {
             "description": "No token, or one that may not call this"
+          },
+          "402": {
+            "description": "The workspace of the runs has spent its monthly budget, so nothing was queued. The code is `budget_exceeded`, and `details` say what was spent"
           },
           "404": {
             "description": "There is no such record"
@@ -31790,6 +32649,407 @@
           },
           "404": {
             "description": "There is no such record"
+          }
+        }
+      }
+    },
+    "/v1/outbound-webhooks": {
+      "get": {
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "List the outbound webhooks: who is told of what runs do. Signing secrets appear only as a hint.",
+        "description": "These call out, to a receiver of yours. The webhooks that start runs are the triggers of webhooks.list. For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutboundWebhooksListOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "Have an address told when a run waits for a review, passes or fails. Its signing secret is returned this once.",
+        "description": "The events are run.waiting_for_review, run.completed, run.failed. `run.failed` is every end but passing, and its `status` says which. With `workspaceId` only the runs of that workspace are told of, and with \"*\" or none every run. A delivery is a POST of JSON: `id`, which stays the same when it is tried again, `type`, `createdAt` and `data`, which names the run, its factory, its workspace and its title, and what the event adds. Its `X-Factorify-Event` header names the event, `X-Factorify-Delivery` the delivery, and `X-Factorify-Signature` is `t=<seconds since 1970>,v1=<HMAC-SHA256 of \"<t>.<body>\" with the secret, in hex>`: check it over the exact bytes of the body, and refuse a `t` that is more than five minutes old. Anything but a 2xx answer within ten seconds counts as failed. A redirect is not followed: a 3xx answer, like a 4xx answer other than 408, 425 and 429, gives the delivery up at once. Any other failure is tried again up to seven times over a day, after which the webhook is turned off and an alert says so, as it is after twenty tries in a row that failed, of whatever deliveries. What waited is kept, and outboundWebhooks.update with `enabled: true` turns it on again. A webhook gets its deliveries in the order of the events, one at a time, and may get one twice, so go by `id`. Events from before the webhook was made, or from while it was off, are not sent. The address may not lead to this machine or a private network unless the control plane was started with FACTORIFY_WEBHOOK_PRIVATE_ADDRESSES=1. For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutboundWebhooksCreateInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutboundWebhooksCreateOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          },
+          "409": {
+            "description": "There are as many outbound webhooks as there may be. Delete one first"
+          }
+        }
+      }
+    },
+    "/v1/outbound-webhooks/{webhookId}": {
+      "get": {
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "Read one outbound webhook: where it sends, how the last try went and how much waits.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "webhookId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutboundWebhooksGetOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "Rename an outbound webhook, turn it off or on, or change its address, events, workspace or workbench address.",
+        "description": "A field that is left out stays as it is, and at least one is needed. Its signing secret stays: outboundWebhooks.rotateSecret gives it a new one. Turning it on again sends what waited, in order. For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "webhookId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutboundWebhooksUpdateInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutboundWebhooksUpdateOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "Delete an outbound webhook, with what it was sent and what waited for it.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "webhookId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutboundWebhooksDeleteOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          }
+        }
+      }
+    },
+    "/v1/outbound-webhooks/{webhookId}/rotate-secret": {
+      "post": {
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "Give an outbound webhook a new signing secret, which is returned this once. The old one stops signing at once.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "webhookId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutboundWebhooksRotateSecretOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          }
+        }
+      }
+    },
+    "/v1/outbound-webhooks/{webhookId}/deliveries": {
+      "get": {
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "List what an outbound webhook was sent or is to be sent, the newest first, and how each try went.",
+        "description": "A delivery is kept for 30 days. For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "webhookId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "How many, up to 200. By default 50.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutboundWebhooksListDeliveriesOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          }
+        }
+      }
+    },
+    "/v1/outbound-webhooks/{webhookId}/ping": {
+      "post": {
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "Send an outbound webhook a delivery of the type `webhook.ping`, to see that its receiver is reached and checks the signature.",
+        "description": "It is sent like any other, after what already waits. outboundWebhooks.listDeliveries shows how it went. A webhook that is turned off is sent nothing, so it is refused with 409. For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "webhookId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutboundWebhooksPingOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          },
+          "409": {
+            "description": "The webhook is turned off. Turn it on first"
           }
         }
       }
@@ -34665,6 +35925,265 @@
           },
           "409": {
             "description": "A backup is under way already"
+          }
+        }
+      }
+    },
+    "/v1/workspaces/{workspaceId}/budget": {
+      "get": {
+        "tags": [
+          "Sessions, Bandits & Admin"
+        ],
+        "summary": "Read the budget of a workspace: what one run may cost, what a month may cost and how many runs may run at once.",
+        "description": "`budget` is null for a workspace that has none, which has no limit. workspaces.usage tells what was spent against it. For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspacesGetBudgetOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Sessions, Bandits & Admin"
+        ],
+        "summary": "Give a workspace a budget, in place of the one it had.",
+        "description": "Every limit is its own and may be left out: one that is absent or null is taken off, so send all that are to hold, or change some of them with workspaces.changeBudget. At least one is needed, and a field with another name is not read. Amounts are dollars, kept to a thousandth of a cent. The month is the calendar month of UTC, and what a run cost counts in the month in which it was paid. Once the monthly cap is spent, whatever would start a run for the workspace is refused with 402 and the code `budget_exceeded`, whose `details` give `capUsd`, `spentUsd`, `remainingUsd`, `periodStart` and `periodEnd`. Queued runs of the workspace wait while the month is spent or `maxConcurrentRuns` of its runs are running, and runs.diagnose says so. A run under way that would pass `perRunUsdCap` or the monthly cap fails with the signature `workspace_budget_exceeded`: raise the budget and runs.resume carries it on from where it stopped. It holds from the next step of every run on. For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkspacesSetBudgetInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspacesSetBudgetOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Sessions, Bandits & Admin"
+        ],
+        "summary": "Change some limits of the budget of a workspace, and keep the others.",
+        "description": "A limit that is left out stays as it is, and null takes one off. A workspace without a budget gets one of the limits that are named. It is refused when it names no limit, or would leave none: workspaces.removeBudget takes the budget off. What the limits mean is said at workspaces.setBudget. For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkspacesChangeBudgetInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspacesChangeBudgetOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Sessions, Bandits & Admin"
+        ],
+        "summary": "Take the budget of a workspace off, so that it has no limit again.",
+        "description": "Answers 404 when the workspace has none. For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspacesRemoveBudgetOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          }
+        }
+      }
+    },
+    "/v1/workspaces/{workspaceId}/usage": {
+      "get": {
+        "tags": [
+          "Sessions, Bandits & Admin"
+        ],
+        "summary": "Tell what a workspace has spent this month, what its budget leaves, how many of its runs are under way, and the same for each factory.",
+        "description": "The month is the calendar month of UTC. It answers for a workspace without a budget or without runs as well, with nothing spent. For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspacesUsageOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
           }
         }
       }

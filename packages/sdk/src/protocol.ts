@@ -71,6 +71,8 @@ export const WORKER_LOST = "worker_lost";
 const NO_ROOM_LIMIT_MS = 86_400_000;
 /** What a paid call fails with that a cap refused. The name of the cap follows. */
 export const SPEND_REFUSED = "spend_refused:";
+/** What a step fails with, and so its run, when the budget of the run's workspace is used up. It is not tried again. */
+export const WORKSPACE_BUDGET_EXCEEDED = "workspace_budget_exceeded";
 /** Whether a paid call was refused by a cap that counts anew each day, so that the run can go on tomorrow. */
 export const isRefusedForToday = (signature: string): boolean => signature === `${SPEND_REFUSED}daily` || signature === `${SPEND_REFUSED}queue`;
 /** Why somebody else was asked than a provider that is down to its reserve, or nobody was. Its id follows. */
@@ -371,8 +373,11 @@ export const StartStepInputSchema = Schema.Struct({
 });
 export type StartStepInput = typeof StartStepInputSchema.Type;
 
-/** The cap that leaves the run the least now, and what the run may have cost in all to stay within it. */
-export const RunSpendLimitSchema = Schema.Struct({ cap: Schema.Literals(["per-run", "daily", "queue"]), millicents: Schema.Finite });
+/**
+ * The cap that leaves the run the least now, and what the run may have cost in all to stay within it. The last two are
+ * of the budget of the run's workspace: what one run of it may cost, and what all of them may in a month.
+ */
+export const RunSpendLimitSchema = Schema.Struct({ cap: Schema.Literals(["per-run", "daily", "queue", "workspace-run", "workspace-month"]), millicents: Schema.Finite });
 export type RunSpendLimit = typeof RunSpendLimitSchema.Type;
 
 export const StartStepReplySchema = Schema.Union([

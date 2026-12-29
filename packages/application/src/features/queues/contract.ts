@@ -1,7 +1,7 @@
 import { QueueSaturationReportSchema, QueueSchema } from "@domains/queues/api";
 import { Schema } from "effect";
 import { MAX_BATCH_ITEMS, QueueCreateInputSchema, QueuePushBodySchema, RunWorkspace, TopicProposalInputSchema } from "../../platform/schemas";
-import { contract, QueryText, QueryWholeNumber, SPENDS, WRITE } from "../../platform/contract";
+import { contract, QueryText, QueryWholeNumber, SPENDS, WORKSPACE_SPENT, WRITE } from "../../platform/contract";
 
 const QueueIdInput = Schema.Struct({ queueId: Schema.String });
 const QueueStatusChanged = Schema.Struct({ ok: Schema.Literal(true), queueId: Schema.String, status: Schema.Literals(["active", "paused", "draining"]) });
@@ -61,7 +61,7 @@ export const pushToQueue = contract({
   http: {
     method: "POST",
     path: "/v1/queues/:queueId/push",
-    otherStatuses: { 409: "A `runId` exists already with another factory, title, input, arm or workspace. Nothing was queued" },
+    otherStatuses: { 402: WORKSPACE_SPENT, 409: "A `runId` exists already with another factory, title, input, arm or workspace. Nothing was queued" },
   },
   input: Schema.Struct({ ...QueuePushBodySchema.fields, ...QueueIdInput.fields }),
   output: RunsPushed,
@@ -74,7 +74,7 @@ export const pushCsvToQueue = contract({
   details:
     "The first comma, semicolon or tab in the first line is what separates the columns. A heading names a field of the workflow's input whatever its case. Every column is in the run's payload: as text, or where the workflow takes no text there, as the number, the true or false or the JSON that is written, and an empty cell is left out. Duplicates are skipped and inputs are checked as in queues.push.",
   auth: "tailscale-operator",
-  http: { method: "POST", path: "/v1/queues/:queueId/push-csv", rawBodyField: "csv" },
+  http: { method: "POST", path: "/v1/queues/:queueId/push-csv", rawBodyField: "csv", otherStatuses: { 402: WORKSPACE_SPENT } },
   input: Schema.Struct({
     ...QueueIdInput.fields,
     csv: Schema.String.annotate({ contentMediaType: "text/csv" }),
@@ -91,7 +91,7 @@ export const proposeTopics = contract({
   summary: `Queue up to ${MAX_BATCH_ITEMS} proposed topics as runs, rejecting any already seen for the factory.`,
   details: "A topic was seen when a run of the factory, or an earlier topic of the list, has the same title, whatever its upper and lower case. `rejected` says which. The inputs of the others are checked as in queues.push.",
   auth: "tailscale-operator",
-  http: { method: "POST", path: "/v1/queues/:queueId/propose-topics" },
+  http: { method: "POST", path: "/v1/queues/:queueId/propose-topics", otherStatuses: { 402: WORKSPACE_SPENT } },
   input: Schema.Struct({ ...TopicProposalInputSchema.fields, ...QueueIdInput.fields }),
   output: Schema.Struct({
     ok: Schema.Literal(true),

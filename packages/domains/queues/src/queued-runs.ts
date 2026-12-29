@@ -36,11 +36,14 @@ const heldBy = ({ factoryId, butFor }: StoppedFactory): SQL =>
 
 const notHeldBy = (stopped: ReadonlyArray<StoppedFactory>): SQL => (stopped.length === 0 ? sql`` : sql` AND NOT (${sql.join(stopped.map(heldBy), sql` OR `)})`);
 
+/** But the runs of these workspaces, which their budget holds. A run of no workspace is never held by one. */
+const notOf = (workspaces: ReadonlyArray<string>): SQL => (workspaces.length === 0 ? sql`` : sql` AND (r.workspace_id IS NULL OR r.workspace_id NOT IN ${workspaces})`);
+
 /**
  * The runs that may be claimed at `at` on the queues that are active, by priority and then by age, but those that the
  * stop of their factory holds. A run without a workflow is never claimed. Each row is decoded when it is reached, as a
  * claim mostly takes one of the first. With `workflows`, each `name@version`, they are only the runs of those: thousands
- * may wait for a worker that is not there.
+ * may wait for a worker that is not there. The runs of `heldWorkspaces` stay where they are too.
  *
  * SQL text, because the runs belong to factory-runs and the order of runs of the same moment is the one
  * SQLite finds them in, which another statement could change.
@@ -50,6 +53,7 @@ export function* queuedRuns(
   at: string,
   stopped: ReadonlyArray<StoppedFactory> = [],
   workflows?: ReadonlyArray<string>,
+  heldWorkspaces: ReadonlyArray<string> = [],
 ): Generator<typeof QueuedRunRow.Type> {
   const rows = db.all(sql`SELECT r.id, r.root_run_id, r.queue_id, r.current_stage, r.attempts,
       json_extract(r.manifest_json, '$.workflow.name') AS workflow_name,
@@ -58,7 +62,7 @@ export function* queuedRuns(
     FROM factory_runs r
     JOIN queues q ON q.id = r.queue_id
     WHERE r.status = 'queued' AND q.status = 'active' AND (r.not_before IS NULL OR r.not_before <= ${at} OR r.not_before > ${farFrom(at)})
-      AND workflow_name IS NOT NULL AND workflow_version IS NOT NULL${notHeldBy(stopped)}${workflows ? sql` AND workflow_name || '@' || workflow_version IN ${workflows}` : sql``}
+      AND workflow_name IS NOT NULL AND workflow_version IS NOT NULL${notHeldBy(stopped)}${notOf(heldWorkspaces)}${workflows ? sql` AND workflow_name || '@' || workflow_version IN ${workflows}` : sql``}
     ORDER BY
       CASE r.priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END,
       r.created_at ASC`);

@@ -170,6 +170,7 @@ On another machine, check out the same code and verticals, and set `FACTORIFY_CO
 | --- | --- |
 | Workflows of `effect/workflow`: activities, `Activity.retry`, [timers and signals](docs/WORKFLOWS.md#waiting) for minutes or months, child runs, compensation, versions | Working, with [written rules](docs/tx/design/typed-workflow-invariants.md) |
 | Queues, leases, retries, dead-lettering, cancel, schedules, signed webhooks, CSV import | Working |
+| [Workspaces](docs/WORKFLOWS.md#workspaces) for tenants, each with [a budget](docs/WORKFLOWS.md#a-budget-for-a-workspace), and [signed webhooks that tell another system](docs/WORKFLOWS.md#telling-another-system) what runs did | New |
 | Agents: Claude Code, Codex, pi and others, with the model, settings and tools chosen per step | Working, through each agent's own login |
 | Agents that T3 Code runs | New, and tried with T3 Code 0.1.16, also with tools of your own. It reports no tokens or cost |
 | Images, video and sound | ElevenLabs only so far. Other providers need [an adapter](docs/WORKFLOWS.md#images-video-and-sound) |

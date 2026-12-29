@@ -175,7 +175,17 @@ describe("what becomes of each table", () => {
       if (found) expect(found, table).toEqual({ ...row, ...paused });
       else left.push(table);
     }
-    expect(left.sort()).toEqual(["agents", "alerts", "provider_credentials", "provider_oauth_flows", "service_accounts", "workers"]);
+    expect(left.sort()).toEqual([
+      "agents",
+      "alerts",
+      "outbound_webhook_cursor",
+      "outbound_webhook_deliveries",
+      "outbound_webhooks",
+      "provider_credentials",
+      "provider_oauth_flows",
+      "service_accounts",
+      "workers",
+    ]);
     expect(yield* importControlPlane(input)).toMatchObject({ problems: [], done: false });
     expect(rowsOf(dbPath)).toEqual(ours);
   }));

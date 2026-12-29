@@ -131,7 +131,7 @@ const WORKER_API_INTRO = `# Control plane API
 
 ## Ways to call it
 
-- **HTTP**: the routes below. An error is \`{"error": "...", "code": "bad_request | unauthorized | not_found | conflict | payload_too_large | db_error | external_error"}\`.
+- **HTTP**: the routes below. An error is \`{"error": "...", "code": "bad_request | unauthorized | budget_exceeded | not_found | conflict | payload_too_large | db_error | external_error"}\`. Some carry \`details\` as well, as \`budget_exceeded\` (402) does: what the cap is, what was spent and when the month ends.
 - **CLI**: \`pnpm factorify cp list\` lists every use case, and \`pnpm factorify cp <id> --field value --json '{...}'\` calls one, such as \`cp schedules.get --scheduleId sch_123\`. \`pnpm factorify cp <id> --help\` lists its fields.
 - **MCP**: \`POST /v1/mcp\` has a tool for each use case, such as \`schedules_get\`, with the same rules as its route.
 

@@ -17,6 +17,7 @@
     "effect": "catalog:"
   },
   "devDependencies": {
+    "@domains/audit": "workspace:*",
     "@domains/factories": "workspace:*",
     "@factorify/testing": "workspace:*",
     "esbuild": "^0.27.0",

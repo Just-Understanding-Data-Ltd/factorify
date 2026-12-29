@@ -8,7 +8,7 @@ import { basename, dirname, join } from "node:path";
 import { getTableName } from "drizzle-orm";
 import { Effect } from "effect";
 import { type ControlPlaneError, inTransaction, newId, refuse } from "@factorify/runtime";
-import { makeAuditLog } from "@domains/audit";
+import { enqueueEveryOutboundDelivery, makeAuditLog, skipOutboundWebhookEvents } from "@domains/audit";
 import { storedRowWriter } from "@domains/factory-runs";
 import { makeEventBus } from "../../platform/adapters";
 import { makeBackupRunner } from "../backup";
@@ -93,8 +93,12 @@ export const importControlPlane = (input: ImportInput): Effect.Effect<ImportRepo
       }
       tell("Writing to the database ...");
       yield* inTransaction(to.orm, () => {
-        const at = new Date().toISOString();
+        const now = new Date();
+        const at = now.toISOString();
+        // What runs did there is no news here: our own events are read first, and the ones that arrive are passed over.
+        enqueueEveryOutboundDelivery(to.orm, now);
         const written = carryRows(databases, runs, at);
+        skipOutboundWebhookEvents(to.orm);
         storedRowWriter(to.orm, controlPlaneSchema.auditLog)({
           id: newId("aud"),
           actor: "operator",

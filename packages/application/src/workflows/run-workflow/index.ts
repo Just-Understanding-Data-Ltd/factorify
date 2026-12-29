@@ -52,6 +52,7 @@ import {
   registerSignalWaiter,
   releaseRuns,
   restartEntry,
+  runBudgetRefusal,
   type R2S3Config,
   type RunEntryRow,
   runInput,
@@ -83,6 +84,7 @@ import {
   HUMAN_APPROVAL_SIGNAL,
   isAtReserveSignature,
   isHeldBack,
+  isNote,
   type LeaveRunInput,
   type LeaveRunReply,
   MAX_ENTRY_VALUE_CHARS,
@@ -98,6 +100,7 @@ import {
   turnedDown,
   type Wait,
   whyJournalIsFull,
+  WORKSPACE_BUDGET_EXCEEDED,
   workflowKey,
   type WorkflowRef,
 } from "@factorify/sdk/protocol";
@@ -224,13 +227,23 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
           if (outcome) return { reply: { next: "finished", outcome } };
           const full = row ? undefined : journalFull(runId);
           if (full) return full;
+          const { spendLimit, unpriced, budgetSpent } = runSpendCaps(orm, run, deps.getConfig(), at);
+          // The budget of its workspace is used up: the step fails before it does anything, whatever its worker
+          // would have checked, and is not tried again (INV-DISPATCH-122). A resume forgets that, as any failed step.
+          // What a step keeps while it is under way is let through, since it buys nothing and may hold what was paid
+          // for already, and so is a call that the worker sent again for a step that this attempt has begun.
+          if (budgetSpent !== undefined && run.workspace_id !== null && !isNote(name) && row?.attempt !== attempt) {
+            const outcome: EntryOutcome = { ok: false, error: { signature: WORKSPACE_BUDGET_EXCEEDED, message: runBudgetRefusal(run.workspace_id, budgetSpent) } };
+            enterStage(orm, { runId, stageId: stepOfEntry(name), at });
+            finishEntry(orm, row ?? startEntry(orm, { runId, name, kind, attempt, workerId, at }), { outcome, at, attempt, workerId, durationMs: 0 });
+            return { reply: { next: "finished", outcome } };
+          }
           if (!row) startEntry(orm, { runId, name, kind, attempt, workerId, at });
           else if (row.attempt !== attempt) restartEntry(orm, row, { attempt, workerId, at });
           enterStage(orm, { runId, stageId: stepOfEntry(name), at });
           const feedback = feedbackFor(runId, name);
           // By its times too, for a worker that asks again because it never got the answer.
           const wasLeft = row !== undefined && (row.attempt !== attempt || row.started_at !== row.created_at);
-          const { spendLimit, unpriced } = runSpendCaps(orm, run, deps.getConfig(), at);
           const reply: StartStepReply = {
             next: "run",
             runSpentMillicents: run.cost_millicents,
@@ -470,7 +483,9 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
           childSpawnContext(orm, deps.getConfig(), at),
         );
         if (spawned instanceof ControlPlaneError) {
-          finishEntry(orm, startEntry(orm, entry), { outcome: { ok: false, error: { signature: "child_refused", message: spawned.message } }, at });
+          // The budget of the workspace has a name of its own, which whoever started the run can act on.
+          const signature = spawned.code === "budget_exceeded" ? WORKSPACE_BUDGET_EXCEEDED : "child_refused";
+          finishEntry(orm, startEntry(orm, entry), { outcome: { ok: false, error: { signature, message: spawned.message } }, at });
           return { events };
         }
         startEntry(orm, { ...entry, childRunId });

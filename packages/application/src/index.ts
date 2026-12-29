@@ -21,5 +21,7 @@ export * from "./use-cases";
 export * from "./workflows/import";
 export * from "./platform/instrumentation";
 export * from "./workflows/maintenance";
+export { deliverOutboundWebhooks, runOutboundWebhookDelivery } from "./workflows/outbound-webhooks";
+export { makeWebhookSender, type NameLookup, noNameLookup, type WebhookSender } from "./platform/webhook-sender";
 export { makeLocalFileMover, runLocalFileMover } from "./workflows/local-files";
 export * from "./catalog";

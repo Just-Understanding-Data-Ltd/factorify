@@ -5,7 +5,7 @@ import type { Benchmarks, FactoryDefinitions, WebhookTriggers, WorkflowSchedules
 import type { DurableWorkflow, R2S3Config, RunArtifacts, RunComparisons, RunEnrichments, RunHierarchy, RunList, RunMetrics, RunReviews, RunSpans, RunThroughput } from "@domains/factory-runs";
 import type { Annotations, ReviewSettingsStore } from "@domains/annotations";
 import type { WorkerRegistry } from "@domains/hosts";
-import type { Alerts, AuditLog } from "@domains/audit";
+import type { Alerts, AuditLog, OutboundWebhooks } from "@domains/audit";
 import type { Arms } from "@domains/bandit-arms";
 import type { Rubrics } from "@domains/rubrics";
 import type { SpendLedger } from "@domains/spend";
@@ -19,6 +19,7 @@ import type { Instrumentation } from "./instrumentation";
 import type { QueueAndonService } from "../workflows/queues-andon";
 import type { RunWorkflow } from "../workflows/run-workflow";
 import type { RuntimeMetricsTracker } from "./runtime-metrics";
+import type { WebhookSender } from "./webhook-sender";
 import {
   type ControlPlaneAuth,
   READ,
@@ -61,6 +62,9 @@ export interface ControlPlaneDeps {
   readonly runWorkflow: RunWorkflow;
   readonly schedules: WorkflowSchedules;
   readonly webhooks: WebhookTriggers;
+  /** Who is told of what runs do, and what they were sent. */
+  readonly outboundWebhooks: OutboundWebhooks;
+  readonly webhookSender: WebhookSender;
   readonly providerCredentials: ProviderCredentials;
   readonly runtimeMetrics: RuntimeMetricsTracker;
   readonly bus: EventBus;

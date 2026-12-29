@@ -9,8 +9,8 @@ import { join } from "node:path";
 import { isSafeRunId } from "@domains/factory-runs";
 import { STOP_TIMEOUT_SEC } from "@factorify/config";
 import { AGENT_KILL_GRACE_MS } from "@factorify/provider-core";
-import { checkPaidCall, type PaidCallLimits } from "@domains/spend";
-import { isRefusedForToday, SPEND_REFUSED, WORKER_LOST } from "@factorify/sdk/protocol";
+import { checkPaidCall, isWorkspaceCap, type PaidCallLimits } from "@domains/spend";
+import { isRefusedForToday, SPEND_REFUSED, WORKER_LOST, WORKSPACE_BUDGET_EXCEEDED } from "@factorify/sdk/protocol";
 import { Option, Schema } from "effect";
 
 const decodeAttachments = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.Json)));
@@ -107,9 +107,12 @@ const ABORT_SIGNATURE: Record<AttemptAbortReason, { readonly errorSignature: str
  * attempt was stopped from outside (a lost lease, a worker restart, a cancellation), or its workflow
  * could not go on after a worker was lost.
  * "spend-refused": the operator's spend limits refused a paid call.
+ * "budget": the budget of the run's workspace is used up, which says nothing about its queue or its arm.
  */
-export const completionFailureKind = (errorSignature: string | undefined): "stage" | "aborted" | "spend-refused" =>
-  errorSignature?.startsWith(SPEND_REFUSED)
+export const completionFailureKind = (errorSignature: string | undefined): "stage" | "aborted" | "spend-refused" | "budget" =>
+  errorSignature === WORKSPACE_BUDGET_EXCEEDED
+    ? "budget"
+    : errorSignature?.startsWith(SPEND_REFUSED)
     ? "spend-refused"
     : errorSignature === WORKER_LOST || Object.values(ABORT_SIGNATURE).some((abort) => abort.errorSignature === errorSignature)
       ? "aborted"
@@ -174,7 +177,8 @@ export const paidCallRefusal = (
 ): { readonly errorSignature: string; readonly errorMessage: string; readonly retryable?: true } | undefined => {
   const refusal = limits && checkPaidCall(limits, call);
   if (refusal === undefined) return undefined;
-  const errorSignature = `${SPEND_REFUSED}${refusal.trippedCap}`;
+  // The budget of a workspace has a name of its own, which whoever started the run can act on.
+  const errorSignature = isWorkspaceCap(refusal.trippedCap) ? WORKSPACE_BUDGET_EXCEEDED : `${SPEND_REFUSED}${refusal.trippedCap}`;
   return { errorSignature, errorMessage: refusal.reason, ...(isRefusedForToday(errorSignature) ? { retryable: true } : {}) };
 };
 

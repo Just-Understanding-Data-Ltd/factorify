@@ -13,6 +13,7 @@ import { runMigrations } from "./db/migrations";
 import { createSecretsCipher } from "./db/secrets-crypto";
 import { openSqliteDb, type SqliteDb } from "./db/sqlite";
 import { makeControlPlaneDeps } from "../deps";
+import { type NameLookup, noNameLookup } from "./webhook-sender";
 import type { SseEvent } from "./schemas";
 import type { ControlPlaneBuild, ControlPlaneDeps } from "./use-case";
 import { controlPlaneUseCases } from "../use-cases";
@@ -76,7 +77,17 @@ export const openUseCaseTestDeps = Effect.fnUntraced(function* (
     artifactsRoot = join(tmpdir(), "factorify-use-case-artifacts"),
     build = { version: "1.4.0+0a1b2c3", pageBuilt: () => true, verticalProblems: [] },
     r2Config,
-  }: { readonly dbPath?: string; readonly artifactsRoot?: string; readonly build?: ControlPlaneBuild; readonly r2Config?: R2S3Config } = {},
+    webhookPrivateAddresses = false,
+    webhookNameLookup = noNameLookup,
+  }: {
+    readonly dbPath?: string;
+    readonly artifactsRoot?: string;
+    readonly build?: ControlPlaneBuild;
+    readonly r2Config?: R2S3Config;
+    readonly webhookPrivateAddresses?: boolean;
+    /** Where the names of receivers lead. By default nowhere, so that no test asks a name server. */
+    readonly webhookNameLookup?: NameLookup;
+  } = {},
 ) {
   const testDb = yield* openUseCaseTestDb(dbPath);
   const deps = makeControlPlaneDeps({
@@ -87,6 +98,8 @@ export const openUseCaseTestDeps = Effect.fnUntraced(function* (
     bus: testDb.bus,
     artifactsRoot,
     build,
+    webhookPrivateAddresses,
+    webhookNameLookup,
     ...(r2Config ? { r2Config } : {}),
     ...(dbPath === ":memory:" ? {} : { localBackupsDir: join(dirname(dbPath), "backups") }),
   });

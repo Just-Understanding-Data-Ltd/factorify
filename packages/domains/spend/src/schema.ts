@@ -17,8 +17,16 @@ export const spendEntries = sqliteTable(
     millicents: integer("millicents").notNull(),
     units_json: text("units_json").notNull().default("{}"),
     created_at: text("created_at").notNull(),
+    /** The workspace of its run, kept here so that what a workspace paid in a month is found without reading its runs. Null: none. */
+    workspace_id: text("workspace_id"),
   },
-  (t) => [index("idx_spend_created").on(t.created_at), index("idx_spend_run").on(t.run_id), index("idx_spend_factory").on(t.factory_id, t.created_at)],
+  (t) => [
+    index("idx_spend_created").on(t.created_at),
+    index("idx_spend_run").on(t.run_id),
+    index("idx_spend_factory").on(t.factory_id, t.created_at),
+    // With all that the sum of a month reads, so that it is added up from the index alone: it is asked at every claim and every step.
+    index("idx_spend_workspace").on(t.workspace_id, t.cost_kind, t.created_at, t.millicents),
+  ],
 );
 
 /**
@@ -52,4 +60,20 @@ export const stepUsage = sqliteTable(
   (t) => [index("idx_step_usage_run").on(t.run_id), index("idx_step_usage_created").on(t.created_at)],
 );
 
-export const controlPlaneTables = { spendEntries, stepUsage };
+/**
+ * What a workspace may spend and run at once. A workspace without a row has no limit, and a column that is null sets
+ * none. Caps are whole millicents, as everything that is counted against them.
+ */
+export const workspaceBudgets = sqliteTable("workspace_budgets", {
+  workspace_id: text("workspace_id").primaryKey(),
+  /** What a run and the runs that it started may cost together. */
+  per_run_cap_millicents: integer("per_run_cap_millicents"),
+  /** What all runs of the workspace may cost in one calendar month of UTC. */
+  monthly_cap_millicents: integer("monthly_cap_millicents"),
+  /** How many of its runs may be running at once. */
+  max_concurrent_runs: integer("max_concurrent_runs"),
+  created_at: text("created_at").notNull(),
+  updated_at: text("updated_at").notNull(),
+});
+
+export const controlPlaneTables = { spendEntries, stepUsage, workspaceBudgets };

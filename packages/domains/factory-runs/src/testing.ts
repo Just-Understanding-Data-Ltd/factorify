@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { Effect, Schema } from "effect";
 import { annotations } from "@domains/annotations/schema";
+import { spendEntries, workspaceBudgets } from "@domains/spend/schema";
 import type { ControlPlaneSqlite } from "@factorify/runtime";
 import { rowBuilder } from "@factorify/testing";
 import { openTestDb } from "@factorify/testing/testing";
@@ -64,6 +65,9 @@ export const openDurableWorkflowDb = () => {
     runComparisons,
     runExternalRefs,
     runClosings,
+    // Whatever starts a run of a workspace asks what the workspace has left to spend.
+    workspaceBudgets,
+    spendEntries,
   );
   const { raw } = opened;
   // The live DDL keeps this index newest first, which Drizzle's index builder cannot declare; SQLite

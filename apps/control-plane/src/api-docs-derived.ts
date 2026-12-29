@@ -33,6 +33,7 @@ const TAGS: Readonly<Record<string, EndpointSpec["tag"]>> = {
   metrics: "Instrumentation & Events",
   providers: "Providers",
   webhooks: "Webhooks",
+  outboundWebhooks: "Webhooks",
   benchmarks: "Benchmarks",
 };
 

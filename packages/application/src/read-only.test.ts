@@ -11,6 +11,7 @@ import type { ControlPlaneDeps } from "./platform/use-case";
 import { answerComparison, openComparison } from "./features/comparisons/use-cases";
 import { addBenchmarkCase, createBenchmark, createWebhook, startProviderOAuth, testWebhook } from "./use-cases";
 import { getWorkflowView, saveWorkflowView } from "./features/factories/use-cases";
+import { createOutboundWebhook } from "./features/outbound-webhooks/use-cases";
 import { addFactories } from "./workflows/run-workflow/testing";
 import { addQueue, everyRow, execute, openUseCaseTestDeps } from "./platform/testing";
 
@@ -62,6 +63,7 @@ const BASE_IDS = {
   scheduleId: "sch-read",
   sessionId: "sess-read",
   providerId: "claude",
+  workspaceId: "ws-read",
 };
 const REF = { system: "cms", kind: "article", externalId: "ext-read" };
 
@@ -181,6 +183,9 @@ const seedDatabase = (deps: ControlPlaneDeps, db: SqliteDb) => Effect.gen(functi
   yield* seed(deps, "benchmarks.replay", { suiteId: suite.id });
   const { trigger } = yield* createWebhook.run(deps, { name: "Read hook", factoryId: IDS.factoryId });
   yield* testWebhook.run(deps, { triggerId: trigger.id, rawBody: "{\"a\":1}" });
+  const { webhook } = yield* createOutboundWebhook.run(deps, { name: "Read receiver", url: "https://example.com/hooks/factorify", events: ["run.completed"] });
+  yield* seed(deps, "outboundWebhooks.ping", { webhookId: webhook.id });
+  yield* seed(deps, "workspaces.setBudget", { workspaceId: IDS.workspaceId, monthlyUsdCap: 25, maxConcurrentRuns: 2 });
   const { flow } = yield* startProviderOAuth.run(deps, { providerId: IDS.providerId });
   // A sign-in nobody finished, long ago: reading it must not expire it.
   db.raw
@@ -189,7 +194,7 @@ const seedDatabase = (deps: ControlPlaneDeps, db: SqliteDb) => Effect.gen(functi
   const proposalId = "run_gepa_read";
   const payload = { targetFactoryId: IDS.factoryId, parentArmId: "arm-read", agent: "writer", instructions: "", keep: [], traces: [], goodExamples: [], proposer: { instanceId: "claude" } };
   insertRuns(db.orm, { id: proposalId, factory_id: PROPOSAL_FACTORY_ID, manifest_json: JSON.stringify({ payload }) });
-  return { ...IDS, ...REF, comparisonId, proposalId, suiteId: suite.id, triggerId: trigger.id, flowId: flow.flowId };
+  return { ...IDS, ...REF, comparisonId, proposalId, suiteId: suite.id, triggerId: trigger.id, webhookId: webhook.id, flowId: flow.flowId };
 });
 
 describe("GET use cases are read-only", () => {

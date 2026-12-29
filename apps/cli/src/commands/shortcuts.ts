@@ -21,17 +21,48 @@ interface Shortcut {
   readonly fixed?: Schema.JsonObject;
   /** What is wrong with the options, when the control plane would not say so. */
   readonly problem?: (values: ReadonlyMap<string, string>) => string | undefined;
+  /** How the text of a field is read, where the use case takes something other than text. */
+  readonly reads?: Readonly<Record<string, Reading>>;
 }
 
-const shortcut = (name: string, entry: UseCaseContract, { usage = "", words = [], options = {}, needs = words, fixed = {}, problem = () => undefined }: Shortcut = {}): [string, Command] => [
+/** What a field takes, in words, and what is made of the text that was typed: undefined when it cannot be that. */
+interface Reading {
+  readonly takes: string;
+  readonly from: (text: string) => Schema.Json | undefined;
+}
+
+/** What takes a limit off, or an address, where leaving the option out keeps what there is. */
+const NONE = "none";
+const orNone = ({ takes, from }: Reading): Reading => ({ takes: `${takes}, or ${NONE} to take it off`, from: (text) => (text === NONE ? null : from(text)) });
+const dollars: Reading = { takes: "an amount in dollars, such as 25 or 0.5", from: (text) => (/^\d+(\.\d+)?$/.test(text) ? Number(text) : undefined) };
+const wholeNumber: Reading = { takes: "a whole number", from: (text) => (/^\d+$/.test(text) ? Number(text) : undefined) };
+const address: Reading = { takes: "an address", from: (text) => text };
+const names: Reading = { takes: "names with commas between them", from: (text) => [...namesIn(text)] };
+const trueOrFalse: Reading = { takes: "true or false", from: (text) => (text === "true" ? true : text === "false" ? false : undefined) };
+
+const shortcut = (name: string, entry: UseCaseContract, { usage = "", words = [], options = {}, needs = words, fixed = {}, problem = () => undefined, reads = {} }: Shortcut = {}): [string, Command] => [
   name,
   {
     usage: [`Usage: factorify ${name} ${usage}`.trimEnd()],
     takes: { words: [0, words.length], values: Object.keys(options), switches: [] },
     run: ({ words: typed, values }, { plane }) => {
       const pairs = [...words.map((field, i) => [field, typed[i]] as const), ...Object.entries(options).map(([option, field]) => [field, values.get(option)] as const)];
-      const input = Object.fromEntries(pairs.flatMap(([field, value]) => (value === undefined ? [] : [[field, value] as const])));
-      if (needs.some((field) => input[field] === undefined)) return Effect.fail(misuse(MISSING));
+      const typedFields = pairs.flatMap(([field, value]) => (value === undefined ? [] : [[field, value] as const]));
+      const input: Record<string, Schema.Json> = {};
+      for (const [field, text] of typedFields) {
+        const reading = reads[field];
+        const value = reading === undefined ? text : reading.from(text);
+        if (value === undefined) {
+          const option = Object.entries(options).find(([, of]) => of === field)?.[0] ?? field;
+          return Effect.fail(misuse(`--${option} cannot be "${text}". It takes ${reading?.takes ?? "text"}`));
+        }
+        input[field] = value;
+      }
+      const missing = needs.find((field) => input[field] === undefined);
+      if (missing !== undefined) {
+        const option = Object.entries(options).find(([, of]) => of === missing)?.[0];
+        return Effect.fail(misuse(option === undefined ? MISSING : `--${option} is missing`));
+      }
       const why = problem(values) ?? whyReplaced(entry, input);
       return why === undefined ? relay(plane, plane.call(entry, { ...input, ...fixed })) : Effect.fail(misuse(why));
     },
@@ -39,6 +70,12 @@ const shortcut = (name: string, entry: UseCaseContract, { usage = "", words = []
 ];
 
 const queue = { usage: "<queueId>", words: ["queueId"], options: { queue: "queueId" } };
+const workspace = { usage: "<workspaceId>", words: ["workspaceId"] };
+const outbound = { usage: "<webhookId>", words: ["webhookId"] };
+/** What an outbound webhook is set up with, as options. */
+const OUTBOUND_OPTIONS = { name: "name", url: "url", events: "events", workspace: "workspaceId", "workbench-url": "workbenchUrl", enabled: "enabled" };
+const OUTBOUND_READS = { events: names, enabled: trueOrFalse };
+const NOTHING_NAMED = (values: ReadonlyMap<string, string>, instead: string) => (values.size === 0 ? `Name at least one option to change. ${instead}` : undefined);
 const worker = { usage: "<workerId>", words: ["workerId"] };
 
 /** Pushes what a file holds. `push-csv` is the older form: its words fill, in this order, only what no option says. */
@@ -102,6 +139,36 @@ export const SHORTCUTS: ReadonlyArray<[string, Command]> = [
     options: { bucket: "bucket", status: "status", factory: "factoryId", workspace: "workspaceId", order: "order", cursor: "cursor", limit: "limit" },
   }),
   shortcut("workspaces list", cp.runTelemetry.listWorkspaces, { usage: "[--limit 200]", options: { limit: "limit" } }),
+  shortcut("workspaces budget", cp.workspaceBudgets.getWorkspaceBudget, workspace),
+  // A limit that is not named stays as it is, as an option that is left out does everywhere. `cp workspaces.setBudget` gives a whole budget.
+  shortcut("workspaces set-budget", cp.workspaceBudgets.changeWorkspaceBudget, {
+    usage: `<workspaceId> [--monthly-usd <dollars|${NONE}>] [--per-run-usd <dollars|${NONE}>] [--max-concurrent-runs <n|${NONE}>]`,
+    words: ["workspaceId"],
+    options: { "monthly-usd": "monthlyUsdCap", "per-run-usd": "perRunUsdCap", "max-concurrent-runs": "maxConcurrentRuns" },
+    reads: { monthlyUsdCap: orNone(dollars), perRunUsdCap: orNone(dollars), maxConcurrentRuns: orNone(wholeNumber) },
+    problem: (values) => NOTHING_NAMED(values, "To take the budget off: factorify workspaces remove-budget <workspaceId>"),
+  }),
+  shortcut("workspaces remove-budget", cp.workspaceBudgets.removeWorkspaceBudget, workspace),
+  shortcut("workspaces usage", cp.workspaceBudgets.getWorkspaceUsage, workspace),
+  shortcut("outbound-webhooks list", cp.outboundWebhooks.listOutboundWebhooks),
+  shortcut("outbound-webhooks create", cp.outboundWebhooks.createOutboundWebhook, {
+    usage: "--name <name> --url <address> --events <event,event> [--workspace <id>] [--workbench-url <address>] [--enabled false]",
+    options: OUTBOUND_OPTIONS,
+    needs: ["name", "url", "events"],
+    reads: OUTBOUND_READS,
+  }),
+  shortcut("outbound-webhooks show", cp.outboundWebhooks.getOutboundWebhook, outbound),
+  shortcut("outbound-webhooks update", cp.outboundWebhooks.updateOutboundWebhook, {
+    usage: `<webhookId> [--name <name>] [--url <address>] [--events <event,event>] [--workspace <id|*>] [--workbench-url <address|${NONE}>] [--enabled true|false]`,
+    words: ["webhookId"],
+    options: OUTBOUND_OPTIONS,
+    reads: { ...OUTBOUND_READS, workbenchUrl: orNone(address) },
+    problem: (values) => NOTHING_NAMED(values, "To see it: factorify outbound-webhooks show <webhookId>"),
+  }),
+  shortcut("outbound-webhooks delete", cp.outboundWebhooks.deleteOutboundWebhook, outbound),
+  shortcut("outbound-webhooks rotate-secret", cp.outboundWebhooks.rotateOutboundWebhookSecret, outbound),
+  shortcut("outbound-webhooks deliveries", cp.outboundWebhooks.listOutboundWebhookDeliveries, { usage: "<webhookId> [--limit 50]", words: ["webhookId"], options: { limit: "limit" } }),
+  shortcut("outbound-webhooks ping", cp.outboundWebhooks.pingOutboundWebhook, outbound),
   shortcut("runs show", cp.runs.getRun, { usage: "<runId>", words: ["runId"] }),
   shortcut("runs resume", cp.runs.resumeRun, { usage: "<runId> [--from <step>]", words: ["runId"], options: { from: "fromStage" }, fixed: { invalidateDownstream: true } }),
   shortcut("workers list", cp.workers.listWorkers),

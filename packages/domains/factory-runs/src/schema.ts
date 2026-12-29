@@ -378,6 +378,7 @@ export const factoryRuns = sqliteTable(
     index("idx_runs_claimable").on(t.status, t.not_before),
     index("idx_runs_title").on(t.factory_id, t.title),
     index("idx_runs_workspace").on(t.workspace_id, t.created_at, t.id),
+    index("idx_runs_workspace_status").on(t.workspace_id, t.status),
   ],
 );
 

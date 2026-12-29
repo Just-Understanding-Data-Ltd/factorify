@@ -1,7 +1,8 @@
 import { Effect, Schema } from "effect";
 import { FACTORY_STOPS_DDL, SUPERVISORS_DDL } from "@domains/factories";
-import { PLACE_SQL, retireStageRuns, RUN_CLOSINGS_DDL, TERMINAL_RUN_STATUSES } from "@domains/factory-runs";
-import { STEP_USAGE_DDL } from "@domains/spend";
+import { PLACE_SQL, retireStageRuns, RUN_CLOSINGS_DDL, SPEND_WORKSPACE_REPAIR, TERMINAL_RUN_STATUSES } from "@domains/factory-runs";
+import { OUTBOUND_WEBHOOKS_DDL } from "@domains/audit";
+import { STEP_USAGE_DDL, WORKSPACE_BUDGETS_DDL } from "@domains/spend";
 import { attempt, type ControlPlaneError, inTransaction } from "@factorify/runtime";
 import { EXTRA_COLUMNS } from "./extra-columns";
 import type { SqliteDb } from "./sqlite";
@@ -669,6 +670,8 @@ CREATE INDEX IF NOT EXISTS idx_runs_claimable ON factory_runs(status, not_before
 CREATE INDEX IF NOT EXISTS idx_runs_counted_arm ON factory_runs(factory_id, counted_arm_id, created_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_runs_title ON factory_runs(factory_id, title);
 CREATE INDEX IF NOT EXISTS idx_runs_workspace ON factory_runs(workspace_id, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_runs_workspace_status ON factory_runs(workspace_id, status);
+CREATE INDEX IF NOT EXISTS idx_spend_workspace ON spend_entries(workspace_id, cost_kind, created_at, millicents);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_workflow_signals_request
   ON workflow_signals(run_id, request_id) WHERE request_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_annotations_factory ON annotations(factory_id, created_at DESC);
@@ -779,15 +782,16 @@ const SPEND_GUARDS = immutable("spend_entries", "spend") + immutable("step_usage
  * Which tables this program knows, kept in the file as user_version. Raise it with every migration: a
  * program that knows a lower number refuses to open the file (INV-DUR-035).
  */
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 
 export const runMigrations = (db: SqliteDb): Effect.Effect<void, ControlPlaneError> =>
   Effect.gen(function* () {
     // One commit for them all: each commit waits for the disk, and a new database has some 150 statements.
-    yield* inTransaction(db.orm, () => db.raw.exec(DDL + SERVICE_ACCOUNTS_DDL + STEP_USAGE_DDL + RUN_CLOSINGS_DDL + FACTORY_STOPS_DDL + SUPERVISORS_DDL));
+    yield* inTransaction(db.orm, () => db.raw.exec(DDL + SERVICE_ACCOUNTS_DDL + STEP_USAGE_DDL + RUN_CLOSINGS_DDL + FACTORY_STOPS_DDL + SUPERVISORS_DDL + WORKSPACE_BUDGETS_DDL + OUTBOUND_WEBHOOKS_DDL));
     for (const [table, columns] of Object.entries(EXTRA_COLUMNS)) yield* ensureColumns(db, table, columns);
     yield* notePrunedRuns(db);
-    yield* inTransaction(db.orm, () => db.raw.exec(DROP_NEEDLESS + POST_MIGRATION_INDEXES + DATA_REPAIRS + SPEND_GUARDS));
+    const before = Number(db.raw.prepare(`PRAGMA user_version`).get()?.["user_version"]);
+    yield* inTransaction(db.orm, () => db.raw.exec(DROP_NEEDLESS + POST_MIGRATION_INDEXES + DATA_REPAIRS + (before > 0 && before < 8 ? SPEND_WORKSPACE_REPAIR : "") + SPEND_GUARDS));
     yield* removeStages(db);
     yield* attempt("exec", () => db.raw.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`));
   });

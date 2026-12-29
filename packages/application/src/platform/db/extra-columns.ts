@@ -19,6 +19,8 @@ export const EXTRA_COLUMNS: Readonly<Record<string, ReadonlyArray<readonly [stri
     // The workspace that the run belongs to. Null: none.
     ["workspace_id", "TEXT"],
   ],
+  // The workspace of the run that paid. Null: none. Rows from before it are given theirs once (SPEND_WORKSPACE_REPAIR).
+  spend_entries: [["workspace_id", "TEXT"]],
   queues: [
     ["spend_cap_millicents", "INTEGER"],
     // What an adaptive queue's limit (cwnd) goes by: see packages/domains/queues.

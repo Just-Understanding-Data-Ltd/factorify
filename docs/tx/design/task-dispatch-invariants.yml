@@ -603,8 +603,54 @@ invariants:
     enforcement: integration_test
     subsystem: workspaces
     test_ref: packages/domains/factory-runs/src/run-workspace.test.ts
+  - id: INV-DISPATCH-120
+    rule: "While a workspace has a budget with a cap for the month, and what was paid for its runs in the calendar month of UTC has reached that cap, the control plane shall start no run for it, by a push, a file, a topic proposal, a schedule, a webhook or another run, and shall refuse with budget_exceeded (402), saying what the cap is, what was spent and when the month ends, except to whoever sends a webhook from outside, who shall be told the code and no figures. A schedule shall record the slot as skipped with that reason, and the step of a run that waited for the child shall fail with workspace_budget_exceeded. A cap of 0 shall let nothing start. A request that asks for nothing new shall be answered as ever. A workspace without a budget, and a run of no workspace, shall never be limited or counted, and what one workspace paid shall never count against another. A budget that names no limit shall be refused, and the one before shall stay. A change to a budget shall keep every limit that it does not name, and shall be refused when it names none or would leave none."
+    enforcement: integration_test
+    subsystem: workspaces
+    test_ref: packages/application/src/workflows/run-workflow/workspace-budgets.test.ts
+  - id: INV-DISPATCH-121
+    rule: "While what a workspace has paid in the month, together with what its running runs may still spend under its cap for one run, has reached its cap for the month, or as many of its runs are running as its budget lets run at once, no worker shall be given a queued run of that workspace, and runs.diagnose shall say which of the two it is, with the command that raises that limit and keeps the others. Each workspace shall be held by its own spending and its own runs alone. The check and the claim shall be one transaction, so that two workers cannot take the last place together. Runs of other workspaces and of none shall be given out as ever."
+    enforcement: integration_test
+    subsystem: workspaces
+    test_ref: packages/application/src/workflows/run-workflow/workspace-budgets.test.ts
+  - id: INV-DISPATCH-122
+    rule: "When a step of a run starts whose workspace has a budget, the control plane shall tell the worker how far the run may go under the workspace's cap for one run and under what is left of its month, if that leaves the run less than every other cap does, and the worker shall refuse a paid call past it before making it. The cap for one run shall count the run together with the runs of the same workspace below the same root, each once, and what is left of it shall be shared equally among those of them that are queued or running, so that runs carried out at once cannot pass it together. When one of the two caps is used up, the control plane shall start no further step of the run: it shall record the step as failed with workspace_budget_exceeded, which is not tried again, so that the run fails at that step. A step that this attempt has begun, and what a step keeps while it is under way, shall not be refused. Such a failure shall not count against the run's arm, slow its queue or raise an alert of its own, and after the budget is raised runs.resume shall carry the run on from where it stopped."
+    enforcement: integration_test
+    subsystem: workspaces
+    test_ref: packages/application/src/workflows/run-workflow/workspace-budgets.test.ts
+  - id: INV-DISPATCH-123
+    rule: "When a run is put down for a person's review, passes, or ends in any other way, each outbound webhook that is on, asked for that event and is for the run's workspace or for every workspace shall get exactly one delivery of it, made in one transaction with the place that was read up to in the event log, however often and by however many the log is read. While no webhook is on, nothing shall be read or written. A webhook shall be told nothing of what happened before it was made or turned on, while it was off, more than a day ago, or in another control plane whose work was imported. When a webhook is given another workspace or other events, what waits for it and no longer fits shall be given up and not sent."
+    enforcement: integration_test
+    subsystem: webhooks
+    test_ref: packages/domains/audit/src/outbound-webhooks.test.ts
+  - id: INV-DISPATCH-124
+    rule: "When the address of an outbound webhook is given, and again each time a delivery is sent, the control plane shall refuse one that is not http or https, that carries a user name or a password, or that leads to this machine or a private or link-local network, by an address in any spelling (decimal, octal, hexadecimal, IPv4 inside IPv6) or by a name that any of whose addresses is such, unless it was started with FACTORIFY_WEBHOOK_PRIVATE_ADDRESSES=1. An address where a cloud tells a machine about itself shall be refused whatever is allowed. It shall connect to the address that it checked without asking for the name again, and shall not follow a redirect."
+    enforcement: integration_test
+    subsystem: webhooks
+    test_ref: packages/domains/audit/src/webhook-address.test.ts
+  - id: INV-DISPATCH-125
+    rule: "The deliveries of one outbound webhook shall be sent one at a time in the order of their events, each given up after ten seconds without an answer. One that failed in a way that may pass (no answer, a 5xx, 408, 425 or 429) shall be tried again after 30 seconds, 2, 10 and 30 minutes, 2, 6 and 12 hours, with those after it waiting; any other answer that is not a 2xx shall end it at once. A receiver that hangs, fails or is gone shall hold up only its own webhook: every other webhook shall be told meanwhile, and no run, worker or request shall wait for a delivery, nor for a name server that does not answer. What many webhooks are owed of many events shall be written down a part at a time, each event for all of them or for none yet, so that no request waits long for that either."
+    enforcement: integration_test
+    subsystem: webhooks
+    test_ref: packages/application/src/workflows/outbound-webhooks.test.ts
+  - id: INV-DISPATCH-126
+    rule: "When a delivery to an outbound webhook has failed eight times in a way that might have passed, the control plane shall give it up, and when that happens, or twenty tries in a row have failed of whatever deliveries, or the webhook's secret cannot be read, it shall turn the webhook off with why, keep what still waits for it, and tell people once, as of anything that waits for them. A webhook that is off shall be sent nothing and have nothing new kept for it, and turned on again it shall get what waited and count afresh. How the last try went, how many failed in a row and each delivery's status, tries and last error shall be readable."
+    enforcement: integration_test
+    subsystem: webhooks
+    test_ref: packages/domains/audit/src/outbound-webhooks.test.ts
+  - id: INV-DISPATCH-127
+    rule: "Each delivery of an outbound webhook shall carry X-Factorify-Signature: t=<seconds since 1970>,v1=<hex>, the HMAC-SHA256 with the webhook's secret of the seconds, a dot and the exact body, with the seconds those of the try, so that a receiver can refuse a body that was changed and a delivery that is replayed later. The secret shall be told once, when the webhook is made or given a new one, shall be kept encrypted, and shall appear in no list, reading, error, log line or audit entry afterwards, only a hint of it. A receiver whose clock or tolerance is no number shall take no delivery."
+    enforcement: integration_test
+    subsystem: webhooks
+    test_ref: packages/domains/audit/src/webhook-signature.test.ts
 
 failure_modes:
+  - "A product in front of Factorify starts runs for a customer in a loop, or a run of that customer calls a paid model without end, and the customer's credits are gone before anybody looks. Prevented by INV-DISPATCH-120, 121 and 122."
+  - "The address of an outbound webhook is set to the metadata service of the cloud the control plane runs in, or to a name that answers with a public address when it is checked and a private one when it is called, and the answer is read from how the delivery went. Prevented by INV-DISPATCH-124."
+  - "The receiver of an outbound webhook hangs, and the control plane waits for it with a run, a worker or every other webhook. Prevented by INV-DISPATCH-125 and 126."
+  - "A run starts ten runs of its own that are carried out at once, and each spends what the workspace lets one run cost. Prevented by INV-DISPATCH-122."
+  - "A webhook that told one customer's product of its runs is pointed at another customer's, and what waited for the first is sent to the second. Prevented by INV-DISPATCH-123."
+  - "The receiver of an outbound webhook answers 404 to everything, each delivery is given up at once, and weeks of events are gone before anybody looks. Prevented by INV-DISPATCH-126."
   - "A worker that a workflow's code has blocked does not hear a stop signal, and never came back by itself. It now ends itself after ten minutes (INV-DISPATCH-117). The other runs it held lose a try each time (INV-DISPATCH-059)."
   - "A run waits a week for a person, its workflow gets a new version meanwhile, and the old one is left out of previousWorkflows. After the approval the run stays queued for good, and nothing had said so. Made visible by INV-DISPATCH-052."
   - "The disk is full for a moment after a run is recorded as failed, and nobody is told that its queue keeps failing. Prevented by INV-DISPATCH-037."

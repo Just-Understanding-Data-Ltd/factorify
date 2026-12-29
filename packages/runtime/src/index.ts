@@ -17,14 +17,19 @@ export class ControlPlaneError extends Data.TaggedError("ControlPlaneError")<{
     | "not_found"
     | "conflict"
     | "unauthorized"
+    /** A budget is used up, so that nothing more may be started until it is raised or its period ends. */
+    | "budget_exceeded"
     | "payload_too_large"
     | "db_error"
     | "external_error";
   readonly message: string;
+  /** What a program can read of it besides the message, such as how much was spent of which cap. */
+  readonly details?: Schema.JsonObject | undefined;
 }> {}
 
 /** A failure to yield, to give `Effect.fail`, or to return from a transaction. */
-export const refuse = (code: ControlPlaneError["code"], message: string): ControlPlaneError => new ControlPlaneError({ code, message });
+export const refuse = (code: ControlPlaneError["code"], message: string, details?: Schema.JsonObject): ControlPlaneError =>
+  new ControlPlaneError({ code, message, ...(details === undefined ? {} : { details }) });
 
 /** SQLITE_CONSTRAINT_PRIMARYKEY and SQLITE_CONSTRAINT_UNIQUE: the row already exists. */
 const DUPLICATE_ROW_ERRCODES = new Set([1555, 2067]);

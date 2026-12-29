@@ -218,7 +218,7 @@ describe("a command line that is wrong", () => {
     ["runs list --status", "--status needs a value"],
     ["runs show", "Something is missing"],
     ["bandits decay --factoryId films", "Unknown option: --factoryId"],
-    ["bandits select", "Something is missing"],
+    ["bandits select", "--factory is missing"],
     ["workers drain w1 w2", "Unexpected argument: w2"],
     ["events list --typ run.failed", "Unknown option: --typ"],
     ["backup-db now", "Unexpected argument: now"],

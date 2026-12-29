@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { checkPaidCall } from "./budget";
+import { checkPaidCall, isWorkspaceCap } from "./budget";
 
 const limits = { perRunMaxMillicents: 25_000, allowedBilledProviders: ["elevenlabs"], runSpentMillicents: 20_000 };
 
@@ -38,4 +38,21 @@ it("stops one to a provider that named no price, for as long as there is a cap t
 it("lets a free call through, any provider when none are listed, and any cost without a cap", () => {
   expect(checkPaidCall(limits, { providerId: "fal", estimatedMillicents: 0 })).toBeUndefined();
   expect(checkPaidCall({ ...limits, perRunMaxMillicents: null, allowedBilledProviders: [] }, { providerId: "fal", estimatedMillicents: 1e9 })).toBeUndefined();
+});
+
+// @spec INV-DISPATCH-122
+it("stops one that would pass what the budget of the run's workspace leaves, and says which cap it is", () => {
+  const left = (cap: "workspace-run" | "workspace-month", estimatedMillicents: number) =>
+    checkPaidCall({ perRunMaxMillicents: null, allowedBilledProviders: [], runSpentMillicents: 20_000, spendLimit: { cap, millicents: 21_000 } }, { providerId: "fal", estimatedMillicents });
+  expect(left("workspace-run", 1_000)).toBeUndefined();
+  expect(left("workspace-run", 1_001)).toEqual({
+    trippedCap: "workspace-run",
+    reason: "This call would take the run past what one run of its workspace may cost: with it the run would have cost 21001 millicents, and it may cost 21000. Raise the budget and resume the run to go on",
+  });
+  const month = left("workspace-month", 1_001);
+  expect([month?.trippedCap, month?.reason]).toEqual(["workspace-month", expect.stringContaining("the monthly budget of its workspace")]);
+  // The operator's own cap of a run is named first, as it is for every other cap.
+  expect(checkPaidCall({ ...limits, spendLimit: { cap: "workspace-month", millicents: 21_000 } }, { providerId: "elevenlabs", estimatedMillicents: 5_001 })?.trippedCap).toBe("per-run");
+  expect(isWorkspaceCap("workspace-run") && isWorkspaceCap("workspace-month")).toBe(true);
+  expect(["per-run", "daily", "queue", "unpriced", "provider-blocked"].some(isWorkspaceCap)).toBe(false);
 });

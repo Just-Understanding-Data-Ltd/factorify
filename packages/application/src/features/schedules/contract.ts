@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 import { CronPresetSchema, ScheduleCreateInputSchema, ScheduleFiringSchema, ScheduleUpdateInputSchema, WorkflowScheduleViewSchema } from "@domains/factories/api";
-import { contract, DELETE, SPENDS } from "../../platform/contract";
+import { contract, DELETE, SPENDS, WORKSPACE_SPENT } from "../../platform/contract";
 
 const ScheduleIdInput = Schema.Struct({ scheduleId: Schema.String });
 const SavedSchedule = Schema.Struct({ ok: Schema.Literal(true), schedule: WorkflowScheduleViewSchema });
@@ -30,7 +30,7 @@ export const triggerSchedule = contract({
   summary: "Fire a schedule now, outside its cron times and whatever its overlap policy says.",
   details: "Runs still under way are neither waited for nor cancelled. The next cron time stays as it is.",
   auth: "tailscale-operator",
-  http: { method: "POST", path: "/v1/schedules/:scheduleId/trigger" },
+  http: { method: "POST", path: "/v1/schedules/:scheduleId/trigger", otherStatuses: { 402: WORKSPACE_SPENT } },
   input: ScheduleIdInput,
   output: Schema.Struct({ ok: Schema.Literal(true), ...ScheduleFiringSchema.fields }),
   effects: SPENDS,

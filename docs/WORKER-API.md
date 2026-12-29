@@ -4,7 +4,7 @@
 
 ## Ways to call it
 
-- **HTTP**: the routes below. An error is `{"error": "...", "code": "bad_request | unauthorized | not_found | conflict | payload_too_large | db_error | external_error"}`.
+- **HTTP**: the routes below. An error is `{"error": "...", "code": "bad_request | unauthorized | budget_exceeded | not_found | conflict | payload_too_large | db_error | external_error"}`. Some carry `details` as well, as `budget_exceeded` (402) does: what the cap is, what was spent and when the month ends.
 - **CLI**: `pnpm factorify cp list` lists every use case, and `pnpm factorify cp <id> --field value --json '{...}'` calls one, such as `cp schedules.get --scheduleId sch_123`. `pnpm factorify cp <id> --help` lists its fields.
 - **MCP**: `POST /v1/mcp` has a tool for each use case, such as `schedules_get`, with the same rules as its route.
 
@@ -181,6 +181,14 @@ Each call about a run names it and the `attempt`, which is the `attempts` of the
 | `GET /v1/webhooks/{triggerId}/deliveries` | operator | List a trigger's recent deliveries and what became of each |
 | `PUT /v1/webhooks/{triggerId}` | operator | Rename a trigger, pause or resume it, or change its factory, queue, arm, filters or payload map |
 | `DELETE /v1/webhooks/{triggerId}` | operator | Delete a webhook trigger and its delivery log. Runs it already created are kept |
+| `GET /v1/outbound-webhooks` | operator | List the outbound webhooks: who is told of what runs do. Signing secrets appear only as a hint |
+| `POST /v1/outbound-webhooks` | operator | Have an address told when a run waits for a review, passes or fails. Its signing secret is returned this once |
+| `GET /v1/outbound-webhooks/{webhookId}` | operator | Read one outbound webhook: where it sends, how the last try went and how much waits |
+| `PUT /v1/outbound-webhooks/{webhookId}` | operator | Rename an outbound webhook, turn it off or on, or change its address, events, workspace or workbench address |
+| `DELETE /v1/outbound-webhooks/{webhookId}` | operator | Delete an outbound webhook, with what it was sent and what waited for it |
+| `POST /v1/outbound-webhooks/{webhookId}/rotate-secret` | operator | Give an outbound webhook a new signing secret, which is returned this once. The old one stops signing at once |
+| `GET /v1/outbound-webhooks/{webhookId}/deliveries` | operator | List what an outbound webhook was sent or is to be sent, the newest first, and how each try went |
+| `POST /v1/outbound-webhooks/{webhookId}/ping` | operator | Send an outbound webhook a delivery of the type `webhook.ping`, to see that its receiver is reached and checks the signature |
 
 ### Benchmarks
 
@@ -244,6 +252,11 @@ Each call about a run names it and the `attempt`, which is the `attempts` of the
 | `GET /health` | anyone | Report liveness with the version, whether the workbench is built, online workers, queue count and live event subscribers |
 | `GET /v1/diagnosis` | operator | Say in plain words whether everything is set up: versions, the workbench's page, dead settings, workers, runs nobody can take, queues, alerts and backups. A check with a todo needs doing |
 | `POST /v1/admin/backup-db` | operator | Snapshot the SQLite database now, check its integrity and keep it in R2 or locally |
+| `GET /v1/workspaces/{workspaceId}/budget` | operator | Read the budget of a workspace: what one run may cost, what a month may cost and how many runs may run at once |
+| `PUT /v1/workspaces/{workspaceId}/budget` | operator | Give a workspace a budget, in place of the one it had |
+| `PATCH /v1/workspaces/{workspaceId}/budget` | operator | Change some limits of the budget of a workspace, and keep the others |
+| `DELETE /v1/workspaces/{workspaceId}/budget` | operator | Take the budget of a workspace off, so that it has no limit again |
+| `GET /v1/workspaces/{workspaceId}/usage` | operator | Tell what a workspace has spent this month, what its budget leaves, how many of its runs are under way, and the same for each factory |
 | `POST /v1/mcp` | operator or worker | The MCP endpoint, with a tool for each use case |
 | `GET /v1/docs` | operator | This API as a web page, with examples |
 | `GET /v1/docs/worker-api.md` | operator | The overview of this API as Markdown |

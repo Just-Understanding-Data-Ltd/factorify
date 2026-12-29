@@ -6,6 +6,7 @@ import { Cause, Clock, Effect, Schedule } from "effect";
 import { pruneClosedRunHistory, timeOutExpiredRuns } from "@domains/factory-runs";
 import { DAY_MS } from "@factorify/runtime";
 import { sweepProposals } from "./gepa";
+import { pruneOutboundWebhookDeliveries } from "./outbound-webhooks";
 import { superviseFactories } from "./supervision/launching";
 import type { ControlPlaneError } from "../platform/schemas";
 import type { ControlPlaneDeps } from "../platform/use-case";
@@ -141,6 +142,7 @@ const MAINTENANCE_SWEEPS: ReadonlyArray<readonly [string, MaintenanceSweep]> = [
   ["time out overdue runs", timeOutOverdueRuns],
   ["GEPA proposals", sweepProposals],
   ["supervisors", superviseFactories],
+  ["prune outbound webhook deliveries", pruneOutboundWebhookDeliveries],
 ];
 
 /** Run every periodic sweep as of `now`. The server calls it on each heartbeat interval. */

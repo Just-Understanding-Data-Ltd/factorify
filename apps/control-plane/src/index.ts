@@ -14,12 +14,14 @@ import {
   loadVerticalPluginsFromDir,
   makeControlPlaneDeps,
   makeEventBus,
+  type NameLookup,
   openSqliteDb,
   type R2S3Config,
   refuse,
   runDatabaseBackups,
   runLocalFileMover,
   runMigrations,
+  runOutboundWebhookDelivery,
   runScheduleTicker,
   type SqliteDb,
   sweepControlPlane,
@@ -73,6 +75,10 @@ export interface ControlPlaneServerOptions {
   readonly r2Config?: R2S3Config;
   /** Extra Host names a loopback control plane answers to, and the names of its workbench behind a proxy (FACTORIFY_ALLOWED_HOSTS). */
   readonly allowedHosts?: ReadonlyArray<string>;
+  /** Lets an outbound webhook be sent to this machine or a private network (FACTORIFY_WEBHOOK_PRIVATE_ADDRESSES=1). */
+  readonly webhookPrivateAddresses?: boolean;
+  /** How the name of a webhook's receiver is asked for, in place of the name servers: for tests, which ask nobody. */
+  readonly webhookNameLookup?: NameLookup;
 }
 
 const MIN_OPERATOR_TOKEN_LENGTH = 16;
@@ -165,6 +171,8 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
       ...(opts.resendApiKey ? { resendApiKey: opts.resendApiKey } : {}),
       ...(opts.r2Config ? { r2Config: opts.r2Config } : {}),
       ...(resolvedDbPath === ":memory:" ? {} : { localBackupsDir: join(dirname(resolvedDbPath), "backups") }),
+      webhookPrivateAddresses: opts.webhookPrivateAddresses === true,
+      ...(opts.webhookNameLookup ? { webhookNameLookup: opts.webhookNameLookup } : {}),
       build: { version: opts.version ?? "unknown", pageBuilt: page.isBuilt, verticalProblems },
     });
     const services = yield* Effect.context<never>();
@@ -301,7 +309,7 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
       );
     }, configStore.getConfig().workers.heartbeatIntervalSec * 1000);
 
-    const background = yield* Effect.forEach([runScheduleTicker(useCaseDeps), runLocalFileMover(useCaseDeps), runDatabaseBackups(useCaseDeps)], (work) => Effect.forkDetach(work));
+    const background = yield* Effect.forEach([runScheduleTicker(useCaseDeps), runLocalFileMover(useCaseDeps), runDatabaseBackups(useCaseDeps), runOutboundWebhookDelivery(useCaseDeps)], (work) => Effect.forkDetach(work));
 
     return {
       ...useCaseDeps,
@@ -361,6 +369,7 @@ if (isMain) {
         : {}),
       ...(process.env.RESEND_API_KEY ? { resendApiKey: process.env.RESEND_API_KEY } : {}),
       ...(r2Config ? { r2Config } : {}),
+      webhookPrivateAddresses: process.env.FACTORIFY_WEBHOOK_PRIVATE_ADDRESSES === "1",
     }).pipe(
       Effect.tap((srv) =>
         Effect.sync(() => {

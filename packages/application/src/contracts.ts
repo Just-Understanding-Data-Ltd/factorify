@@ -25,7 +25,9 @@ import * as schedules from "./features/schedules/contract";
 import * as sessions from "./features/sessions/contract";
 import * as studio from "./features/studio/contract";
 import * as supervisors from "./features/supervisors/contract";
+import * as outboundWebhooks from "./features/outbound-webhooks/contract";
 import * as webhooks from "./features/webhooks/contract";
+import * as workspaceBudgets from "./features/workspace-budgets/contract";
 import * as workers from "./features/workers/contract";
 import * as workflowSignals from "./features/workflow-signals/contract";
 import { READ, type UseCaseContract, type UseCaseEffects, useCaseArea } from "./platform/contract";
@@ -56,6 +58,8 @@ export const controlPlaneContracts = {
   approvals,
   providers,
   webhooks,
+  outboundWebhooks,
+  workspaceBudgets,
   benchmarks,
 };
 

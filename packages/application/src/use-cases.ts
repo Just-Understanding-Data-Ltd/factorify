@@ -27,7 +27,9 @@ import { scheduleUseCases } from "./features/schedules/use-cases";
 import { sessionUseCases } from "./features/sessions/use-cases";
 import { studioUseCases } from "./features/studio/use-cases";
 import { supervisorUseCases } from "./features/supervisors/use-cases";
+import { outboundWebhookUseCases } from "./features/outbound-webhooks/use-cases";
 import { webhookUseCases } from "./features/webhooks/use-cases";
+import { workspaceBudgetUseCases } from "./features/workspace-budgets/use-cases";
 import { workerUseCases } from "./features/workers/use-cases";
 import { workflowSignalUseCases } from "./features/workflow-signals/use-cases";
 
@@ -71,5 +73,7 @@ export const controlPlaneUseCases: ReadonlyArray<RegisteredUseCase> = [
   ...approvalUseCases,
   ...providerUseCases,
   ...webhookUseCases,
+  ...outboundWebhookUseCases,
+  ...workspaceBudgetUseCases,
   ...benchmarkUseCases,
 ];

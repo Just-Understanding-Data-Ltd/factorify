@@ -12,7 +12,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { and, desc, eq, type SQL, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { currentPacing, type PacingSettings, resolveRunArm, seedFromKey } from "@domains/bandit-arms";
-import { factoryRefusal, inputMisfit, insertQueuedRootRun } from "@domains/factory-runs";
+import { factoryRefusal, inputMisfit, insertQueuedRootRun, workspaceStartRefusal } from "@domains/factory-runs";
 import { ensureIntakeQueue } from "@domains/queues";
 import {
   attempt,
@@ -146,6 +146,10 @@ const ingestInTx = (
   if (refusal !== undefined) return refuse("bad_request", refusal);
   const misfit = filterCheck.matched ? inputMisfit(tx, trigger.factory_id)(mapped) : undefined;
   if (misfit !== undefined) return refuse("bad_request", `This delivery ${misfit}`);
+  // A workspace that has spent its month starts nothing (INV-DISPATCH-120). The sender may try again once it is raised.
+  const overBudget = filterCheck.matched ? workspaceStartRefusal(tx, trigger.workspace_id, now) : undefined;
+  // Whoever sends the delivery is another system, and is told that much and no more: not what the workspace spent.
+  if (overBudget !== undefined) return params.testKey === undefined ? refuse("budget_exceeded", "The workspace that this webhook starts runs for has used up its budget for the month") : overBudget;
 
   tx.update(webhookTriggers)
     .set({

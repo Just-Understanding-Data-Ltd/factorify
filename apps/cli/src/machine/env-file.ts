@@ -26,6 +26,7 @@ export const SETTINGS: Readonly<Record<Role, ReadonlyArray<string>>> = {
     "FACTORIFY_SQLITE_PATH",
     "FACTORIFY_OPERATOR_TOKEN",
     "FACTORIFY_SECRETS_KEY",
+    "FACTORIFY_WEBHOOK_PRIVATE_ADDRESSES",
     "RESEND_API_KEY",
     ...SHARED,
   ],

@@ -19,6 +19,7 @@ import { isTerminalRunStatus } from "./run-status";
 import type { ChildWorkflowNode, DescendantRun, RunBreadcrumbNode } from "./run-tree-schema";
 import { factoryRefusal, pinRunManifest } from "./run-version-pin";
 import { workspaceRefusal } from "./run-workspace";
+import { workspaceStartRefusal } from "./workspace-budget";
 import { factoryRuns, runActivities } from "./schema";
 
 export type RunActivity = typeof runActivities.$inferSelect;
@@ -184,6 +185,9 @@ export const spawnChildRun = (
   // Nothing would ever carry the child out, and its parent would wait for good.
   const refusal = factoryRefusal(db, spawn.factoryId) ?? workspaceRefusal(spawn.workspaceId);
   if (refusal !== undefined) return refuse("bad_request", refusal);
+  // A child is a run of its workspace as any other: none is started once the month is spent (INV-DISPATCH-120).
+  const overBudget = workspaceStartRefusal(db, spawn.workspaceId ?? parent.workspace_id, spawn.at);
+  if (overBudget !== undefined) return overBudget;
   const misfit = inputMisfit(db, spawn.factoryId)(Option.getOrElse(decodeJson(spawn.payloadJson), () => ({})));
   if (misfit !== undefined) return refuse("bad_request", `The input ${misfit}`);
   if (depth > MAX_WORKFLOW_DEPTH) {
