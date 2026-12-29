@@ -10,6 +10,7 @@ packages/sdk              Writing workflows and review pages, and the engine tha
 packages/optimizer        The built-in workflow that proposes better instructions for an agent
 packages/supervisor       The built-in workflow that looks after a factory, and what its agent is told and can do
 packages/media/core       What can be asked of a model that makes images, video or audio, and how a paid job is done once
+                          and what a file of media is (`/probe`), for a step and for the labels of what a worker publishes
 packages/media/<provider> One provider: its models as data, and the calls to its API
 packages/application      One use case per operation, the catalog that describes them, and start-up wiring
 packages/config           The settings file and its defaults

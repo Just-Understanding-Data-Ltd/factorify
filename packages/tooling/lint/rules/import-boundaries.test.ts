@@ -41,7 +41,7 @@ tester.run("import-boundaries", rule, {
     { filename: provider("testing/src/contract.ts"), code: "import { boundedTurn } from '@factorify/provider-core';" },
     { filename: provider("registry/src/index.ts"), code: "import { claudeProvider } from '@factorify/provider-claude';" },
     { filename: provider("registry/src/catalog.ts"), code: "import { claudeInfo } from '@factorify/provider-claude/info';" },
-    { filename: worker, code: "import { mediaCapability } from '@factorify/media-core'; import { makeMedia } from '@factorify/media-core/node'; import { elevenLabs } from '@factorify/media-elevenlabs';" },
+    { filename: worker, code: "import { mediaCapability } from '@factorify/media-core'; import { makeMedia } from '@factorify/media-core/node'; import { probeSingleMediaFile } from '@factorify/media-core/probe'; import { elevenLabs } from '@factorify/media-elevenlabs';" },
     { filename: media, code: "import { callProvider } from '@factorify/media-core'; import { elevenLabsModels } from './models';" },
     { filename: appTest, code: "import { signWebhookPayload } from '@domains/factories/testing';" },
     { filename: browser, code: "import { Effect } from 'effect'; import { AttachmentRefSchema } from '@factorify/application/control-plane/schemas'; import { makeControlPlaneClient } from '@factorify/application/control-plane/catalog';" },
