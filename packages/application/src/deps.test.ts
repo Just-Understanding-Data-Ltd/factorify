@@ -20,6 +20,7 @@ const everyDep = {
   spendLedger: true,
   auditLog: true,
   runList: true,
+  runThroughput: true,
   runEnrichments: true,
   instrumentation: true,
   workflow: true,

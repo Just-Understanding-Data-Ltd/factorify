@@ -9,6 +9,7 @@ import { keysetPage, readKeysetCursor } from "../../platform/db/keyset";
 import { refuse, useCase } from "../../platform/use-case";
 import * as contract from "./contract";
 import { countSteps } from "./outcomes";
+import { readThroughput } from "./throughput";
 import { asFarInto, fewestSteps, stepsOf, stepUnitFor } from "./steps";
 
 export const getConfig = useCase({
@@ -72,6 +73,12 @@ export const getOutcomes = useCase({
     }),
 });
 
+export const getThroughput = useCase({
+  ...contract.getThroughput,
+  deps: ["runThroughput"],
+  run: readThroughput,
+});
+
 export const listAudit = useCase({
   ...contract.listAudit,
   deps: ["auditLog"],
@@ -124,6 +131,7 @@ export const studioUseCases = [
   getRuntimeMetrics,
   getAnalytics,
   getOutcomes,
+  getThroughput,
   listAudit,
   getSpend,
   listAlerts,

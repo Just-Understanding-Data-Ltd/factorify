@@ -46,6 +46,7 @@ export * from "./run-attempts";
 export * from "./step-events";
 export * from "./run-leases";
 export * from "./run-list";
+export * from "./run-throughput";
 export * from "./run-news";
 export * from "./run-inputs";
 export * from "./step-pace";

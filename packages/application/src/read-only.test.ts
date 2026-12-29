@@ -36,6 +36,7 @@ const pathInput = (path: string, ids: Readonly<Record<string, string>>): Readonl
 /** What a GET cannot do without in its query. */
 const QUERIES: Readonly<Record<string, object>> = {
   "analytics.outcomes": { from: "2026-11-30", to: "2026-12-01", timeZone: "Europe/London", compareFrom: "2026-11-28", compareTo: "2026-11-29" },
+  "analytics.throughput": { from: "2026-11-30", to: "2026-12-01", timeZone: "Europe/London", compareFrom: "2026-11-28", compareTo: "2026-11-29" },
 };
 
 /** Run every GET entry, each against its own before/after snapshot. */

@@ -2,7 +2,7 @@ import { Effect, Schema } from "effect";
 import type { ServiceAccounts } from "@domains/auth";
 import type { AgentSessions, AgentTranscripts, ProviderCredentials } from "@domains/agents";
 import type { Benchmarks, FactoryDefinitions, WebhookTriggers, WorkflowSchedules, WorkflowViews } from "@domains/factories";
-import type { DurableWorkflow, R2S3Config, RunArtifacts, RunComparisons, RunEnrichments, RunHierarchy, RunList, RunMetrics, RunReviews, RunSpans } from "@domains/factory-runs";
+import type { DurableWorkflow, R2S3Config, RunArtifacts, RunComparisons, RunEnrichments, RunHierarchy, RunList, RunMetrics, RunReviews, RunSpans, RunThroughput } from "@domains/factory-runs";
 import type { Annotations, ReviewSettingsStore } from "@domains/annotations";
 import type { WorkerRegistry } from "@domains/hosts";
 import type { Alerts, AuditLog } from "@domains/audit";
@@ -53,6 +53,7 @@ export interface ControlPlaneDeps {
   readonly spendLedger: SpendLedger;
   readonly auditLog: AuditLog;
   readonly runList: RunList;
+  readonly runThroughput: RunThroughput;
   readonly runEnrichments: RunEnrichments;
   readonly instrumentation: Instrumentation;
   readonly workflow: DurableWorkflow;
