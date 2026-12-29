@@ -3,7 +3,7 @@ import { counted } from "@factorify/application/control-plane/schemas";
 import type { Html } from "effect/ui/html";
 import type { MenuAction } from "@wb/components/ui/menu";
 import { FactoryLine, ListRow, type RowControls, RowWarning } from "@wb/components/shared/list-row";
-import { RunLink } from "@wb/features/schedules/components/run-link";
+import { RunLink } from "@wb/components/shared/run-link";
 import { lastInWords, nextOf, obstacleInWords, remedyFor, type Tone } from "@wb/features/schedules/schedule-row-words";
 import { fmtAgo } from "@wb/lib/format";
 import { PencilIcon, PlayIcon, Trash2Icon } from "@wb/lib/icons";

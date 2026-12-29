@@ -6,7 +6,7 @@ import { Html } from "effect/ui/html";
 import { Button } from "@wb/components/ui/button";
 import { Skeleton } from "@wb/components/ui/skeleton";
 import { detailClass } from "@wb/components/shared/list-row";
-import { RunLink } from "@wb/features/schedules/components/run-link";
+import { RunLink } from "@wb/components/shared/run-link";
 import { WebhookCallsQuery } from "@wb/features/schedules/queries";
 import { callInWords } from "@wb/features/schedules/webhook-words";
 import { fmtDayAndTime } from "@wb/lib/format";
