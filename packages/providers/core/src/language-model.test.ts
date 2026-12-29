@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Context, Effect, Schema, Stream } from "effect";
+import { Context, Effect, FileSystem, Schema, Stream } from "effect";
 import { AiError, LanguageModel, Tool, Toolkit } from "effect/ai";
 import type { AgentProvider, TurnFailureReason, TurnRequest, TurnResult } from "./contract";
 import { turnFailure } from "./failure";
@@ -97,16 +97,51 @@ describe("an agent as a language model of effect/ai", () => {
     expect(resuming.last().prompt).toMatch(/You are terse\.\n\nAnd now\?$/);
   }));
 
-  it.effect("refuses a prompt that does not end with a question, or that has more than text", () => Effect.gen(function* () {
+  it.effect("refuses a prompt that does not end with a question", () => Effect.gen(function* () {
     const { provider, asked } = saying("Hello there");
-    const prompts = [
-      [{ role: "assistant" as const, content: "An answer" }],
-      [{ role: "user" as const, content: [{ type: "file" as const, mediaType: "image/png", data: "aGk=" }] }],
+    const error = yield* Effect.flip(through(provider, LanguageModel.generateText({ prompt: [{ role: "assistant" as const, content: "An answer" }] })));
+    expect(error.reason._tag).toBe("InvalidRequestError");
+    expect(asked).toHaveLength(0);
+  }));
+
+  it.effect("puts a picture or a file of the prompt in the folder of the turn, and tells the agent where it is", () => Effect.gen(function* () {
+    const { provider, last } = saying("A bar chart");
+    const written = new Map<string, Uint8Array>();
+    const made: Array<string> = [];
+    const files = FileSystem.makeNoop({
+      makeDirectory: (path) => Effect.sync(() => void made.push(path)),
+      writeFile: (path, data) => Effect.sync(() => void written.set(path, data)),
+    });
+    const content = [
+      { type: "text" as const, text: "What does this show?" },
+      { type: "file" as const, mediaType: "image/png", fileName: "my chart.png", data: new Uint8Array([1, 2, 3]) },
+      { type: "file" as const, mediaType: "application/pdf", data: "aGk=" },
+      { type: "file" as const, mediaType: "image/jpeg", data: new URL("https://example.com/a.jpg") },
     ];
-    for (const prompt of prompts) {
-      const error = yield* Effect.flip(through(provider, LanguageModel.generateText({ prompt })));
-      expect(error.reason._tag).toBe("InvalidRequestError");
-    }
+    const ask = LanguageModel.generateText({ prompt: [{ role: "user" as const, content }] });
+    yield* Effect.provideService(through(provider, ask), FileSystem.FileSystem, files);
+
+    const [chart, pdf] = [...written.keys()];
+    expect(chart).toMatch(/^\/work\/attached\/[0-9a-f]{8}-my_chart\.png$/);
+    expect(pdf).toMatch(/^\/work\/attached\/[0-9a-f]{8}-file\.pdf$/);
+    expect(written.get(chart ?? "")).toEqual(new Uint8Array([1, 2, 3]));
+    expect(new TextDecoder().decode(written.get(pdf ?? ""))).toBe("hi");
+    expect(made).toContain("/work/attached");
+    const { prompt } = last();
+    expect(prompt).toMatch(/^What does this show\?/);
+    expect(prompt).toContain(`"${chart?.replace("/work/", "")}" (image/png)`);
+    expect(prompt).toContain(`"${pdf?.replace("/work/", "")}" (application/pdf)`);
+    expect(prompt).toContain("https://example.com/a.jpg (image/jpeg)");
+  }));
+
+  it.effect("refuses a file when there is nowhere to put it, or when it is not base64", () => Effect.gen(function* () {
+    const { provider, asked } = saying("Hello there");
+    const withFile = (data: string | Uint8Array) => LanguageModel.generateText({ prompt: [{ role: "user" as const, content: [{ type: "file" as const, mediaType: "image/png", data }] }] });
+    const nowhere = yield* Effect.flip(through(provider, withFile(new Uint8Array([1]))));
+    expect(nowhere.reason).toMatchObject({ _tag: "InvalidRequestError", parameter: "prompt" });
+    expect(nowhere.message).toContain("FileSystem");
+    const garbled = yield* Effect.flip(Effect.provideService(through(provider, withFile("not base64!")), FileSystem.FileSystem, FileSystem.makeNoop({})));
+    expect(garbled.reason).toMatchObject({ _tag: "InvalidRequestError", parameter: "prompt" });
     expect(asked).toHaveLength(0);
   }));
 
