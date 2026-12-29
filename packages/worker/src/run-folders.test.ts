@@ -78,7 +78,8 @@ describe("clearing the working folders of runs", () => {
 
   it("reads the free disk of a folder that is not made yet from the one above it", () => {
     const root = tempDir();
-    expect(freeGbOf(join(root, "not", "made", "yet"))).toBe(freeGbOf(root));
+    // Other work on the machine writes between the two readings, so they agree to a tenth of a gigabyte and no closer.
+    expect(freeGbOf(join(root, "not", "made", "yet"))).toBeCloseTo(freeGbOf(root), 1);
     expect(freeGbOf(root)).toBeGreaterThan(0);
   });
 });
