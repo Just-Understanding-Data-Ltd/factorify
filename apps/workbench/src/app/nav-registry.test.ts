@@ -9,6 +9,7 @@ it("leads to each page by its address", () => {
     ["Dashboard", "/"],
     ["Notifications", "/notifications"],
     ["Workflows", "/workflows"],
+    ["Workspaces", "/workspaces"],
     ["Schedules", "/schedules"],
     ["Queue", "/queue?bucket=human-approval"],
     ["Sessions", "/sessions"],
@@ -20,6 +21,7 @@ it("leads to each page by its address", () => {
     ["OpenAPI 3.1 JSON", "/v1/openapi.json"],
     ["Approvals", "/settings/approvals"],
     ["Providers", "/settings/providers"],
+    ["Outbound webhooks", "/settings/outbound-webhooks"],
     ["Events", "/events"],
     ["Audit log", "/audit"],
   ]);

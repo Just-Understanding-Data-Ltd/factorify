@@ -3,7 +3,7 @@ import { Effect, Layer, Schema } from "effect";
 import { Command, Query } from "effect/ui";
 import * as api from "@wb/lib/api-client";
 import { WorkbenchApiError } from "@wb/lib/errors";
-import { AnnotateTag, FactoriesTag, QueueTag, RefreshScope, tagsForRefreshScope, WorkflowsTag } from "@wb/lib/tags";
+import { AnnotateTag, FactoriesTag, QueueTag, RefreshScope, tagsForRefreshScope, WorkflowsTag, WorkspacesTag } from "@wb/lib/tags";
 
 /** For a command that asks for one use case: it takes and answers what that does, and what stands under the `stale` tags is read again. */
 export const asking = <Fields extends Schema.Struct.Fields, Output extends Schema.Top>(
@@ -28,7 +28,7 @@ export class WorkspacesQuery extends Query.Service<WorkspacesQuery>()("workbench
   success: cp.runTelemetry.listWorkspaces.output.fields.workspaces,
   error: WorkbenchApiError,
   staleTime: "1 minute",
-  tags: [WorkflowsTag, QueueTag, AnnotateTag],
+  tags: [WorkflowsTag, QueueTag, AnnotateTag, WorkspacesTag],
 }) {
   static readonly layer = this.toLayer(api.listWorkspaces);
 }

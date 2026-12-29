@@ -97,3 +97,13 @@ export type ProviderCredentialView = AnswerOf<typeof cp.providers.listProviders>
 
 export type WebhookTriggerView = AnswerOf<typeof cp.webhooks.listWebhooks>["triggers"][number];
 export type WebhookCall = AnswerOf<typeof cp.webhooks.listWebhookDeliveries>["deliveries"][number];
+
+/** What a workspace may spend and run at once. */
+export type WorkspaceBudget = AnswerOf<typeof cp.workspaceBudgets.listWorkspaceBudgets>["budgets"][number];
+/** What a workspace has spent in the month under way, and how many of its runs go on. */
+export type WorkspaceUsage = AnswerOf<typeof cp.workspaceBudgets.getWorkspaceUsage>;
+
+/** An address that is told of what runs did. */
+export type OutboundWebhookView = AnswerOf<typeof cp.outboundWebhooks.listOutboundWebhooks>["webhooks"][number];
+/** Something that such an address was sent, or is to be sent. */
+export type OutboundDelivery = AnswerOf<typeof cp.outboundWebhooks.listOutboundWebhookDeliveries>["deliveries"][number];

@@ -19,12 +19,14 @@ import { FactoryPage } from "@wb/features/factories/factory-page";
 import { NotificationsPage } from "@wb/features/notifications/notifications-page";
 import { NotificationsQuery } from "@wb/features/notifications/queries";
 import { AuditPage, EventsPage, SessionsPage } from "@wb/features/ops/ops-pages";
+import { OutboundWebhooksPage } from "@wb/features/outbound-webhooks/outbound-webhooks-page";
 import { ProvidersPage } from "@wb/features/providers/providers-page";
 import { QueuePage } from "@wb/features/queues/queue-page";
 import { ReviewQueuePage } from "@wb/features/review/review-queue-page";
 import { SchedulesPage } from "@wb/features/schedules/schedules-page";
 import { WorkflowDetailPage } from "@wb/features/runs/workflow-detail-page";
 import { WorkflowsPage } from "@wb/features/runs/workflows-page";
+import { WorkspacesPage } from "@wb/features/workspaces/workspaces-page";
 import { ApprovalsQuery } from "@wb/features/review/queries";
 import { refresh, RefreshTagsCommand } from "@wb/lib/queries";
 import { lastLoaded } from "@wb/lib/results";
@@ -58,6 +60,8 @@ export const RouteContent = Html.component({
         return NotificationsPage(h, { props: {} });
       case "Schedules":
         return SchedulesPage(h, { props: {} });
+      case "Workspaces":
+        return WorkspacesPage(h, { props: {} });
       case "Queue":
         return QueuePage(h, { props: filled(route.search) });
       case "Annotate":
@@ -80,6 +84,8 @@ export const RouteContent = Html.component({
         return ApprovalsPage(h, { props: {} });
       case "Providers":
         return ProvidersPage(h, { props: filled(route.search) });
+      case "OutboundWebhooks":
+        return OutboundWebhooksPage(h, { props: filled(route.search) });
       case "Audit":
         return AuditPage(h, { props: filled(route.search) });
     }

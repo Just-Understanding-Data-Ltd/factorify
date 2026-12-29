@@ -88,7 +88,7 @@ export const ListRow = <Msg, Action extends string, R = never>(
             id: actionsId(id),
             label: `Actions for ${name}`,
             open: opts.menuOpen,
-            actions: opts.actions.map((action) => ({ ...action, disabled: busy })),
+            actions: opts.actions.map((action) => ({ ...action, disabled: busy || action.disabled === true })),
             onOpen: opts.onMenu(true),
             onClose: opts.onMenu(false),
             onPick: opts.onAction,

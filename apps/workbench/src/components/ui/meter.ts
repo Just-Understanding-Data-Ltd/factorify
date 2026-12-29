@@ -24,6 +24,6 @@ export const Meter = <Msg>(
         .children(
           meter
             .track(h.div.class("relative h-1.5 w-full overflow-hidden rounded-full bg-foreground/10"))
-            .children(meter.indicator(h.div.class(cn("absolute h-full rounded-full transition-[width]", opts.tone ?? "bg-foreground/70")))),
+            .children(meter.indicator(h.div.class(cn("absolute h-full rounded-full transition-[width] motion-reduce:transition-none", opts.tone ?? "bg-foreground/70")))),
         ),
   });
