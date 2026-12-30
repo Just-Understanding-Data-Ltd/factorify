@@ -18,6 +18,7 @@ import type { ExecutionOutcome, WorkerRuntimeConfig } from "./runtime-config";
 import { makeMachineAwake } from "./machine-awake";
 import { openMachineShare } from "./machine-share";
 import { clearRunFolders, freeGbOf, type RunFolderAdvice, runFoldersIn, sweepIdleFolders, UNADVISED } from "./run-folders";
+import { oneAtATime, tidyFolders } from "./tidy-folders";
 import { makeQueueKeeper } from "./queue-keeper";
 import type { runWorkflow, WorkflowRegistry } from "@factorify/sdk/engine";
 import { makeHostLoadReader } from "./telemetry";
@@ -236,25 +237,45 @@ export const startWorker = (opts: WorkerLoopOptions) =>
     const askAboutFolders = Effect.gen(function* () {
       const found = { runIds: runFoldersIn(runFolders).slice(0, MOST_FOLDERS), freeGb: freeGbOf(runFolders) };
       // A control plane from before it could say leaves the lists empty, and so does one that does not answer.
-      folders = yield* client.runFolders(found).pipe(Effect.catch(() => Effect.succeed({ ...folders, remove: [], toMakeRoom: [] })));
+      folders = yield* client.runFolders(found).pipe(
+        Effect.map(({ tidy = [], ...advice }) => ({ ...advice, tidy })),
+        Effect.catch(() => Effect.succeed({ ...folders, remove: [], toMakeRoom: [] })),
+      );
     });
     const clearFolders = Effect.gen(function* () {
       const cleared = yield* clearRunFolders({ root: runFolders, advice: folders, inUse: (runId) => underWay.has(runId), freeGb: () => freeGbOf(runFolders) });
       const idle = sweepIdleFolders({ own: runFolders, shared: DEFAULT_AGENT_WORKSPACE_ROOT, idleDays: folders.idleDays, now: Date.now() });
       if (cleared.length + idle.length > 0) yield* Effect.log(`Removed ${cleared.length + idle.length} run folders, and ${Math.round(freeGbOf(runFolders))} GB are free`);
     });
-    let tidying = false;
+    // The other folders that config.toml names go by a pass of their own, which may take hours where folders are
+    // kept in the bucket first: it never holds up the folders of runs, and is never begun beside itself.
+    let saidOfTidying: ReadonlySet<string> = new Set();
+    const tidyNamedFolders = Effect.gen(function* () {
+      const { removed, archived, warnings } = yield* tidyFolders({
+        rules: folders.tidy,
+        r2: opts.runtime.r2,
+        apart: opts.runtime.artifactsRoot === undefined ? [] : [opts.runtime.artifactsRoot],
+      });
+      // The same is found every few minutes, and said once: again only when it had gone away meanwhile.
+      for (const warning of warnings.filter((one) => !saidOfTidying.has(one))) yield* Effect.logWarning(warning);
+      saidOfTidying = new Set(warnings);
+      if (removed.length === 0) return;
+      const gb = Math.round((removed.reduce((sum, { bytes }) => sum + bytes, 0) / 1024 ** 3) * 10) / 10;
+      yield* Effect.log(`Tidied ${removed.length} ${removed.length === 1 ? "thing" : "things"} (${gb} GB) out of the folders that config.toml names${archived.length > 0 ? `, ${archived.length} of them kept in the bucket first` : ""}`);
+    }).pipe(Effect.catchDefect((defect) => Effect.logWarning("Could not tidy the folders that config.toml names", String(defect))));
+    const startTidying = oneAtATime(runAside);
+    const tidyTheRest = Effect.sync(() => {
+      if (!draining && folders.tidy.length > 0) startTidying(tidyNamedFolders);
+    });
+
+    const startClearing = oneAtATime((work) => void runPromise(work));
     let tidiedAt = Date.now();
     const tidyNow = (work: Effect.Effect<void> = Effect.andThen(askAboutFolders, clearFolders)) => {
-      if (tidying) return;
-      tidying = true;
-      tidiedAt = Date.now();
-      void runPromise(
-        work.pipe(
-          Effect.catchDefect((defect) => Effect.logWarning("Could not clear run folders", String(defect))),
-          Effect.ensuring(Effect.sync(() => { tidying = false; })),
-        ),
+      const clearing = work.pipe(
+        Effect.andThen(tidyTheRest),
+        Effect.catchDefect((defect) => Effect.logWarning("Could not clear run folders", String(defect))),
       );
+      if (startClearing(clearing)) tidiedAt = Date.now();
     };
     // Asked before the first claim, so that a worker which starts on a full disk takes no run.
     yield* askAboutFolders;

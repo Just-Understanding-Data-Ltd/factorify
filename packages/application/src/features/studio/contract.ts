@@ -9,13 +9,13 @@ import { STEP_UNITS, THROUGHPUT_UNITS } from "./steps";
 
 export const getConfig = contract({
   id: "config.get",
-  summary: "Read the live configuration, without storage paths or other host-only settings, and what in config.toml does nothing.",
+  summary: "Read the live configuration, without the paths of folders or other host-only settings, and what in config.toml does nothing.",
   details: "`warnings` lists each line of config.toml that does not count as it is written, and what counts instead.",
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/config" },
   input: Schema.Struct({}),
   output: Schema.Struct({
-    config: FactorifyConfigSchema.mapFields(Struct.omit(["controlPlane", "machines"])),
+    config: FactorifyConfigSchema.mapFields(Struct.omit(["controlPlane", "machines", "tidyFolders"])),
     warnings: Schema.Array(ConfigWarningSchema),
   }),
 });

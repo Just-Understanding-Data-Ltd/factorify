@@ -6,9 +6,11 @@ import {
   type FactorifyMachine,
   type FactorifyProviderConfig,
   type FactorifyQueueConfig,
+  type TidyFolder,
 } from "./factorify-config.ts";
 import { GONE_SETTINGS } from "./gone-settings.ts";
-import { between, makeTomlReader, wholeBetween } from "./toml-reader.ts";
+import { lastPartOf, tidyFolderFaults } from "./tidy-folders.ts";
+import { between, makeTomlReader, shown, type TomlSettings, wholeBetween } from "./toml-reader.ts";
 import { scanToml, type TomlTable, withValue } from "./toml.ts";
 
 const quoteToml = (value: string): string =>
@@ -36,6 +38,72 @@ const renderMachineBlock = ({ name, ssh, folder, verticals }: FactorifyMachine):
     `folder = ${quoteToml(folder)}`,
     ...(verticals.length > 0 ? [`verticals = ${formatStringArray(verticals)}`] : []),
   ].join("\n");
+
+const TIDY_TABLE = "tidy_folders";
+
+const renderTidyFolderBlock = ({ path, olderThanHours, how, as, prefix, depth }: TidyFolder): string =>
+  [
+    `[[${TIDY_TABLE}]]`,
+    `path = ${quoteToml(path)}`,
+    olderThanHours % 24 === 0 ? `older_than_days = ${olderThanHours / 24}` : `older_than_hours = ${olderThanHours}`,
+    `how = ${quoteToml(how)}`,
+    ...(how === "archive" && as !== lastPartOf(path) ? [`as = ${quoteToml(as)}`] : []),
+    ...(prefix === "" ? [] : [`prefix = ${quoteToml(prefix)}`]),
+    ...(depth === 1 ? [] : [`depth = ${depth}`]),
+  ].join("\n");
+
+const SO_IDLE = `This [[${TIDY_TABLE}]] does nothing.`;
+
+/**
+ * One [[tidy_folders]] block, or nothing when any of it cannot be used as it is written. A worker deletes by
+ * these, so a value is never replaced by another one: the line that is wrong is named, and the block is left out.
+ */
+const readTidyFolder = (block: TomlSettings): ReadonlyArray<TidyFolder> => {
+  const path = block.needed("path");
+  if (path === undefined) return [];
+  let usable = true;
+  const refuse = (key: string, what: string) => {
+    usable = false;
+    if (block.lineOf(key) === undefined) block.idle(`${key} ${what}`);
+    else block.warn(key, `${what} ${SO_IDLE}`);
+  };
+  const text = (key: string, unset: string): string => {
+    const value = block.written(key);
+    if (value === undefined) return unset;
+    if (typeof value === "string") return value;
+    refuse(key, `must be text in quotes, not ${shown(value)}.`);
+    return unset;
+  };
+  const amount = (key: string, unset: number): number => {
+    const value = block.written(key);
+    if (value === undefined) return unset;
+    if (typeof value === "number" && value > 0) return value;
+    refuse(key, `must be a number above 0, not ${shown(value)}.`);
+    return unset;
+  };
+
+  const ages = ["older_than_hours", "older_than_days"].filter((key) => block.written(key) !== undefined);
+  const olderThanHours = amount("older_than_hours", 0) + amount("older_than_days", 0) * 24;
+  if (ages.length === 2) refuse("older_than_hours", "is set beside older_than_days, and only one of the two can count.");
+  if (ages.length === 0) refuse("older_than_days", "or older_than_hours is needed: a number above 0.");
+
+  const written = text("how", "remove");
+  const how = (["remove", "archive"] as const).find((one) => one === written);
+  if (how === undefined) refuse("how", `must be "remove" or "archive", not ${shown(written)}.`);
+  const isNamed = block.written("as") !== undefined;
+  const as = text("as", lastPartOf(path));
+  if (isNamed && how === "remove") block.warn("as", 'does nothing unless how = "archive".');
+  const prefix = text("prefix", "");
+  const depth = amount("depth", 1);
+  if (how === undefined) return [];
+
+  const folder = { path, olderThanHours, how, as, prefix, depth };
+  // Its age was looked at above, under the name that is written.
+  for (const { setting, what } of tidyFolderFaults(folder)) if (setting !== "older_than_hours") refuse(setting, what);
+  return usable ? [folder] : [];
+};
+
+const EXAMPLE_TIDY_FOLDER = renderTidyFolderBlock({ path: "~/renders", olderThanHours: 30 * 24, how: "archive", as: "old-renders", prefix: "", depth: 1 }).replace(/^/gm, "# ");
 
 const PACING_TABLE = "provider_pacing";
 const PROVIDER_TABLE = "providers";
@@ -215,6 +283,14 @@ export const renderDocumentedConfigToml = (
     "# verticals are folders in verticals/ that git ignores: they are copied there before each update.",
     cfg.machines.length > 0 ? cfg.machines.map(renderMachineBlock).join("\n\n") : EXAMPLE_MACHINE,
     "",
+    "# Folders that every worker tidies on its own machine, each time it clears the working folders of runs: what nothing",
+    '# has written to for older_than_days (or older_than_hours) goes. path is from the root of the disk, or from the home',
+    '# folder of the worker with "~/". how = "archive" keeps a folder in R2 first, under folders/<as>/, and removes it only',
+    "# once every file came back the same. prefix names what is looked at, and hidden things only with one like",
+    '# ".partial-". depth = 2 looks at what lies in the folders of path. A folder with a file KEEP in it stays, and so does',
+    "# a checkout of a repository. `factorify tidy --dry-run` says what would go.",
+    cfg.tidyFolders.length > 0 ? cfg.tidyFolders.map(renderTidyFolderBlock).join("\n\n") : EXAMPLE_TIDY_FOLDER,
+    "",
     "# Queues: new queues created via API/CLI/UI are added here automatically without a spend cap.",
     queueBlocks,
     "",
@@ -295,6 +371,8 @@ export const readFactorifyConfigToml = (tomlText: string): ReadConfig => {
     if (name === undefined || ssh === undefined || folder === undefined) return [];
     return [{ name, ssh, folder, verticals: machine.texts("verticals", []) }];
   });
+
+  const tidyFolders = toml.list(TIDY_TABLE).flatMap(readTidyFolder);
 
   const providers = new Map<string, FactorifyProviderConfig>();
   const providerLines = new Map<string, number>();
@@ -400,6 +478,7 @@ export const readFactorifyConfigToml = (tomlText: string): ReadConfig => {
     },
     machines,
     providers: [...providers.values()],
+    tidyFolders,
   };
   return { config, warnings: toml.warnings(), queueSettings, providerBlocks: [...providerLines].map(([id, line]) => ({ id, line })) };
 };

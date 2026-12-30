@@ -9,6 +9,7 @@ import { install, uninstall } from "./commands/install";
 import { approve, reject, review, sendBack } from "./commands/review";
 import { SHORTCUTS } from "./commands/shortcuts";
 import { status } from "./commands/status";
+import { tidy } from "./commands/tidy";
 import { update } from "./commands/update";
 import { verticals } from "./commands/verticals";
 import { watch } from "./commands/watch";
@@ -28,6 +29,7 @@ const COMMANDS: ReadonlyMap<string, Command> = new Map([
   ["cancel", cancel],
   ["watch", watch],
   ["verticals", verticals],
+  ["tidy", tidy],
   ["import", importCommand],
   ["install", install],
   ["update", update],
@@ -85,6 +87,7 @@ export const runFactorifyCli = async (
         "  factorify worker start               This machine as a worker, until you stop it",
         "  factorify with-gpu -- <command>      A command of your own, when it is its turn on this machine's GPU",
         "  factorify verticals                  What each vertical holds, and what does not load",
+        "  factorify tidy [--dry-run]           Tidy the folders that config.toml names, or say what would go",
         "  factorify import <database file>     Bring the work of another control plane into this one",
         "",
         "These speak to a person, and --help says more of each. For a script they take --json where there is something to read.",

@@ -786,7 +786,7 @@ const kept = yield* step("archive", { success: StoredFolderSchema }, storeFolder
 - Each file is **read back from the bucket and compared** with the one on the disk. With `thenRemove` the folder goes from the machine once all of them came back the same and nothing in it changed meanwhile. Otherwise it stays, and the step fails with what was wrong.
 - What the bucket has already is not sent again, so a step that is tried again goes on where it stopped.
 - A folder with a file of more than 4.9 GiB, or with something that is neither a file, a folder nor a link, is refused before anything is sent.
-- It needs a worker that has R2. A factory with such a step can [run on a schedule](#running-on-a-schedule), to tidy a machine by itself.
+- It needs a worker that has R2. Folders that are to go once they are old need no step: [name them in `config.toml`](SETTINGS.md#other-folders-of-a-worker), and every worker tidies them by itself.
 
 ## Images, video and sound
 

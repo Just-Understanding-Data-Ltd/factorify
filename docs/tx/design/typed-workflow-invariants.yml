@@ -371,6 +371,46 @@ invariants:
     enforcement: integration_test
     subsystem: files
     test_ref: packages/application/src/workflows/run-folders.test.ts
+  - id: INV-WF-186
+    rule: "A [[tidy_folders]] block of config.toml that cannot be used as it is written shall name no folder to tidy, and the line that is wrong shall be said: its path is not from the root of the disk or from the home folder, has `..` in it or is fewer than three folders deep, its age is missing, not above 0 or written twice, its way is neither remove nor archive, its name is none a bucket takes, its prefix is a path or the dot alone, or its depth is not a whole number from 1 to 3. No value of such a block shall be replaced by another one. Whoever is given a rule shall refuse it by the same faults."
+    enforcement: integration_test
+    subsystem: files
+    test_ref: packages/config/src/tidy-folders.test.ts
+  - id: INV-WF-187
+    rule: "A worker shall tidy nothing by a rule whose path, on its own machine, is the root of the disk, its home folder or a folder that holds it, fewer than three folders deep, or in or around what Factorify keeps by rules of its own, such as the working folders of runs and its settings. That shall hold for the path as it is written and for where its links lead, whoever passed the rule on."
+    enforcement: integration_test
+    subsystem: files
+    test_ref: packages/worker/src/tidy-folders.test.ts
+  - id: INV-WF-188
+    rule: "Of what lies as deep in a tidied folder as its rule says, a worker shall remove only what nothing has written to for as long as the rule says, counted from the newest change anywhere in it. It shall never remove a hidden thing unless the prefix of the rule begins with a dot and names it, a folder with a file KEEP or .keep, a .git, or a .active or .running directly in it, anything that cannot be read or does not say when it was written to, or what a link leads to. A folder on the way that is hidden, is a link or bears such a mark shall not be looked into, and the folders on the way shall stay."
+    enforcement: integration_test
+    subsystem: files
+    test_ref: packages/worker/src/tidy-folders.test.ts
+  - id: INV-WF-189
+    rule: "A rule that archives shall remove a folder only once it is in the bucket as INV-WF-181 asks, under the name of the rule and its own path in the tidied folder. A file by itself, a folder whose name the bucket does not take, a folder that the bucket did not keep whole, and every folder on a machine without a bucket shall stay, and the pass shall go on with the next."
+    enforcement: integration_test
+    subsystem: files
+    test_ref: packages/worker/src/tidy-folders.test.ts
+  - id: INV-WF-190
+    rule: "A worker shall never begin a pass over its tidied folders while an earlier one is under way, however long that one takes to send folders to the bucket, and such a pass shall not hold up what the worker does about the working folders of runs."
+    enforcement: integration_test
+    subsystem: files
+    test_ref: packages/worker/src/tidy-loop.test.ts
+  - id: INV-WF-191
+    rule: "The control plane shall name the [[tidy_folders]] of its config.toml in every answer about run folders, as they are written, and a worker shall tidy them each time it has asked, with no schedule of their own. A control plane that names none has the worker tidy none. What a worker cannot do as it was told it shall say once."
+    enforcement: integration_test
+    subsystem: files
+    test_ref: packages/worker/src/tidy-loop.test.ts
+  - id: INV-WF-192
+    rule: "`factorify tidy --dry-run` shall say what the rules of this machine's config.toml would remove and what stays, by the same rules as a worker, and shall remove nothing and send nothing to the bucket."
+    enforcement: integration_test
+    subsystem: files
+    test_ref: apps/cli/src/commands/tidy.test.ts
+  - id: INV-WF-193
+    rule: "The settings that config.get gives shall not hold the folders that config.toml names to tidy: they are paths on machines, as the list of machines is. A block that does nothing shall still be among its warnings."
+    enforcement: integration_test
+    subsystem: files
+    test_ref: apps/control-plane/src/startup.test.ts
   - id: INV-WF-054
     rule: "An agent that a step gives tools shall be able to call them while it answers, with input that was checked against the tool's schema first. When the input does not fit, or the tool fails or crashes, the agent shall be told why and the step shall go on. A replay of a finished step shall call none of them again."
     enforcement: integration_test

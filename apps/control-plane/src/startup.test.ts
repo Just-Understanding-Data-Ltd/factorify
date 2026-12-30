@@ -35,6 +35,17 @@ describe("settings in config.toml that do nothing", () => {
     ]);
   });
 
+  // @spec INV-WF-193
+  it("that name folders of a machine to tidy are not in GET /v1/config, though one that does nothing is named", async () => {
+    const dir = tempDir();
+    writeFileSync(join(dir, "config.toml"), '[[tidy_folders]]\npath = "~/private-renders/old"\nolder_than_days = 30\n\n[[tidy_folders]]\npath = "/"\nolder_than_days = 1\n');
+    const { base } = await boot({ dir });
+    const text = await (await fetch(`${base}/v1/config`)).text();
+    expect(text).not.toContain("private-renders");
+    expect(text).not.toContain("tidyFolders");
+    expect(Schema.decodeSync(Schema.fromJsonString(Config))(text).warnings.map(({ line, setting }) => [line, setting])).toEqual([[6, "tidy_folders.path"]]);
+  });
+
   it("are none in the file the control plane writes at its first start", async () => {
     const { base, log } = await boot();
     expect((await readJson(fetch(`${base}/v1/config`), Config)).warnings).toEqual([]);

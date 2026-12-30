@@ -19,7 +19,7 @@ export const getConfig = useCase({
   run: (deps) =>
     configWarnings(deps).pipe(
       Effect.map((warnings) => {
-        const { controlPlane: _path, machines: _machines, ...config } = deps.configStore.getConfig();
+        const { controlPlane: _path, machines: _machines, tidyFolders: _folders, ...config } = deps.configStore.getConfig();
         return { config, warnings };
       }),
     ),
