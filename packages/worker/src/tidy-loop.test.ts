@@ -70,13 +70,15 @@ describe("a worker that is told of folders to tidy", () => {
     const { root, put } = folderWith(3, "downloads/old/a.mp4", "downloads/job/KEEP", "downloads/.partial-1/a");
     const { told, asked } = await workerToldOf([rule({ path: join(root, "downloads") })]);
     await until(() => expect(readdirSync(join(root, "downloads")).sort()).toEqual([".partial-1", "job"]));
-    expect(told).toContainEqual(expect.stringContaining("Tidied 1 thing ("));
+    // The pass says what it did once it is done, a moment after the folder is gone.
+    await until(() => expect(told).toContainEqual(expect.stringContaining("Tidied 1 thing (")));
 
     // What grows old later goes with a later pass.
     const before = asked();
     put("downloads/older/a.mp4");
     await until(() => expect(existsSync(join(root, "downloads/older"))).toBe(false));
-    expect(asked()).toBeGreaterThan(before);
+    // The pass that was on its way may take it with it, and the worker asks again after that.
+    await until(() => expect(asked()).toBeGreaterThan(before));
     expect(readdirSync(join(root, "downloads")).sort()).toEqual([".partial-1", "job"]);
   });
 
