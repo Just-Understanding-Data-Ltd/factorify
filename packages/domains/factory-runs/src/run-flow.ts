@@ -9,7 +9,7 @@ import { CLOSING_EVENTS, isTerminalRunStatus, type TerminalRunStatus } from "./r
 const HOUR_MS = 3_600_000;
 
 /** How long something took over several runs or tries. */
-const SpreadSchema = Schema.Struct({
+export const SpreadSchema = Schema.Struct({
   /** How many were measured. */
   count: Schema.Finite,
   /** The middle one, or the mean of the two in the middle. */
@@ -17,7 +17,7 @@ const SpreadSchema = Schema.Struct({
   /** The slowest tenth took at least this long: nine in ten were no slower. */
   p90Ms: Schema.Finite,
 });
-type Spread = typeof SpreadSchema.Type;
+export type Spread = typeof SpreadSchema.Type;
 
 export const RunFlowSchema = Schema.Struct({
   /** Runs that a worker took up for the first time, or for the first time since they were reopened after they had ended. One that was tried again after a failure is not started again. */

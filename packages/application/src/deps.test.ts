@@ -49,6 +49,7 @@ const everyDep = {
   notifier: true,
   runArtifacts: true,
   runSpans: true,
+  runComponents: true,
   serviceAccounts: true,
   outboundWebhooks: true,
   webhookSender: true,

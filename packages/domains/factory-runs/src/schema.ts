@@ -198,6 +198,7 @@ export const runActivities = sqliteTable(
     index("idx_activities_run_stage").on(t.run_id, t.stage_id, t.attempt, t.scheduled_at),
     index("idx_activities_child").on(t.child_run_id).where(sql`child_run_id IS NOT NULL`),
     index("idx_activities_run_status").on(t.run_id, t.status),
+    index("idx_activities_completed").on(t.completed_at),
   ],
 );
 
@@ -265,7 +266,7 @@ export const runSpans = sqliteTable(
     cost_millicents: integer("cost_millicents").notNull().default(0),
     metadata_json: text("metadata_json").notNull().default("{}"),
   },
-  (t) => [index("idx_spans_run").on(t.run_id, t.started_at)],
+  (t) => [index("idx_spans_run").on(t.run_id, t.started_at), index("idx_spans_ended").on(t.ended_at)],
 );
 
 /** Two results of a factory that a person compares. Which run is on which side was drawn when it was opened. */

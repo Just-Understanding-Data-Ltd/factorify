@@ -1,6 +1,6 @@
 import { Schema, Struct } from "effect";
 import { AlertSchema, AuditLogRowSchema } from "@domains/audit/api";
-import { RunFailuresSchema, RunFlowSchema, RunOutcomesSchema, StepTimeSchema, WaitingNowSchema } from "@domains/factory-runs/api";
+import { ComponentSchema, RunFailuresSchema, RunFlowSchema, RunOutcomesSchema, StepTimeSchema, WaitingNowSchema } from "@domains/factory-runs/api";
 import { SpendSummarySchema } from "@domains/spend/api";
 import { ConfigWarningSchema, FactorifyConfigSchema } from "@factorify/config/schema";
 import { calendarDay, CalendarDaySchema } from "../../platform/calendar";
@@ -137,7 +137,7 @@ export const getThroughput = contract({
     "A time is in milliseconds, and null where nobody recorded it: never 0. " +
     "`compareFrom` and `compareTo` name other days to hold the range against, as in `analytics.outcomes`: while the range is not over, the figures of `compared` stop as far into those days as `until` is into the range, and its steps are whole. " +
     "To see which factory became slower or fails more, hold `took`, `failed`, `workflowSteps` and `failures` of `range` against those of `compared`, and read in `steps` since when. " +
-    "What the runs cost is in `economics.get`, their scores in `analytics.outcomes`, and how busy the machines and queues are in `queues.saturation`.",
+    "What the runs cost is in `economics.get`, their scores in `analytics.outcomes`, the time on the GPU and each component in `analytics.diagnostics`, and how busy the machines and queues are in `queues.saturation`.",
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/analytics/throughput" },
   input: Schema.Struct({
@@ -159,6 +159,44 @@ export const getThroughput = contract({
     all: flowOf(FlowPeriodSchema),
     /** Every factory that has a run which is not over, or of which something was recorded in the range or the days to compare with, by its id. */
     factories: Schema.Array(Schema.Struct({ factoryId: Schema.String, ...flowOf(FactoryFlowPeriodSchema).fields })),
+  }),
+});
+
+/** What is known of the work besides its runs. */
+const WorkDoneFields = {
+  /** The time of the tries of steps that had the GPU or a part of it, of those that ended in the time. Null when no step that ended said what it takes of its worker: never 0 for that. */
+  gpuMs: Schema.NullOr(Schema.Finite),
+  /** What the tries of steps that ended in the time cost, in millicents, by what their workers said. */
+  spentMillicents: Schema.Finite,
+  /** `spentMillicents` for each run in `passed`. Null when none passed. */
+  costPerPassedMillicents: Schema.NullOr(Schema.Finite),
+  /** How each component did, the one that took the most time of all first. */
+  components: Schema.Array(ComponentSchema),
+};
+
+export const getDiagnostics = contract({
+  id: "analytics.diagnostics",
+  summary: "Read where the work of each factory goes and where it fails, in a range of days and beside other days: its runs, each step, the time on the GPU, what a passed run cost, and every component by its kind.",
+  details:
+    "It is `analytics.throughput`, read in the same way and with the same figures of the runs, and beside them in `range` and `compared` of every factory and of all: `gpuMs`, `spentMillicents`, `costPerPassedMillicents` and `components`. " +
+    "So how many runs started, finished, passed and failed, how many finished in an hour, how long a run took and waited, the steps of the workflow, the failures by step and cause, and what waits now are told as there, and no run is counted here that is not counted there. " +
+    "A component is an activity that a run scheduled, the span of a step, or the span of a part that a step told of with `recordPart`. It is found by the kind that its record has, with the program and the model where somebody said them, so a new kind is there without anybody listing it. " +
+    "One counts where it ended. What kept work answered is in `cacheHits` and in no other number. " +
+    "Do not add the components up: a part with `within` \"step\" lies inside the time of its step, the kinds `step` and `eval` are the tries of `workflowSteps` taken together, and an `attempt` holds its steps. " +
+    "`spentMillicents` is what the steps that ended in the time said they cost, whichever run they were of. For what a good unit of work cost with its rework and scrap, by the day its run started, ask `economics.get`. " +
+    "A time is in milliseconds, and null where nobody recorded it: never 0. The steps of the range hold the runs alone.",
+  auth: "tailscale-operator",
+  http: { method: "GET", path: "/v1/analytics/diagnostics" },
+  input: getThroughput.input,
+  output: Schema.Struct({
+    /** How long a step is. */
+    by: Schema.Literals(THROUGHPUT_UNITS),
+    /** Now, or the end of the range when it is over. */
+    until: Schema.String,
+    /** All factories together, or the one that was asked for. */
+    all: flowOf(Schema.Struct({ ...FlowPeriodSchema.fields, ...WorkDoneFields })),
+    /** Every factory that has a run which is not over, or of which something was recorded in the range or the days to compare with, by its id. */
+    factories: Schema.Array(Schema.Struct({ factoryId: Schema.String, ...flowOf(Schema.Struct({ ...FactoryFlowPeriodSchema.fields, ...WorkDoneFields })).fields })),
   }),
 });
 
@@ -210,4 +248,4 @@ export const acknowledgeAllAlerts = contract({
   effects: WRITE_IDEMPOTENT,
 });
 
-export const contracts = [getConfig, getRuntimeMetrics, getAnalytics, getOutcomes, getThroughput, listAudit, getSpend, listAlerts, acknowledgeAlert, acknowledgeAllAlerts] as const;
+export const contracts = [getConfig, getRuntimeMetrics, getAnalytics, getOutcomes, getThroughput, getDiagnostics, listAudit, getSpend, listAlerts, acknowledgeAlert, acknowledgeAllAlerts] as const;

@@ -211,6 +211,7 @@ Each call about a run names it and the `attempt`, which is the `attempts` of the
 | `GET /v1/analytics` | operator | Count the runs in each bucket of the run list, and all of them: of every workspace, or of one |
 | `GET /v1/analytics/outcomes` | operator | Read what came of the runs in a range of days: how many passed and how many did not, their scores and what was billed |
 | `GET /v1/analytics/throughput` | operator | Read how much work went through each factory in a range of days, and through all together: runs started, finished, passed and failed, how long a run took and waited, each step of the workflow, and what waits now |
+| `GET /v1/analytics/diagnostics` | operator | Read where the work of each factory goes and where it fails, in a range of days and beside other days: its runs, each step, the time on the GPU, what a passed run cost, and every component by its kind |
 | `GET /v1/audit` | operator | Page through the audit log, newest first, by keyset cursor |
 | `GET /v1/spend` | operator | Read what was billed today (UTC) and in all, the total of each provider, and the configured spend caps |
 | `GET /v1/alerts` | operator | List what people were told of: what queues, runs and spend caps ran into, and what supervisors did |

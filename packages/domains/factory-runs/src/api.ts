@@ -1,6 +1,7 @@
 /** The parts of this domain that are safe in a browser. */
 export * from "./arm-scores-schema";
 export * from "./built-in";
+export { ComponentSchema } from "./component-flow";
 export { isHumanApprovalSignal } from "./human-approval";
 export * from "./instrumentation-schema";
 export { artifactUrl } from "./published-file";
