@@ -242,6 +242,54 @@ worker_min_free_gb = 0
 - While the disk has less than `worker_low_free_gb` free, the folders of runs that are over go at once, the one that rested longest first, until there is that much. So do those of runs that wait, when `run_folder_minutes_while_waiting` is set.
 - While it has less than `worker_min_free_gb` free, the worker takes no new run. Runs wait in their queues, and those it holds go on. It takes runs again by itself once there is room.
 
-What else fills the disk of a worker is yours to tidy: a step can keep a [folder of the machine](WORKFLOWS.md#folders-of-the-machine) in the bucket and remove it once it is there.
+What else fills the disk of a worker is tidied by [the folders you name](#other-folders-of-a-worker), or by a step that keeps a [folder of the machine](WORKFLOWS.md#folders-of-the-machine) in the bucket and removes it once it is there.
 
 People are told once a day when a worker is below one of the two limits, by email when `[alerts]` is set up. Set `worker_low_free_gb` well above `worker_min_free_gb`, so that the warning comes before work stops. The limits are for the disk that the working folders are on.
+
+### Other folders of a worker
+
+Downloads, caches and the output of tools fill a disk as well. Name such folders in `config.toml`, and every worker tidies them on its own machine each time it has asked about its run folders. Nothing has to be scheduled, and no workflow is needed:
+
+```toml
+[[tidy_folders]]
+path = "~/data/downloads"   # from the root of the disk, or from the home folder of each worker with "~/"
+older_than_hours = 24       # or older_than_days: what nothing has written to for so long goes
+
+[[tidy_folders]]
+path = "~/data/cache"
+older_than_days = 1
+prefix = ".partial-"        # only what begins with this, and hidden things only with a prefix like this one
+depth = 2                   # what lies in the folders of path, as in cache/<group>/.partial-*
+
+[[tidy_folders]]
+path = "~/renders"
+older_than_days = 30
+how = "archive"             # keep each folder in R2 first; "remove" by default
+as = "renders/2026"         # under folders/renders/2026/<name of the folder>/; the last part of path by default
+```
+
+- **`path`** is the folder. On each worker it is looked for where it leads there, and a worker that does not have it does nothing.
+- **`older_than_hours`** or **`older_than_days`**, one of the two, is a number above 0. The newest change anywhere in a folder counts, so one that is still written to stays whole.
+- **`how`** is `"remove"`, which deletes, or `"archive"`, which keeps a folder [in the bucket](WORKFLOWS.md#folders-of-the-machine) first, reads every file back and compares it, and deletes only then. Files by themselves stay under `"archive"`, and so does everything on a worker without R2.
+- **`as`** is the name in the bucket with `"archive"`: a folder goes to `folders/<as>/<its path in the tidied folder>/`.
+- **`prefix`** names what is looked at: only what begins with it. Without one that begins with a dot, hidden things stay.
+- **`depth`** is `1` for what lies directly in `path`, up to `3`. The folders on the way are never removed.
+
+Whatever a rule says, these stay:
+
+- **A folder with a file `KEEP` or `.keep` directly in it**, with all that is in it. The same goes for a checkout of a repository (`.git`) and for a folder that work is under way in (`.active` or `.running`). When the folder of a rule bears such a mark itself, nothing in it is looked at.
+- **What cannot be read**, or does not say when it was written to. The worker's log says which.
+- **What a link leads to.** A link by itself goes like a file, and a linked folder on the way is not looked into.
+
+A rule does nothing, and the log of the worker says so once, where its `path` is the root of the disk, the home folder or a folder that holds it, fewer than three folders deep (`/data/x` is too near the root, `/data/x/old` is not), or in or around what Factorify keeps itself: the working folders of runs, `~/.config/factorify`, `~/.local/state/factorify` and a shared artifacts folder. That also holds for where a link in the path leads. A block that is written wrongly does nothing either: no value of it is replaced by another one, and the control plane's log and the dashboard name the line.
+
+A pass that sends large folders to R2 can take hours. The next one starts only once it is over, and the folders of runs are cleared meanwhile as always.
+
+To see what the rules would do before a worker carries them out, run this on the machine whose `config.toml` you edited. It reads that file, and changes nothing:
+
+```sh
+pnpm factorify tidy --dry-run   # what would go, what stays and why; --json for a script
+pnpm factorify tidy             # tidy now, as a worker does
+```
+
+`config.get` and the dashboard do not show these folders, as they do not show `[[machines]]`.

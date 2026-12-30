@@ -6,6 +6,7 @@
 import { existsSync, readdirSync, renameSync, statfsSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import type { TidyFolder } from "@factorify/config";
 import { Effect } from "effect";
 import { SCRATCH_MAX_AGE_MS, sweepStaleScratch } from "./scratch-sweep";
 
@@ -16,10 +17,12 @@ export interface RunFolderAdvice {
   readonly idleDays: number;
   readonly lowFreeGb: number;
   readonly minFreeGb: number;
+  /** The other folders of this machine to tidy, as config.toml names them. */
+  readonly tidy: ReadonlyArray<TidyFolder>;
 }
 
 /** What holds before the control plane has answered, and with one that is too old to: only a folder that nothing touched for a week goes. */
-export const UNADVISED: RunFolderAdvice = { remove: [], toMakeRoom: [], idleDays: 7, lowFreeGb: 0, minFreeGb: 0 };
+export const UNADVISED: RunFolderAdvice = { remove: [], toMakeRoom: [], idleDays: 7, lowFreeGb: 0, minFreeGb: 0, tidy: [] };
 
 /** The name of a folder while it is being removed. */
 const GOING = ".going-";

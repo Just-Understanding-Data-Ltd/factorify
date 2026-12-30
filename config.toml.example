@@ -141,6 +141,18 @@ max_attempts = 5
 # folder = "~/factorify"
 # verticals = ["my-work"]
 
+# Folders that every worker tidies on its own machine, each time it clears the working folders of runs: what nothing
+# has written to for older_than_days (or older_than_hours) goes. path is from the root of the disk, or from the home
+# folder of the worker with "~/". how = "archive" keeps a folder in R2 first, under folders/<as>/, and removes it only
+# once every file came back the same. prefix names what is looked at, and hidden things only with one like
+# ".partial-". depth = 2 looks at what lies in the folders of path. A folder with a file KEEP in it stays, and so does
+# a checkout of a repository. `factorify tidy --dry-run` says what would go.
+# [[tidy_folders]]
+# path = "~/renders"
+# older_than_days = 30
+# how = "archive"
+# as = "old-renders"
+
 # Queues: new queues created via API/CLI/UI are added here automatically without a spend cap.
 [[queues]]
 id = "default"

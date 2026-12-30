@@ -37,6 +37,23 @@ const FactorifyMachineSchema = Schema.Struct({
 });
 export type FactorifyMachine = typeof FactorifyMachineSchema.Type;
 
+/** A folder of a worker's machine that is tidied beside the working folders of runs. */
+export const TidyFolderSchema = Schema.Struct({
+  /** Where it is: from the root of the disk, or from the home folder of each worker when it begins with "~/". */
+  path: Schema.String,
+  /** What nothing has written to for so many hours goes. */
+  olderThanHours: Schema.Finite,
+  /** `archive` keeps a folder in the bucket first, and removes it only once every file came back the same. */
+  how: Schema.Literals(["remove", "archive"]),
+  /** The name that its folders have in the bucket, which only `archive` reads. */
+  as: Schema.String,
+  /** Only what begins with this is looked at. One that begins with a dot names hidden things, which stay otherwise. */
+  prefix: Schema.String,
+  /** How far in the things lie: 1 for what is directly in the folder, 2 for what is in its folders. */
+  depth: Schema.Finite,
+});
+export type TidyFolder = typeof TidyFolderSchema.Type;
+
 export const FactorifyConfigSchema = Schema.Struct({
   controlPlane: Schema.Struct({
     /** A file of environment variables where the CLI looks for the worker token. */
@@ -170,6 +187,8 @@ export const FactorifyConfigSchema = Schema.Struct({
   }),
   machines: Schema.Array(FactorifyMachineSchema),
   providers: Schema.Array(FactorifyProviderConfigSchema),
+  /** What every worker tidies on its own machine, each time it clears the working folders of runs. */
+  tidyFolders: Schema.Array(TidyFolderSchema),
 });
 export type FactorifyConfig = typeof FactorifyConfigSchema.Type;
 
@@ -282,6 +301,7 @@ export const defaultFactorifyConfig: FactorifyConfig = {
   },
   machines: [],
   providers: [],
+  tidyFolders: [],
 };
 
 type ReserveSettings = Pick<FactorifyConfig, "providerPacing" | "providers">;

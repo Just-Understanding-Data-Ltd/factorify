@@ -207,7 +207,7 @@ Each call about a run names it and the `attempt`, which is the `attempts` of the
 
 | Route | Auth | |
 | --- | --- | --- |
-| `GET /v1/config` | operator | Read the live configuration, without storage paths or other host-only settings, and what in config.toml does nothing |
+| `GET /v1/config` | operator | Read the live configuration, without the paths of folders or other host-only settings, and what in config.toml does nothing |
 | `GET /v1/analytics` | operator | Count the runs in each bucket of the run list, and all of them: of every workspace, or of one |
 | `GET /v1/analytics/outcomes` | operator | Read what came of the runs in a range of days: how many passed and how many did not, their scores and what was billed |
 | `GET /v1/analytics/throughput` | operator | Read how much work went through each factory in a range of days, and through all together: runs started, finished, passed and failed, how long a run took and waited, each step of the workflow, and what waits now |

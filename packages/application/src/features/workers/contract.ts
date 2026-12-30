@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 import { WorkerHeartbeatInputSchema, WorkerInstanceId, WorkerRegisterInputSchema, WorkerSchema } from "@domains/hosts/api";
 import { ClaimSpendLimitsSchema } from "@domains/spend/api";
+import { TidyFolderSchema } from "@factorify/config/schema";
 import {
   ArtifactSchema,
   AskWaitInputSchema,
@@ -218,7 +219,7 @@ export const adviseRunFolders = contract({
   id: "workers.runFolders",
   summary: "Tell a worker which working folders of runs it may remove from its disk, and how much free disk it has to keep.",
   details:
-    "`runIds` are the folders it has, and `freeGb` what is free on their disk. `remove` names those whose run has been over for `[storage] run_folder_minutes_after_end`, or has waited for a person for `run_folder_minutes_while_waiting`, and that no worker holds. `toMakeRoom` names the other folders of such runs, the one that rested longest first, while less than `worker_low_free_gb` is free: remove them one by one until there is that much. A folder is in neither list unless every file its run published is where the control plane serves it from, at the size that was recorded. A name that is no run of this control plane is in neither list: remove its folder once nothing has touched it for `idleDays`. With less than `minFreeGb` free, claim no run. People are told once a day when a worker is below one of the two limits.",
+    "`runIds` are the folders it has, and `freeGb` what is free on their disk. `remove` names those whose run has been over for `[storage] run_folder_minutes_after_end`, or has waited for a person for `run_folder_minutes_while_waiting`, and that no worker holds. `toMakeRoom` names the other folders of such runs, the one that rested longest first, while less than `worker_low_free_gb` is free: remove them one by one until there is that much. A folder is in neither list unless every file its run published is where the control plane serves it from, at the size that was recorded. A name that is no run of this control plane is in neither list: remove its folder once nothing has touched it for `idleDays`. With less than `minFreeGb` free, claim no run. People are told once a day when a worker is below one of the two limits. `tidy` holds the `[[tidy_folders]]` of config.toml: the other folders of the machine that the worker tidies by itself, each where its `path` leads there.",
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/:workerId/run-folders" },
   input: Schema.Struct({
@@ -232,6 +233,8 @@ export const adviseRunFolders = contract({
     idleDays: Schema.Finite,
     lowFreeGb: Schema.Finite,
     minFreeGb: Schema.Finite,
+    /** A control plane from before it had such folders names none. */
+    tidy: Schema.optionalKey(Schema.Array(TidyFolderSchema)),
   }),
   effects: WRITE,
 });

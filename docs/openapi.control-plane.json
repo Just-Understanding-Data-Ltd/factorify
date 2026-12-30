@@ -2628,6 +2628,45 @@
           },
           "minFreeGb": {
             "type": "number"
+          },
+          "tidy": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "olderThanHours": {
+                  "type": "number"
+                },
+                "how": {
+                  "type": "string",
+                  "enum": [
+                    "remove",
+                    "archive"
+                  ]
+                },
+                "as": {
+                  "type": "string"
+                },
+                "prefix": {
+                  "type": "string"
+                },
+                "depth": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "path",
+                "olderThanHours",
+                "how",
+                "as",
+                "prefix",
+                "depth"
+              ],
+              "additionalProperties": true
+            }
           }
         },
         "required": [
@@ -27188,7 +27227,7 @@
           "Workers"
         ],
         "summary": "Tell a worker which working folders of runs it may remove from its disk, and how much free disk it has to keep.",
-        "description": "`runIds` are the folders it has, and `freeGb` what is free on their disk. `remove` names those whose run has been over for `[storage] run_folder_minutes_after_end`, or has waited for a person for `run_folder_minutes_while_waiting`, and that no worker holds. `toMakeRoom` names the other folders of such runs, the one that rested longest first, while less than `worker_low_free_gb` is free: remove them one by one until there is that much. A folder is in neither list unless every file its run published is where the control plane serves it from, at the size that was recorded. A name that is no run of this control plane is in neither list: remove its folder once nothing has touched it for `idleDays`. With less than `minFreeGb` free, claim no run. People are told once a day when a worker is below one of the two limits. Needs the worker Bearer token.",
+        "description": "`runIds` are the folders it has, and `freeGb` what is free on their disk. `remove` names those whose run has been over for `[storage] run_folder_minutes_after_end`, or has waited for a person for `run_folder_minutes_while_waiting`, and that no worker holds. `toMakeRoom` names the other folders of such runs, the one that rested longest first, while less than `worker_low_free_gb` is free: remove them one by one until there is that much. A folder is in neither list unless every file its run published is where the control plane serves it from, at the size that was recorded. A name that is no run of this control plane is in neither list: remove its folder once nothing has touched it for `idleDays`. With less than `minFreeGb` free, claim no run. People are told once a day when a worker is below one of the two limits. `tidy` holds the `[[tidy_folders]]` of config.toml: the other folders of the machine that the worker tidies by itself, each where its `path` leads there. Needs the worker Bearer token.",
         "security": [
           {
             "workerBearer": []
@@ -33504,7 +33543,7 @@
         "tags": [
           "Sessions, Bandits & Admin"
         ],
-        "summary": "Read the live configuration, without storage paths or other host-only settings, and what in config.toml does nothing.",
+        "summary": "Read the live configuration, without the paths of folders or other host-only settings, and what in config.toml does nothing.",
         "description": "`warnings` lists each line of config.toml that does not count as it is written, and what counts instead. For operators: needs the operator token when the control plane has one.",
         "security": [
           {

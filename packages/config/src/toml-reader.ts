@@ -2,7 +2,7 @@
 import type { ConfigWarning } from "./factorify-config.ts";
 import type { TomlDocument, TomlSetting, TomlTable, TomlValue } from "./toml.ts";
 
-const shown = (value: TomlValue): string => {
+export const shown = (value: TomlValue): string => {
   const text = typeof value === "string" || Array.isArray(value) ? JSON.stringify(value) : String(value);
   return text.length > 60 ? `${text.slice(0, 57)}...` : text;
 };
@@ -33,6 +33,9 @@ export const wholeBetween =
  * so there is no list of valid names to keep in step. `gone` says what does the work now of a setting that
  * once did something.
  */
+/** The settings of one table, as the reader hands them out. */
+export type TomlSettings = ReturnType<ReturnType<typeof makeTomlReader>["table"]>;
+
 export const makeTomlReader = (document: TomlDocument, gone: ReadonlyMap<string, string>) => {
   const warnings: Array<ConfigWarning> = [];
   const read = new Set<TomlSetting>();
@@ -117,6 +120,12 @@ export const makeTomlReader = (document: TomlDocument, gone: ReadonlyMap<string,
         warnings.push({ line: headerLine ?? 1, setting: table, message: `This ${header} does nothing without ${key} = "...".` });
         for (const setting of settings) read.add(setting);
         return undefined;
+      },
+      /** What is written for a setting, for a table that says itself what is wrong with it. Undefined when it is not written. */
+      written: (key: string): TomlValue | undefined => find(key)?.value,
+      /** Say that this whole [[table]] does nothing, and why. */
+      idle: (why: string): void => {
+        warnings.push({ line: headerLine ?? 1, setting: table, message: `This ${headerOf({ name: table, isListed: true })} does nothing: ${why}` });
       },
       /** Where the setting is, when it is written at all. */
       lineOf: (key: string): number | undefined => find(key)?.line,

@@ -14,8 +14,8 @@ import { adviseOnRunFolders } from "./run-folders";
 const NOW = new Date("2026-03-01T12:00:00.000Z");
 const minutesAgo = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000).toISOString();
 
-const setup = (storage: Partial<FactorifyConfig["storage"]> = {}, options: { readonly r2?: false } = {}) => Effect.gen(function* () {
-  const config = { ...defaultFactorifyConfig, storage: { ...defaultFactorifyConfig.storage, runFolderMinutesAfterEnd: 60, ...storage } };
+const setup = (storage: Partial<FactorifyConfig["storage"]> = {}, options: { readonly r2?: false; readonly tidyFolders?: FactorifyConfig["tidyFolders"] } = {}) => Effect.gen(function* () {
+  const config = { ...defaultFactorifyConfig, storage: { ...defaultFactorifyConfig.storage, runFolderMinutesAfterEnd: 60, ...storage }, tidyFolders: options.tidyFolders ?? [] };
   const r2 = yield* Effect.promise(() => openFakeR2());
   vi.stubGlobal("fetch", r2.fetch);
   const { db, deps: all } = yield* openUseCaseTestDeps(fixedConfigStore(config));
@@ -52,6 +52,16 @@ const setup = (storage: Partial<FactorifyConfig["storage"]> = {}, options: { rea
 });
 
 describe("what a worker is told of its working folders", () => {
+  // @spec INV-WF-191
+  it.effect("names the other folders that config.toml has it tidy, as they are written there, whatever runs it has", () => Effect.gen(function* () {
+    const tidyFolders = [
+      { path: "~/data/downloads", olderThanHours: 24, how: "remove" as const, as: "downloads", prefix: "", depth: 1 },
+      { path: "/srv/renders/out", olderThanHours: 720, how: "archive" as const, as: "renders/2026", prefix: ".partial-", depth: 2 },
+    ];
+    const t = yield* setup({}, { tidyFolders });
+    expect(yield* t.advise([])).toEqual({ remove: [], toMakeRoom: [], idleDays: 7, lowFreeGb: 0, minFreeGb: 0, tidy: tidyFolders });
+  }));
+
   // @spec INV-WF-172
   it.effect("lets the folder of a run go that has been over long enough, with its files in R2 or in the artifacts folder", () => Effect.gen(function* () {
     const t = yield* setup();
@@ -67,7 +77,7 @@ describe("what a worker is told of its working folders", () => {
     t.inR2("waiting");
 
     const advice = yield* t.advise(["in_r2", "on_disk", "published_nothing", "just_over", "running", "waiting", "folder_of_another_control_plane"]);
-    expect(advice).toEqual({ remove: ["on_disk", "published_nothing", "in_r2"], toMakeRoom: [], idleDays: 7, lowFreeGb: 0, minFreeGb: 0 });
+    expect(advice).toEqual({ remove: ["on_disk", "published_nothing", "in_r2"], toMakeRoom: [], idleDays: 7, lowFreeGb: 0, minFreeGb: 0, tidy: [] });
     // Only asked whether they are there: nothing is fetched to say so.
     expect(t.r2.requests).toEqual(["HEAD runs/in_r2/attempt-1/film.mp4"]);
     expect(t.alerts()).toEqual([]);
@@ -148,7 +158,7 @@ describe("what a worker is told of its working folders", () => {
     t.r2.objects.delete(t.inR2("over_and_lost"));
     const folders = ["over_now", "waits_a_while", "over_and_lost"];
 
-    expect(yield* t.advise(folders, 100)).toEqual({ remove: [], toMakeRoom: [], idleDays: 7, lowFreeGb: 100, minFreeGb: 40 });
+    expect(yield* t.advise(folders, 100)).toEqual({ remove: [], toMakeRoom: [], idleDays: 7, lowFreeGb: 100, minFreeGb: 40, tidy: [] });
     expect(t.alerts()).toEqual([]);
 
     expect(yield* t.advise(folders, 99.96)).toMatchObject({ remove: [], toMakeRoom: ["waits_a_while", "over_now"] });

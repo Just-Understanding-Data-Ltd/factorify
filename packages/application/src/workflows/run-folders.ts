@@ -5,6 +5,7 @@
  */
 import { Cause, Effect } from "effect";
 import { foldersThatMayGo, openR2ObjectStream, restingRuns, type RunArtifact } from "@domains/factory-runs";
+import type { TidyFolder } from "@factorify/config/schema";
 import { type ControlPlaneError, DAY_MS } from "@factorify/runtime";
 import type { ControlPlaneDeps } from "../platform/use-case";
 import { sourceOfRecorded } from "./artifacts";
@@ -28,6 +29,8 @@ export interface RunFolderAdvice {
   readonly lowFreeGb: number;
   /** With less free than this the worker takes no new run. */
   readonly minFreeGb: number;
+  /** The other folders of its machine that it tidies, as config.toml names them. Where each leads there, and whether that is safe, is the worker's to find. */
+  readonly tidy: ReadonlyArray<TidyFolder>;
 }
 
 type Kept = "kept" | "missing" | "not known";
@@ -79,8 +82,9 @@ export const adviseOnRunFolders = (
   now: Date,
 ): Effect.Effect<RunFolderAdvice, ControlPlaneError> =>
   Effect.gen(function* () {
-    const { runFolderMinutesAfterEnd, runFolderMinutesWhileWaiting, runFolderIdleDays: idleDays, workerLowFreeGb: lowFreeGb, workerMinFreeGb: minFreeGb } = deps.configStore.getConfig().storage;
-    const limits = { idleDays, lowFreeGb, minFreeGb };
+    const { storage, tidyFolders: tidy } = deps.configStore.getConfig();
+    const { runFolderMinutesAfterEnd, runFolderMinutesWhileWaiting, runFolderIdleDays: idleDays, workerLowFreeGb: lowFreeGb, workerMinFreeGb: minFreeGb } = storage;
+    const limits = { idleDays, lowFreeGb, minFreeGb, tidy };
     yield* tellOfDisk(deps, workerId, freeGb, limits).pipe(Effect.catchCause((cause) => Effect.logWarning("Could not tell of a full disk", Cause.pretty(cause))));
 
     const resting = yield* restingRuns(deps.db.orm, runIds);

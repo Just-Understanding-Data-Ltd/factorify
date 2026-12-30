@@ -5,6 +5,7 @@
 import { lstat, readdir, readlink, rm } from "node:fs/promises";
 import { isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 import { openR2ObjectStream, putR2Buffer, putR2File, type R2S3Config, sha256OfFile, sha256OfR2Object } from "@factorify/application/control-plane/worker";
+import { isNameInBucket } from "@factorify/config";
 import { type FolderToStore, StepError } from "@factorify/sdk";
 import { mimeTypeOf, type StoredFolder } from "@factorify/sdk/protocol";
 import { Effect } from "effect";
@@ -13,7 +14,6 @@ import { Effect } from "effect";
 const MOST_BYTES = 4.9 * 1024 ** 3;
 /** So many files are on their way at a time. */
 const AT_ONCE = 4;
-const NAME = /^[\w.-]+(\/[\w.-]+)*$/;
 
 interface FoundFile {
   /** Its path in the folder, with "/" between its parts. */
@@ -80,7 +80,7 @@ export const storeFolder = ({ r2, stepFolder, mostBytes = MOST_BYTES }: Bucket, 
     if (r2 === undefined) {
       return yield* refused("no_bucket", "This worker has no bucket to keep a folder in. Start it with R2_ACCOUNT_ID, R2_BUCKET, R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY.");
     }
-    if (!NAME.test(as) || as.split("/").some((part) => /^\.+$/.test(part))) {
+    if (!isNameInBucket(as)) {
       return yield* refused("folder_name", `A folder cannot be kept as "${as}". Give it names of letters, digits, ".", "-" and "_", with "/" between them, as in "renders/2026-10".`);
     }
     if (!isAbsolute(folder)) return yield* refused("folder_missing", `"${folder}" is no absolute path. Say where on this machine the folder is.`);
