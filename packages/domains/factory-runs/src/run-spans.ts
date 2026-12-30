@@ -23,6 +23,8 @@ interface RunSpanInput {
   readonly durationMs: number;
   readonly costMillicents?: number | undefined;
   readonly metadata?: Readonly<Record<string, string | number>> | undefined;
+  /** The span that this one is a part of. */
+  readonly parentSpanId?: string | undefined;
 }
 
 const newSpanId = (): string => randomUUID().replace(/-/g, "").slice(0, 16);
@@ -74,6 +76,7 @@ export const makeRunSpans = (db: ControlPlaneSqlite) => ({
           id: newId("spn"),
           trace_id: deriveW3cTraceId(input.runId),
           span_id: newSpanId(),
+          parent_span_id: input.parentSpanId ?? null,
           run_id: input.runId,
           stage_id: input.stageId,
           stage_kind: input.stageKind,

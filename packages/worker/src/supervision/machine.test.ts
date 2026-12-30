@@ -25,6 +25,7 @@ const asStep = Effect.provideService(StepContext, {
   feedback: undefined,
   addCost: () => Effect.void,
   publishRef: (ref) => Effect.succeed(ref),
+  recordPart: () => Effect.void,
   tools: {
     folder: "",
     askAgent: () => Effect.die("not asked"),

@@ -79,6 +79,7 @@ const noStep: StepContext["Service"] = {
   get feedback() { return outside(NO_STEP); },
   get addCost() { return outside(NO_STEP); },
   get publishRef() { return outside(NO_STEP); },
+  get recordPart() { return outside(NO_STEP); },
   get tools() { return outside(NO_STEP); },
 };
 const NO_RUN = "A layer is built before there is a run. Ask for what is of the run in the code of the workflow";

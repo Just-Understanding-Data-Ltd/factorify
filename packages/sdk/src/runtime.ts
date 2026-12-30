@@ -3,7 +3,7 @@ import { Context, type Duration, Effect, Option, type Schema, type Scope } from 
 import type { Settings } from "./arm-settings";
 import { type StepFailed, type TypedFailure, WorkflowMistake } from "./failure";
 import type { StepError, StepReport, StepTools } from "./journal";
-import type { Feedback, PublishedRef, Wait } from "./protocol";
+import type { Feedback, PublishedRef, StepPart, Wait } from "./protocol";
 
 /** The run a workflow is called for. */
 export interface RunInfo {
@@ -62,6 +62,8 @@ export class StepContext extends Context.Service<
     readonly addCost: StepReport["addCost"];
     /** Link this run to something the step created elsewhere; saved with the step's outcome. */
     readonly publishRef: (ref: PublishedRef) => Effect.Effect<PublishedRef, StepError>;
+    /** Tell of a part of this step's work that took time of its own. It is told with the step's outcome, and never fails the step. */
+    readonly recordPart: (part: StepPart) => Effect.Effect<void>;
     readonly tools: StepTools;
   }
 >()("@factorify/sdk/runtime/StepContext") {}

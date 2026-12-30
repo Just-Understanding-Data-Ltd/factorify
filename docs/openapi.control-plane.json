@@ -2209,6 +2209,57 @@
               }
             ]
           },
+          "parts": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "durationMs": {
+                      "type": "number"
+                    },
+                    "waitedMs": {
+                      "type": "number"
+                    },
+                    "cached": {
+                      "type": "boolean"
+                    },
+                    "attempt": {
+                      "type": "number"
+                    },
+                    "program": {
+                      "type": "string"
+                    },
+                    "model": {
+                      "type": "string"
+                    },
+                    "errorSignature": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "ok",
+                    "durationMs"
+                  ],
+                  "additionalProperties": true
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "usage": {
             "anyOf": [
               {

@@ -507,6 +507,36 @@ export const StepUsageSchema = Schema.Struct({
 });
 export type StepUsage = typeof StepUsageSchema.Type;
 
+/** The most parts that one step tells of. What comes after them is not kept. */
+export const MAX_STEP_PARTS = 200;
+
+/**
+ * A part of a step's work that took time of its own and that nobody sees from outside: a render, a check, a program,
+ * a picture. It says how long things take and where they fail, and changes nothing of the run.
+ */
+export const StepPartSchema = Schema.Struct({
+  /** What kind of work it is, such as "render". Figures are told by this. */
+  kind: FilledText,
+  /** Which one of that kind within the step, where a step has several. */
+  name: Schema.optionalKey(FilledText),
+  ok: Schema.Boolean,
+  /** How long it took, without the time that it waited. */
+  durationMs: Schema.Finite,
+  /** How long it waited before it began, as for a place on the machine. Absent when it did not wait or nobody measured it. */
+  waitedMs: Schema.optionalKey(Schema.Finite),
+  /** True when what was kept of earlier work answered, and nothing was done. */
+  cached: Schema.optionalKey(Schema.Boolean),
+  /** Which try of this work it was within the step, from 1. */
+  attempt: Schema.optionalKey(Schema.Finite),
+  /** The program that did it, where one did. */
+  program: Schema.optionalKey(FilledText),
+  /** The model that did it, where one did. */
+  model: Schema.optionalKey(FilledText),
+  /** Of a failure, its cause as a short code. */
+  errorSignature: Schema.optionalKey(FilledText),
+});
+export type StepPart = typeof StepPartSchema.Type;
+
 /** In the order they ended. Absent from an older worker. */
 const Used = { usage: Schema.optional(Schema.Array(StepUsageSchema)) };
 
@@ -530,6 +560,8 @@ export const FinishStepInputSchema = Schema.Struct({
   /** For an eval step: its verdict on the run's work. */
   score: Schema.optional(Schema.Finite),
   blockers: Schema.optional(Schema.Finite),
+  /** The parts of its work that the step told of, in the order they ended. Absent from an older worker. */
+  parts: Schema.optional(Schema.Array(StepPartSchema)),
   ...Used,
 });
 export type FinishStepInput = typeof FinishStepInputSchema.Type;

@@ -579,6 +579,23 @@ What it did is on the Notifications page. The bell rings, and an email goes out,
 - **Its commands run as the user that runs the worker**, as those of your workflows do. They are not given the worker's token or keys. For an agent that changes nothing, set `may` to `"stop"` or `"tell"`: it then has no shell.
 - A fix reaches the worker that made it. When others have the same code, the agent names them to you: update and restart those. Until you do, they are not given the run that is to prove the fix.
 
+## The parts of a step
+
+A step often does several things that nobody sees from outside: it renders, checks, asks a program. Tell of each with `recordPart`, and the figures show where the time of a step goes and which part fails:
+
+```ts
+yield* step("preview", Effect.gen(function* () {
+  const began = yield* Clock.currentTimeMillis;
+  const sheet = yield* command("sheets", [board]);
+  yield* recordPart({ kind: "contact-sheet", ok: true, durationMs: (yield* Clock.currentTimeMillis) - began, program: "sheets" });
+  return sheet;
+}));
+```
+
+- A part has a `kind`, whether it was `ok` and its `durationMs`. It may say its `name` within the step, how long it waited before it began (`waitedMs`), that kept work answered and nothing was done (`cached`), which try it was (`attempt`), the `program` or the `model` that did it, and of a failure its `errorSignature`.
+- The parts are told together with the step's outcome, also when the step fails. Each is kept as a span under the span of its step, so `GET /v1/runs/:runId/spans` shows them, and `analytics.diagnostics` counts them by kind. A new kind needs nothing but its name.
+- Telling of a part never fails a step and changes nothing of the run: one that cannot be read is left out, and a step tells of 200 at most.
+
 ## External refs
 
 When a step makes something in another system, such as a post, say so with `publishRef`. The ref is saved together with the step's outcome, and a number that arrives for the post later finds its run. The `key` is one that lets the system [tell a repeat](#not-doing-things-twice):
