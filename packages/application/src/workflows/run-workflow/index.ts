@@ -356,7 +356,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
   /** Announce a step that was carried out, and keep its span. */
   const reportStep = (workerId: string, input: FinishStepInput, run: LeasedRun): Effect.Effect<void> =>
     Effect.gen(function* () {
-      const { runId, name, kind, outcome, sessionId, durationMs, costMillicents, providerId, artifact, score, blockers } = input;
+      const { runId, name, kind, outcome, sessionId, durationMs, costMillicents, providerId, artifact, score, blockers, parts = [] } = input;
       yield* deps.instrumentation.emit({
         eventType: "run_stage_completed",
         actor: `worker:${workerId}`,
@@ -377,7 +377,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
           ...(outcome.ok ? {} : { errorSignature: outcome.error.signature }),
         },
       }).pipe(orLog);
-      yield* deps.runSpans.record({
+      const ofStep = yield* deps.runSpans.record({
         runId,
         stageId: name,
         stageKind: kind,
@@ -391,7 +391,29 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
           ...(score === undefined ? {} : { rubricScore0to100: score }),
           ...(outcome.ok ? {} : { errorSignature: outcome.error.signature }),
         },
-      }).pipe(orLog);
+      }).pipe(Effect.catchCause((cause) => Effect.as(Effect.logWarning("Could not record a step's event or span", Cause.pretty(cause)), undefined)));
+      if (ofStep === undefined) return;
+      // Each part of the step that it told of, as a span of its own under that of the step.
+      yield* Effect.forEach(parts, (part) =>
+        deps.runSpans.record({
+          runId,
+          stageId: name,
+          stageKind: part.kind,
+          status: part.ok ? "ok" : "error",
+          workerId,
+          durationMs: part.durationMs,
+          parentSpanId: ofStep.span_id,
+          metadata: {
+            ...(part.name === undefined ? {} : { name: part.name }),
+            ...(part.waitedMs === undefined ? {} : { waitedMs: part.waitedMs }),
+            ...(part.cached === true ? { cached: 1 } : {}),
+            ...(part.attempt === undefined ? {} : { attempt: part.attempt }),
+            ...(part.program === undefined ? {} : { program: part.program }),
+            ...(part.model === undefined ? {} : { model: part.model }),
+            ...(part.errorSignature === undefined ? {} : { errorSignature: part.errorSignature }),
+          },
+        }),
+      ).pipe(orLog);
     });
 
   /**

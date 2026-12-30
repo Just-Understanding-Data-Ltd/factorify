@@ -19,6 +19,7 @@ import {
   type OpenRun,
   passesByRule,
   type PublishedRef,
+  type StepPart,
   type Remarks,
   stepOfEntry,
   triesUsed,
@@ -48,6 +49,8 @@ export interface MemoryEntry {
   agents?: ReadonlyArray<AskedAgent> | undefined;
   /** External refs published by this step. */
   refs?: ReadonlyArray<PublishedRef> | undefined;
+  /** The parts of its work that the step told of. */
+  parts?: ReadonlyArray<StepPart> | undefined;
   /** What a wait asked for. */
   readonly wait?: Wait;
   readonly wakeAt?: number;
@@ -301,7 +304,7 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
           const startedBefore = entry.firstAttempt !== mine || wasCutOff;
           return { next: "run", runSpentMillicents: spent, ...(startedBefore ? { startedBefore } : {}), feedback: feedback(name) };
         }),
-      finishStep: ({ name, kind, outcome, retryable, costMillicents = 0, score, blockers, agents, refs }) =>
+      finishStep: ({ name, kind, outcome, retryable, costMillicents = 0, score, blockers, agents, refs, parts }) =>
         Effect.suspend(() => {
           const counts = pay(name, costMillicents);
           return leased(() => {
@@ -317,6 +320,7 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
             entry.blockers = blockers;
             entry.agents = agents;
             entry.refs = refs;
+            entry.parts = parts;
             return { next: "continue", outcome };
           });
         }),

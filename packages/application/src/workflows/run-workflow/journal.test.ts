@@ -56,6 +56,29 @@ describe("steps", () => {
     expect(yield* startInstead("clip", "film")).toEqual([{ stageId: "clip", attempt, insteadOf: "film" }]);
   }));
 
+  it.effect("keeps each part that a step told of as a span under the span of its step, once", () => Effect.gen(function* () {
+    yield* t.push("r1");
+    const run = yield* t.take("r1");
+    yield* run.startStep("preview");
+    const parts = [
+      { kind: "contact-sheet", name: "round-1", ok: true, durationMs: 1200, waitedMs: 300, program: "sheets" },
+      { kind: "contact-sheet", ok: true, durationMs: 2, cached: true },
+      { kind: "render", ok: false, durationMs: 40, attempt: 2, model: "small", errorSignature: "renderer_crashed" },
+    ];
+    for (const _ of [1, 2]) yield* run.finishStep("preview", ok("drawn"), { durationMs: 5000, parts });
+    const spans = yield* t.deps.runSpans.listForRun("r1");
+    const ofStep = spans.find(({ stage_kind }) => stage_kind === "step");
+    // A span begins as long before now as it took, so the longest comes first.
+    const told = spans.filter(({ parent_span_id }) => parent_span_id !== null).sort((a, b) => b.duration_ms - a.duration_ms);
+    expect(spans).toHaveLength(4);
+    expect(told.map(({ parent_span_id }) => parent_span_id)).toEqual([ofStep?.span_id, ofStep?.span_id, ofStep?.span_id]);
+    expect(told.map(({ stage_id, stage_kind, status, duration_ms, metadata_json }) => ({ stage_id, stage_kind, status, duration_ms, said: metadata_json }))).toEqual([
+      { stage_id: "preview", stage_kind: "contact-sheet", status: "ok", duration_ms: 1200, said: JSON.stringify({ name: "round-1", waitedMs: 300, program: "sheets" }) },
+      { stage_id: "preview", stage_kind: "render", status: "error", duration_ms: 40, said: JSON.stringify({ attempt: 2, model: "small", errorSignature: "renderer_crashed" }) },
+      { stage_id: "preview", stage_kind: "contact-sheet", status: "ok", duration_ms: 2, said: JSON.stringify({ cached: 1 }) },
+    ]);
+  }));
+
   // @spec INV-WF-007
   it.effect("adds what a try cost to its entry once, and keeps the file it made with the run", () => Effect.gen(function* () {
     yield* t.push("r1");

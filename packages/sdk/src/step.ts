@@ -10,7 +10,7 @@ import { STANDS_FOR } from "./annotations";
 import type { StepFailed } from "./failure";
 import { type CommandRun, type FolderToStore, StepError } from "./journal";
 import { asStepError, makeStep, type StepOptions } from "./make-step";
-import { type Artifact, CriterionResultSchema, passes, type PublishedRef, type StoredFolder } from "./protocol";
+import { type Artifact, CriterionResultSchema, passes, type PublishedRef, type StepPart, type StoredFolder } from "./protocol";
 import { type Checked, type Criterion, criteriaPrompt, GivenCriteria, listed, misfitOf, readCriteria, verdictOf } from "./rubric";
 import { RunContext, type RunInfo, StepContext } from "./runtime";
 import type { WorkflowServices } from "./workflow";
@@ -220,3 +220,13 @@ export const storeFolder = (folder: FolderToStore): Effect.Effect<StoredFolder, 
 /** Link this run to something the step created elsewhere. Saved in the same transaction as the step's outcome. */
 export const publishRef = (ref: PublishedRef): Effect.Effect<PublishedRef, StepError, StepContext> =>
   StepContext.use(({ publishRef: record }) => record(ref));
+
+/**
+ * Tell of a part of this step's work that took time of its own, such as a render or a check, so that the figures show
+ * where the time of a step goes:
+ *
+ *     yield* recordPart({ kind: "render", ok: true, durationMs, program: "renderer" });
+ *
+ * It is told together with the step's outcome, also when the step fails, and changes nothing of the run.
+ */
+export const recordPart = (part: StepPart): Effect.Effect<void, never, StepContext> => StepContext.use(({ recordPart: record }) => record(part));

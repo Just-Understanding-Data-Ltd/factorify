@@ -39,8 +39,11 @@ import {
   type LeaveRunInput,
   noteName,
   type OpenRun,
+  MAX_STEP_PARTS,
   type PublishedRef,
   PublishedRefSchema,
+  type StepPart,
+  StepPartSchema,
   type StartStepReply,
   type Wait,
 } from "./protocol";
@@ -104,6 +107,7 @@ interface Spent {
 
 const isEntryName = Schema.is(EntryNameSchema);
 const readRef = Schema.decodeEffect(PublishedRefSchema);
+const readPart = Schema.decodeOption(StepPartSchema);
 const InsideStep = Context.Reference<StepUnderWay | undefined>("@factorify/sdk/attempt/InsideStep", { defaultValue: () => undefined });
 
 // Real time, so that a test's clock standing still cannot stop the engine from noticing things.
@@ -484,6 +488,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
       let artifact: Artifact | undefined;
       const agents: Array<AskedAgent> = [];
       const refs: Array<PublishedRef> = [];
+      const parts: Array<StepPart> = [];
       let calls = 0;
       const call = <A>(timeoutSec: number | undefined, work: (limit: { readonly timeoutSec?: number }) => Effect.Effect<A, StepError>): Effect.Effect<A, StepError> =>
         Effect.flatMap(limitOf(step, startedAt, timeoutSec), (limit) =>
@@ -524,6 +529,12 @@ export const makeAttempt = Effect.fnUntraced(function* (
                 Effect.mapError(({ message }) => new StepError({ signature: "invalid_external_ref", message })),
                 Effect.tap((published) => Effect.sync(() => refs.push(published))),
               ),
+            // What a step says of its parts is told for the figures alone, so nothing of it stops the step.
+            recordPart: (part) =>
+              Effect.sync(() => {
+                const read = readPart(part);
+                if (Option.isSome(read) && parts.length < MAX_STEP_PARTS) parts.push(read.value);
+              }),
             tools: {
               folder: tools.folder,
               ...(tools.isAtReserve ? { isAtReserve: tools.isAtReserve } : {}),
@@ -609,6 +620,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
         ...(agents.length > 0 ? { agents } : {}),
         artifact,
         ...(outcome.ok && refs.length > 0 ? { refs } : {}),
+        ...(parts.length > 0 ? { parts } : {}),
         score: verdict?.score,
         blockers: verdict?.blockers,
       });
