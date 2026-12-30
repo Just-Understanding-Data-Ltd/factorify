@@ -44,9 +44,10 @@ const nothingIn = (all: FlowOverTime, factoryId: string): FactoryThroughput => {
 
 const endOf = (steps: ReadonlyArray<Step>, otherwise: number): string => new Date(steps.at(-1)?.end ?? otherwise).toISOString();
 
-export const readThroughput = (deps: Deps, { from, to, timeZone, by, compareFrom, compareTo, factoryId, ...asked }: typeof contract.getThroughput.input.Type) =>
+/** The days that were asked about, cut into steps, and how far into them the figures go. */
+export const periodsOf = ({ from, to, timeZone, by, compareFrom, compareTo, factoryId, workspaceId }: typeof contract.getThroughput.input.Type) =>
   Effect.gen(function* () {
-    const whose = { factoryId, workspaceId: namedWorkspace(asked.workspaceId) };
+    const whose = { factoryId, workspaceId: namedWorkspace(workspaceId) };
     const zone = Option.getOrUndefined(DateTime.zoneMakeNamed(timeZone));
     if (zone === undefined) return yield* refuse("bad_request", `No time zone is called "${timeZone}". Give one such as Europe/London.`);
     if ((compareFrom === undefined) !== (compareTo === undefined)) return yield* refuse("bad_request", "Give both compareFrom and compareTo, or neither.");
@@ -62,25 +63,36 @@ export const readThroughput = (deps: Deps, { from, to, timeZone, by, compareFrom
     const now = yield* Clock.currentTimeMillis;
     const steps = yield* cut(range);
     const comparedSteps = compareFrom === undefined || compareTo === undefined ? null : yield* cut({ from: compareFrom, to: compareTo });
-    const until = Math.min(now, steps.at(-1)?.end ?? now);
+    return {
+      whose,
+      unit,
+      now,
+      steps,
+      until: Math.min(now, steps.at(-1)?.end ?? now),
+      compared: comparedSteps === null ? null : { steps: comparedSteps, until: asFarInto(steps, comparedSteps, now) },
+    };
+  });
 
+/** What went through in the days of `periodsOf`. A factory in `besides` is told of too, though nothing of its runs was recorded. */
+export const throughputIn = (deps: Deps, { whose, unit, now, steps, until, compared: comparedDays }: Effect.Success<ReturnType<typeof periodsOf>>, besides: ReadonlyArray<string> = []) =>
+  Effect.gen(function* () {
     // Nobody else is answered while the database is read, so everybody else has a turn between two readings.
     const waiting = yield* deps.runThroughput.waitingNow(whose);
     yield* Effect.yieldNow;
     const inRange = yield* deps.runThroughput.between({ steps, until, now, ...whose });
     yield* Effect.yieldNow;
-    const compared = comparedSteps === null ? null : yield* deps.runThroughput.between({ steps: comparedSteps, until: asFarInto(steps, comparedSteps, now), now, ...whose });
+    const compared = comparedDays === null ? null : yield* deps.runThroughput.between({ ...comparedDays, now, ...whose });
 
     const ofFactory = ({ all, factories }: Throughput, id: string) => factories.find((each) => each.factoryId === id) ?? nothingIn(all, id);
     const period = <Flow extends FlowOverTime>(flow: Flow, itsSteps: ReadonlyArray<Step>) => ({ ...flow, end: endOf(itsSteps, now) });
-    const factoryIds = [...new Set([...waiting, ...inRange.factories, ...(compared?.factories ?? [])].map((each) => each.factoryId))].sort();
+    const factoryIds = [...new Set([...[...waiting, ...inRange.factories, ...(compared?.factories ?? [])].map((each) => each.factoryId), ...besides])].sort();
     return {
       by: unit,
       until: new Date(until).toISOString(),
       all: {
         now: together(waiting),
         range: period(inRange.all, steps),
-        compared: compared === null || comparedSteps === null ? null : period(compared.all, comparedSteps),
+        compared: compared === null || comparedDays === null ? null : period(compared.all, comparedDays.steps),
       },
       factories: factoryIds.map((id) => {
         const { factoryId: _id, ...ownRange } = ofFactory(inRange, id);
@@ -89,8 +101,10 @@ export const readThroughput = (deps: Deps, { from, to, timeZone, by, compareFrom
           factoryId: id,
           now: waiting.find((each) => each.factoryId === id) ?? NOBODY_WAITS,
           range: period(ownRange, steps),
-          compared: compared === null || comparedSteps === null ? null : period(ownCompared, comparedSteps),
+          compared: compared === null || comparedDays === null ? null : period(ownCompared, comparedDays.steps),
         };
       }),
     };
   });
+
+export const readThroughput = (deps: Deps, asked: typeof contract.getThroughput.input.Type) => Effect.flatMap(periodsOf(asked), (periods) => throughputIn(deps, periods));

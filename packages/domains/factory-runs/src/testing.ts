@@ -59,6 +59,7 @@ export const openDurableWorkflowDb = () => {
     workflowJournal,
     factoryEvents,
     runActivities,
+    runSpans,
     annotations,
     artifacts,
     runEnrichments,

@@ -49,6 +49,7 @@ export * from "./run-list";
 export * from "./run-workspace";
 export * from "./run-workspace-schema";
 export * from "./workspace-budget";
+export * from "./run-components";
 export * from "./run-throughput";
 export * from "./run-news";
 export * from "./run-inputs";

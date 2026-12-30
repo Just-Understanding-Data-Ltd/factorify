@@ -43,12 +43,42 @@ const snapshot: DashboardSnapshotData = {
 type Search = Parameters<typeof readDateRange>[0];
 const told = (search: Search = {}, answer = outcomes) => ({ of: { range: readDateRange(search, TODAY), timeZone }, outcomes: answer });
 
-/** The page once it knows what day it is, and nothing yet of what came of the runs. */
-const opened = (search: Search = {}, over: Partial<DashboardSnapshotData> = {}) => HtmlScene.start(DashboardPage, search).loaded("snapshot", { ...snapshot, ...over }).loaded("notifications", []).subscription(CLOCK, now);
+/** The page once it knows what day it is, and nothing yet of what came of the runs. Where the work goes is on its way unless a test says what came. */
+const opened = (search: Search = {}, over: Partial<DashboardSnapshotData> = {}) => HtmlScene.start(DashboardPage, search).loaded("snapshot", { ...snapshot, ...over }).loaded("notifications", []).subscription(CLOCK, now).keepPending("diagnostics");
 const open = (over: Partial<DashboardSnapshotData> = {}) => opened({}, over).loaded("outcomes", told());
 const section = (name: string) => role("region", { name });
 /** How many times a part that keeps its own state is on the page. */
 const drawnBy = (component: object, node: Locator.Node): number => ("component" in node && node.component === component ? 1 : 0) + (node.children ?? []).reduce((sum, child) => sum + drawnBy(component, child), 0);
+
+describe("where the work goes", () => {
+  const asked = (search: Search) => HtmlScene.start(DashboardPage, search).loaded("snapshot", snapshot).loaded("notifications", []).subscription(CLOCK, now).queryInfo.find(({ name }) => name === "diagnostics")?.args;
+
+  it("is asked for the days of the page and those that they are held against, and not for more than a quarter", () => {
+    expect(asked({})).toEqual({ from: TODAY, to: TODAY, timeZone, compareFrom: "2026-12-22", compareTo: "2026-12-22" });
+    expect(asked({ from: "2026-12-01", to: "2026-12-10", compare: "none" })).toEqual({ from: "2026-12-01", to: "2026-12-10", timeZone, compareFrom: null, compareTo: null });
+    expect(asked({ from: "2026-01-01", to: TODAY })).toBeUndefined();
+  });
+
+  it("shows each factory and each component once it is known, and nothing before", () => {
+    const flow = { started: 1, finished: 1, finishedPerHour: 0.5, passed: 1, failed: 0, calledOff: 0, took: null, waited: null, steps: [], end: "2026-12-24T00:00:00.000Z" };
+    const render = { kind: "render", source: "span" as const, within: "step" as const, program: "renderer", model: null, ended: 2, endedPerHour: 1, cacheHits: 0, failed: 0, retries: 0, took: null, waited: null, totalMs: null, failures: [] };
+    const work = { gpuMs: 60_000, spentMillicents: 0, costPerPassedMillicents: 0, components: [render] };
+    const waiting = { queued: 0, running: 0, asleep: 0, waitingForPerson: 0, longestQueuedSince: null };
+    open()
+      .expect(section("Where the work goes"))
+      .toBeAbsent()
+      .loaded("diagnostics", {
+        by: "hour" as const,
+        until: outcomes.until,
+        all: { now: waiting, range: { ...flow, ...work }, compared: null },
+        factories: [{ factoryId: "articles", now: waiting, range: { ...flow, ...work, workflowSteps: [], failures: [] }, compared: null }],
+      })
+      .expect(section("Where the work goes"))
+      .toHaveText(/articles\s*Started\s*1\s*Finished\s*1 \(0\.5\/h\)/)
+      .expect(section("Components"))
+      .toHaveText(/render · renderer\s*a part of a step\s*2 \(1\/h\)/);
+  });
+});
 
 describe("what is true now", () => {
   const list = role("list", { name: "Right now" });

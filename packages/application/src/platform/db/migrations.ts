@@ -323,6 +323,7 @@ CREATE TABLE IF NOT EXISTS run_spans (
   metadata_json TEXT NOT NULL DEFAULT '{}'
 );
 CREATE INDEX IF NOT EXISTS idx_spans_run ON run_spans(run_id, started_at ASC);
+CREATE INDEX IF NOT EXISTS idx_spans_ended ON run_spans(ended_at);
 
 CREATE TABLE IF NOT EXISTS run_external_refs (
   id TEXT PRIMARY KEY,
@@ -425,6 +426,8 @@ CREATE INDEX IF NOT EXISTS idx_activities_child
   ON run_activities(child_run_id) WHERE child_run_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_activities_run_status
   ON run_activities(run_id, status);
+CREATE INDEX IF NOT EXISTS idx_activities_completed
+  ON run_activities(completed_at);
 
 CREATE TABLE IF NOT EXISTS agent_messages (
   id TEXT PRIMARY KEY,

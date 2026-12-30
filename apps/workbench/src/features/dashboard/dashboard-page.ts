@@ -7,6 +7,7 @@ import { PageName } from "@wb/components/shared/page-title";
 import { LoadProblem } from "@wb/components/shared/query-view";
 import { Skeleton } from "@wb/components/ui/skeleton";
 import { ToastProvider, toast } from "@wb/components/ui/sonner";
+import { DiagnosticsView } from "@wb/features/dashboard/components/diagnostics-view";
 import { FactoriesSection } from "@wb/features/dashboard/components/factories";
 import { Foot } from "@wb/features/dashboard/components/foot";
 import { LatestRuns } from "@wb/features/dashboard/components/latest-runs";
@@ -14,12 +15,14 @@ import { OutcomesLoading, OutcomesView } from "@wb/features/dashboard/components
 import { NameField, NewQueueButton, QueueDraft, QueuesSection } from "@wb/features/dashboard/components/queues";
 import { Attention, RightNow } from "@wb/features/dashboard/components/right-now";
 import { WorkersSection } from "@wb/features/dashboard/components/workers";
+import { daysToDiagnose } from "@wb/features/dashboard/diagnostics";
 import { outcomesInWords } from "@wb/features/dashboard/outcomes";
 import {
   BackupDbCommand,
   CreateQueueCommand,
   DashboardQuery,
   DrainWorkerCommand,
+  DiagnosticsQuery,
   OutcomesQuery,
   QueueActionCommand,
   readAgain,
@@ -27,7 +30,7 @@ import {
 import { DismissCommand, NotificationsQuery } from "@wb/features/notifications/queries";
 import { focusOn } from "@wb/lib/focus";
 import { clock } from "@wb/lib/clock";
-import { DateRange, dateRangeSearch, dayIn, readDateRange } from "@wb/lib/date-range";
+import { comparedDays, DateRange, dateRangeSearch, dayIn, readDateRange } from "@wb/lib/date-range";
 import { Busy } from "@wb/lib/field-schemas";
 import { answeredBy, lastLoaded, whyNotLoaded } from "@wb/lib/results";
 import { navigatePush, WorkbenchRoute } from "@wb/lib/routes";
@@ -88,6 +91,16 @@ export const DashboardPage = Html.component({
         return days === null ? undefined : { range: days.range, timeZone: days.timeZone };
       },
     },
+    diagnostics: {
+      query: DiagnosticsQuery,
+      args: ({ model, props }) => {
+        const days = asked(model, props);
+        const toDiagnose = days && daysToDiagnose(days.range);
+        if (days === null || toDiagnose === null) return undefined;
+        const compared = comparedDays(days.range);
+        return { ...toDiagnose, timeZone: days.timeZone, compareFrom: compared?.from ?? null, compareTo: compared?.to ?? null };
+      },
+    },
   },
 }).make({
   init: () => ({ clock: null, draft: null, openFactory: null, busy: false }),
@@ -132,7 +145,8 @@ export const DashboardPage = Html.component({
     }),
   view: (h, model) => {
     const { busy, clock, draft, openFactory } = model;
-    const { notifications, outcomes, snapshot } = h.queries;
+    const { diagnostics, notifications, outcomes, snapshot } = h.queries;
+    const diagnosed = lastLoaded(diagnostics);
     const now = clock && clock.now;
     const days = asked(model, h.props);
     const data = lastLoaded(snapshot);
@@ -168,6 +182,7 @@ export const DashboardPage = Html.component({
           }),
           WorkersSection(h, { workers: data.workers, version: data.version, now, busy, onDrain: (workerId) => DashboardMsg.StopsWork({ workerId }) }),
         ),
+        diagnosed && DiagnosticsView(h, diagnosed).key("diagnostics"),
         FactoriesSection(h, { factories: data.factories, now, opened: openFactory, onOpen: (factoryId) => DashboardMsg.OpenedFactory({ factoryId }), onGo }),
         Foot(h, { ...data, busy, onBackUp: DashboardMsg.BacksUp() }),
       ],

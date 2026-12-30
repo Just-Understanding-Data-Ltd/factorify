@@ -46,6 +46,20 @@ export class OutcomesQuery extends Query.Service<OutcomesQuery>()("workbench/Out
   });
 }
 
+/** Where the work of each factory goes in some days, and which days those were. It follows every run of the days, so it is asked for less often than the rest. */
+export class DiagnosticsQuery extends Query.Service<DiagnosticsQuery>()("workbench/Diagnostics", {
+  args: { from: Schema.String, to: Schema.String, timeZone: Schema.String, compareFrom: Schema.NullOr(Schema.String), compareTo: Schema.NullOr(Schema.String) },
+  success: cp.studio.getDiagnostics.output,
+  error: WorkbenchApiError,
+  staleTime: "Infinity",
+  refetchInterval: (result) => (result._tag === "Failure" || result.value.until < result.value.all.range.end ? "1 minute" : undefined),
+  tags: [OutcomesTag],
+}) {
+  static readonly layer = this.toLayer(({ from, to, timeZone, compareFrom, compareTo }) =>
+    api.ask(cp.studio.getDiagnostics, { from, to, timeZone, compareFrom: compareFrom ?? undefined, compareTo: compareTo ?? undefined, by: undefined, factoryId: undefined, workspaceId: undefined }),
+  );
+}
+
 /** The latest run of a factory whose runs are a typed workflow's, to show what the workflow does. */
 export class FactoryShapeQuery extends Query.Service<FactoryShapeQuery>()("workbench/FactoryShape", {
   args: { factoryId: Schema.String },
@@ -98,6 +112,7 @@ export const readAgain = ReadAgainCommand.make({}).pipe(Command.asNoop);
 export const DashboardQueriesLayer = Layer.mergeAll(
   DashboardQuery.layer,
   OutcomesQuery.layer,
+  DiagnosticsQuery.layer,
   ReadAgainCommand.layer,
   FactoryShapeQuery.layer,
   CreateQueueCommand.layer,
