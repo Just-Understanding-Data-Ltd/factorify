@@ -55,11 +55,15 @@ export const listWorkers = contract({
 export const registerWorker = contract({
   id: "workers.register",
   summary: "Register a worker (or refresh its registration) with its host, capabilities and concurrency.",
-  details: "Call it at the start, and again only when a heartbeat answers 404. A worker that carries out typed workflows lists them in `workflows`, each as name@version, and is only offered runs of those.",
+  details: "Call it at the start, and again only when a heartbeat answers 404. A worker that carries out typed workflows lists them in `workflows`, each as name@version, and is only offered runs of those. `warnings` holds any problems the control plane found when loading its verticals, such as stored arms whose code has drifted.",
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/register", otherStatuses: NAME_TAKEN },
   input: WorkerRegisterInputSchema,
-  output: Schema.Struct({ ok: Schema.Literal(true), workerId: Schema.String }),
+  output: Schema.Struct({
+    ok: Schema.Literal(true),
+    workerId: Schema.String,
+    warnings: Schema.optionalKey(Schema.Array(Schema.String)),
+  }),
   effects: WRITE,
 });
 

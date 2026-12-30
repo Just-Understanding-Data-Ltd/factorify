@@ -109,6 +109,11 @@ const listLastHeard = {
   ...workers.listWorkers,
   output: Schema.Struct({ workers: Schema.Array(workers.listWorkers.output.fields.workers.value.mapFields(Struct.pick(["worker_id", "last_heartbeat_at"]))) }),
 };
+/** Only the warnings a worker reads when registering, so an older control plane that sends none still works. */
+const registerNotice = {
+  ...workers.registerWorker,
+  output: Schema.Struct({ warnings: Schema.optionalKey(Schema.Array(Schema.String)) }),
+};
 export type ProviderInstance = AnswerOf<typeof listInstances>["providers"][number];
 export type ProviderLimitsView = AnswerOf<typeof listLimits>["providers"][number];
 export type ProviderInstanceRef = NonNullable<AnswerOf<typeof providers.pollOAuthFlows>["instances"]>[number];
@@ -198,7 +203,8 @@ export const makeControlPlaneClient = (cfg: {
     /** The control plane this asks. */
     baseUrl: cfg.baseUrl,
 
-    register: (worker: InputOf<typeof workers.registerWorker>) => send(workers.registerWorker, { workerId, instanceId, ...worker }),
+    register: (worker: InputOf<typeof workers.registerWorker>) =>
+      Effect.map(ask(registerNotice, { workerId, instanceId, ...worker }), ({ warnings }) => warnings ?? []),
 
     /** When the control plane last heard of a worker of this name; undefined when it knows none. */
     lastHeard: () =>

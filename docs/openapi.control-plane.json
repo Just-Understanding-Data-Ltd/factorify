@@ -370,6 +370,12 @@
           },
           "workerId": {
             "type": "string"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
@@ -26542,7 +26548,7 @@
           "Workers"
         ],
         "summary": "Register a worker (or refresh its registration) with its host, capabilities and concurrency.",
-        "description": "Call it at the start, and again only when a heartbeat answers 404. A worker that carries out typed workflows lists them in `workflows`, each as name@version, and is only offered runs of those. Needs the worker Bearer token.",
+        "description": "Call it at the start, and again only when a heartbeat answers 404. A worker that carries out typed workflows lists them in `workflows`, each as name@version, and is only offered runs of those. `warnings` holds any problems the control plane found when loading its verticals, such as stored arms whose code has drifted. Needs the worker Bearer token.",
         "security": [
           {
             "workerBearer": []

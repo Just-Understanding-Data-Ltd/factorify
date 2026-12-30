@@ -411,6 +411,11 @@ invariants:
     enforcement: integration_test
     subsystem: files
     test_ref: apps/control-plane/src/startup.test.ts
+  - id: INV-WF-194
+    rule: "When a vertical is loaded, any stored non-retired arm whose code now changes its settings (beyond synced fallbacks) or retires its status shall produce a warning naming the arm, its factory, the changed settings and how to retire it; those warnings shall surface in system diagnosis and be returned to workers on registration so workers warn at startup."
+    enforcement: integration_test
+    subsystem: checks
+    test_ref: packages/application/src/workflows/plugins.test.ts
   - id: INV-WF-054
     rule: "An agent that a step gives tools shall be able to call them while it answers, with input that was checked against the tool's schema first. When the input does not fit, or the tool fails or crashes, the agent shall be told why and the step shall go on. A replay of a finished step shall call none of them again."
     enforcement: integration_test

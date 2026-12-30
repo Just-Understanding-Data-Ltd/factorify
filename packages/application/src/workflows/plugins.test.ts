@@ -315,6 +315,46 @@ describe("vertical plugin loading", () => {
     ]);
   }));
 
+  // @spec INV-WF-194
+  it.effect("warns when stored non-retired arms drift in settings or retired status from the vertical code", () => Effect.gen(function* () {
+    const db = yield* openTestDb();
+    const load = (arms: ReadonlyArray<{ readonly id: string; readonly factoryId: string; readonly slug: string; readonly status: "active" | "candidate" | "retired"; readonly configJson: string }>) => Effect.gen(function* () {
+      const root = tempDir();
+      writeVertical(root, "town", `export default ${JSON.stringify(vertical({ arms, factories: [factory("f")] }))}`);
+      const [loaded] = yield* loadVerticalPluginsFromDir(db, root);
+      return loaded?.warnings;
+    });
+    const arm = (slug: string, config: object, status: "active" | "candidate" | "retired" = "active") => ({
+      id: `f-${slug}`,
+      factoryId: "f",
+      slug,
+      status,
+      configJson: JSON.stringify(config),
+    });
+    expect(yield* load([
+      arm("base", { provider: "claude", model: "sonnet", tone: "direct" }),
+      arm("old", { provider: "claude", model: "sonnet", tone: "direct" }),
+      arm("done", { provider: "claude", model: "sonnet", tone: "direct" }),
+    ])).toEqual([]);
+    db.raw.exec(`UPDATE bandit_arms SET status = 'retired' WHERE id = 'f-done'`);
+    // Syncing fallbacks alone produces no warning; changing other settings or retiring in code does.
+    const warnings = yield* load([
+      arm("base", { provider: "claude", model: "sonnet", tone: "dry", scriptwork: "half-hour", fallbacks: [{ instanceId: "agy", model: "gemini" }] }),
+      arm("old", { provider: "claude", model: "sonnet", tone: "direct" }, "retired"),
+      arm("done", { provider: "claude", model: "sonnet", tone: "warm" }),
+    ]);
+    expect(warnings).toEqual([
+      "verticals/town: the stored arm f-base of factory f (active) keeps its old settings (scriptwork, tone), not what the code now has. An arm keeps its settings once stored, because results were counted for them: give the new settings an arm with a new id, and retire f-base with pnpm factorify cp bandits.setArmStatus --armId f-base --status retired",
+      "verticals/town: the stored arm f-old of factory f is still active, although the code retires it, so it still gets runs. An arm keeps its status once stored: retire it with pnpm factorify cp bandits.setArmStatus --armId f-old --status retired",
+    ]);
+    // Once retired in the database, neither warning repeats.
+    db.raw.exec(`UPDATE bandit_arms SET status = 'retired' WHERE id IN ('f-base', 'f-old')`);
+    expect(yield* load([
+      arm("base", { provider: "claude", model: "sonnet", tone: "dry", scriptwork: "half-hour" }),
+      arm("old", { provider: "claude", model: "sonnet", tone: "direct" }, "retired"),
+    ])).toEqual([]);
+  }));
+
   // An arm that was renamed to change its settings, or taken out of the code, went on getting runs, and nothing said so.
   it.effect("says which arms still get runs although the code names them no more", () => Effect.gen(function* () {
     const db = yield* openTestDb();

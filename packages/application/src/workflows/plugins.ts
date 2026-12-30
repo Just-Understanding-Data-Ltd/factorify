@@ -325,6 +325,54 @@ const armsLeftBehind = (db: SqliteDb, source: string, { factories }: FactorifyVe
       .map(({ id, factory_id }) => `${source}: the arm ${id} of factory ${factory_id} is no longer in the code, but it is stored and active, so it still gets runs. To stop that: pnpm factorify cp bandits.setArmStatus --armId ${id} --status retired`),
   );
 
+const isJsonArray = Schema.is(Schema.Array(Schema.Json));
+
+/** Whether two JSON values are equal regardless of object key order. */
+const sameJson = (a: Schema.Json | undefined, b: Schema.Json | undefined): boolean => {
+  if (a === b) return true;
+  if (a === undefined || b === undefined || a === null || b === null) return false;
+  if (isJsonArray(a) || isJsonArray(b)) {
+    return isJsonArray(a) && isJsonArray(b) && a.length === b.length && a.every((item, index) => sameJson(item, b[index]));
+  }
+  if (!isJsonObject(a) || !isJsonObject(b)) return false;
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])].every((key) => sameJson(a[key], b[key]));
+};
+
+/** Top-level keys whose stored value differs from what the vertical code now declares. */
+const changedSettings = (stored: Schema.JsonObject, code: Schema.JsonObject): ReadonlyArray<string> =>
+  [...new Set([...Object.keys(stored), ...Object.keys(code)])]
+    .filter((key) => !sameJson(stored[key], code[key]))
+    .sort();
+
+/** What to say of stored arms whose code now sets other settings or retires them, because an arm keeps what its results were counted for. */
+const driftedArms = (db: SqliteDb, source: string, { factories, arms }: FactorifyVerticalPlugin): Effect.Effect<ReadonlyArray<string>, ControlPlaneError> =>
+  Effect.gen(function* () {
+    const found: Array<string> = [];
+    for (const { id, schemas = {} } of factories) {
+      const stored = new Map((yield* makeArms(db.orm).list(id)).map((arm) => [arm.id, arm]));
+      for (const arm of arms) {
+        if (arm.factoryId !== id) continue;
+        const row = stored.get(arm.id);
+        if (row === undefined || row.status === "retired") continue;
+        if (arm.status === "retired") {
+          found.push(
+            `${source}: the stored arm ${arm.id} of factory ${id} is still ${row.status}, although the code retires it${row.status === "active" ? ", so it still gets runs" : ""}. An arm keeps its status once stored: retire it with pnpm factorify cp bandits.setArmStatus --armId ${arm.id} --status retired`,
+          );
+          continue;
+        }
+        const current = parseJsonObject(row.config_json);
+        // Already reported by outdatedArms with the stronger schema failure.
+        if (armMisfit(schemas, current) !== undefined) continue;
+        const changed = changedSettings(current, parseJsonObject(arm.configJson));
+        if (changed.length === 0) continue;
+        found.push(
+          `${source}: the stored arm ${arm.id} of factory ${id} (${row.status}) keeps its old settings (${changed.join(", ")}), not what the code now has. An arm keeps its settings once stored, because results were counted for them: give the new settings an arm with a new id, and retire ${arm.id} with pnpm factorify cp bandits.setArmStatus --armId ${arm.id} --status retired`,
+        );
+      }
+    }
+    return found;
+  });
+
 /** What to say of the arms that were not stored, as after their factory got another id or was copied with them. */
 const armsOfOthers = (db: SqliteDb, source: string, { arms }: FactorifyVerticalPlugin): Effect.Effect<ReadonlyArray<string>, ControlPlaneError> =>
   attempt("get", () =>
@@ -359,7 +407,11 @@ export const loadVerticalPluginsFromDir = (
         continue;
       }
       const stored = yield* registerVerticalPlugin(db, usable.plugin);
-      const unfit = [...(yield* armsOfOthers(db, source, usable.plugin)), ...(yield* outdatedArms(db, source, usable.plugin))];
+      const unfit = [
+        ...(yield* armsOfOthers(db, source, usable.plugin)),
+        ...(yield* outdatedArms(db, source, usable.plugin)),
+        ...(yield* driftedArms(db, source, usable.plugin)),
+      ];
       for (const warning of unfit) yield* Effect.logWarning(warning);
       loaded.push({ ...stored, warnings: [...warnings, ...unfit], hints });
     }
