@@ -78,6 +78,8 @@ export interface StartedWorker {
   /** Each worker queue as text, such as `agent=4@provider`. */
   readonly queues: ReadonlyArray<string>;
   readonly capabilities: ReadonlyArray<string>;
+  /** Any problems the control plane reported on registration, such as stored arms whose code has drifted. */
+  readonly warnings: ReadonlyArray<string>;
 }
 
 export interface Worker {
@@ -119,17 +121,28 @@ const work = (options: WorkerOptions, registry: WorkflowRegistry, engine: typeof
     const heartbeatIntervalMs = options.heartbeatIntervalMs ?? 15_000;
 
     const client = makeControlPlaneClient({ baseUrl: url, bearerToken: options.token ?? "", workerId });
+    let latestWarnings: ReadonlyArray<string> = [];
+    let loggedWarnings = new Set<string>();
     /** `refresh`: it was already running, and only changed what it offers. When it was drained, it stays drained. */
     const register = (offered: ReadonlyArray<string>, refresh?: true) =>
-      client.register({
-        hostSlug: host,
-        name: name ?? "Worker",
-        capabilities: offered,
-        maxConcurrency: queues.reduce((sum, { slots }) => sum + slots, 0),
-        version,
-        workflows: registry.keys(),
-        refresh,
-      });
+      Effect.flatMap(
+        client.register({
+          hostSlug: host,
+          name: name ?? "Worker",
+          capabilities: offered,
+          maxConcurrency: queues.reduce((sum, { slots }) => sum + slots, 0),
+          version,
+          workflows: registry.keys(),
+          refresh,
+        }),
+        (warnings) =>
+          Effect.gen(function* () {
+            latestWarnings = warnings;
+            const fresh = warnings.filter((warning) => !loggedWarnings.has(warning));
+            loggedWarnings = new Set(warnings);
+            for (const warning of fresh) yield* Effect.logWarning(warning);
+          }),
+      );
     const offer = makeOffer({
       client,
       host: thisHost(),
@@ -167,8 +180,11 @@ const work = (options: WorkerOptions, registry: WorkflowRegistry, engine: typeof
         yield* offer.keepUp;
         yield* Effect.forkScoped(Effect.forever(Effect.delay(offer.keepUp, heartbeatIntervalMs)));
         const own = [...new Set(workflows.map(workflowKey))].filter((key) => registry.keys().includes(key));
-        if (options.onStarted) options.onStarted({ workerId, workflows: own, queues: queues.map(workerQueueText), capabilities: [...offer.capabilities] });
-        else yield* Effect.log(`Worker ${workerId} takes ${own.join(", ")} from ${url}`);
+        if (options.onStarted) {
+          options.onStarted({ workerId, workflows: own, queues: queues.map(workerQueueText), capabilities: [...offer.capabilities], warnings: latestWarnings });
+        } else {
+          yield* Effect.log(`Worker ${workerId} takes ${own.join(", ")} from ${url}`);
+        }
         return yield* new WorkerStartError({ reason: "outdated", message: yield* over });
       }),
     );

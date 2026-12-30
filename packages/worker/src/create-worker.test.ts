@@ -78,7 +78,7 @@ const completions = (cp: { readonly sent: (operation: string) => ReadonlyArray<S
 describe("createWorker", () => {
   it("registers what it can do and works until it is stopped", async () => {
     const { cp, started, stop } = await shift({ options: { capabilities: ["editor", "gpu"] } });
-    expect(started).toMatchObject({ workerId: "worker-desk-kitchen", workflows: ["tea@1"], queues: ["agent=1@provider", "gpu=1@gpu"], capabilities: ["editor"] });
+    expect(started).toMatchObject({ workerId: "worker-desk-kitchen", workflows: ["tea@1"], queues: ["agent=1@provider", "gpu=1@gpu"], capabilities: ["editor"], warnings: [] });
     expect(cp.sent("register")).toMatchObject([
       { workerId: "worker-desk-kitchen", name: "Kitchen", capabilities: ["agent", "gpu", "editor"], maxConcurrency: 2, workflows: ["tea@1", "factorify-gepa@1"] },
     ]);
@@ -97,6 +97,16 @@ describe("createWorker", () => {
     const claims = cp.sent("claim").length;
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(cp.sent("claim")).toHaveLength(claims);
+  });
+
+  // @spec INV-WF-194
+  it("surfaces control plane vertical warnings when registering", async () => {
+    const drift = "verticals/town: the stored arm f-base of factory f (active) keeps its old settings (scriptwork)";
+    const { started, stop } = await shift({
+      answers: (operation) => (operation === "register" ? { body: { ok: true, workerId: "worker-desk-kitchen", warnings: [drift] } } : undefined),
+    });
+    expect(started?.warnings).toEqual([drift]);
+    await stop();
   });
 
   // @spec INV-DISPATCH-050

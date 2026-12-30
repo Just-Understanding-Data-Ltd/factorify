@@ -27,7 +27,7 @@ const nameTaken = (workerId: string) =>
 
 export const registerWorker = useCase({
   ...contract.registerWorker,
-  deps: ["workerRegistry", "auditLog", "instrumentation", "bus", "configStore"],
+  deps: ["workerRegistry", "auditLog", "instrumentation", "bus", "configStore", "build"],
   run: (deps, { instanceId, ...input }) =>
     Effect.gen(function* () {
       const heardSince = new Date(Date.now() - deps.configStore.getConfig().workers.leaseReclaimTtlSec * 1000).toISOString();
@@ -47,7 +47,8 @@ export const registerWorker = useCase({
         payload: { hostSlug: input.hostSlug, maxConcurrency: input.maxConcurrency ?? null },
       });
       deps.bus.emit("worker.registered", { workerId: input.workerId, hostSlug: input.hostSlug });
-      return { ok: true as const, workerId: input.workerId };
+      const warnings = deps.build.verticalProblems;
+      return { ok: true as const, workerId: input.workerId, ...(warnings.length === 0 ? {} : { warnings: [...warnings] }) };
     }),
 });
 

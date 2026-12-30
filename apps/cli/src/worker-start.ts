@@ -147,6 +147,7 @@ const start = Effect.fnUntraced(function* (flags: ReadonlyMap<string, string>, {
     r2: r2FromEnv(env),
     media: mediaFromEnv(env),
     onStarted: (worker) => {
+      for (const warning of worker.warnings) print(`Warning: ${warning}`);
       const what = [`queues: ${worker.queues.join(", ")}`, `agents: ${agents.join(", ") || "none"}`, ...(supervised.length === 0 ? [] : [`supervisors of: ${supervised.map(({ id }) => id).join(", ")}`])];
       print(`Worker ${worker.workerId} takes ${worker.workflows.join(", ")} from ${url} (${what.join("; ")}). Ctrl-C stops it.`);
     },

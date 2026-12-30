@@ -40,7 +40,7 @@ const decodeGiven = Schema.decodeUnknownOption(Schema.Struct({ job: GivenRun }))
 export interface WorkerLoopOptions {
   readonly client: ControlPlaneClient;
   /** Tell the control plane who this worker is, and what it offers at that moment. */
-  readonly register: Effect.Effect<void, WorkerClientError>;
+  readonly register: Effect.Effect<ReadonlyArray<string> | void, WorkerClientError>;
   readonly controlPlaneUrl: string;
   readonly workerId: string;
   readonly hostSlug: string;
@@ -74,7 +74,7 @@ const isNameTaken = ({ status }: WorkerClientError): boolean => status === 409;
  * again and loses the name after a while; one that is heard of again is there, so this one gives up.
  */
 const takeName = ({ client, register, heartbeatIntervalMs }: Pick<WorkerLoopOptions, "client" | "register" | "heartbeatIntervalMs">) =>
-  register.pipe(
+  Effect.asVoid(register).pipe(
     Effect.catchIf(isNameTaken, (refusal) =>
       Effect.gen(function* () {
         const heard = yield* client.lastHeard();
@@ -83,7 +83,7 @@ const takeName = ({ client, register, heartbeatIntervalMs }: Pick<WorkerLoopOpti
           yield* Effect.sleep(heartbeatIntervalMs / 3);
           const again = yield* client.lastHeard();
           if (again !== undefined && again !== heard) return yield* refusal;
-          const taken = yield* register.pipe(Effect.as(false), Effect.catchIf(isNameTaken, () => Effect.succeed(true)));
+          const taken = yield* Effect.asVoid(register).pipe(Effect.as(false), Effect.catchIf(isNameTaken, () => Effect.succeed(true)));
           if (!taken) return;
         }
       }),
