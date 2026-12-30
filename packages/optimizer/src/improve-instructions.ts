@@ -3,9 +3,10 @@
  * better instructions for one of its agents. Everything it knows is in its input, frozen when the run is
  * created. It changes nothing itself: the control plane makes a candidate arm of an answer that was accepted.
  */
-import { Agent, agent, asData, defineFactory, definePlugin, step, StepError, workflow } from "@factorify/sdk";
+import { Agent, asData, defineFactory, definePlugin, step, StepError, throughAgent, workflow } from "@factorify/sdk";
 import type { AgentChoice } from "@factorify/sdk/protocol";
 import { Effect } from "effect";
+import { LanguageModel } from "effect/ai";
 import { Proposal, PROPOSAL_FACTORY_ID, ProposalInput } from "./proposal";
 
 /** The step whose value is the answer once it was accepted. */
@@ -72,14 +73,21 @@ const proposerOf = ({ instanceId, model, reasoning }: AgentChoice) =>
 
 export const improveInstructions = workflow(PROPOSAL_FACTORY_ID, { version: 1, input: ProposalInput, output: Proposal }, (input) =>
   Effect.gen(function* () {
-    const { value } = yield* agent("reflect", { agent: proposerOf(input.proposer), prompt: reflectionPrompt(input), returns: Proposal, timeoutSec: 900 });
+    const proposer = proposerOf(input.proposer);
+    const proposed = yield* step(
+      "reflect",
+      { needs: [proposer], success: Proposal },
+      Effect.map(LanguageModel.generateObject({ prompt: reflectionPrompt(input), schema: Proposal }), ({ value }) => value).pipe(
+        throughAgent({ agent: proposer, timeoutSec: 900 }),
+      ),
+    );
     return yield* step(
       ACCEPTED_STEP,
       { success: Proposal },
       Effect.suspend(() => {
-        const problem = proposalProblem(input.instructions, value);
+        const problem = proposalProblem(input.instructions, proposed);
         return problem === undefined
-          ? Effect.succeed({ diagnosis: value.diagnosis.trim(), instructions: value.instructions.trim() })
+          ? Effect.succeed({ diagnosis: proposed.diagnosis.trim(), instructions: proposed.instructions.trim() })
           : new StepError({ signature: "proposal_refused", message: problem });
       }),
     );

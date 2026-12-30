@@ -1,5 +1,5 @@
 import { definitionOf, importPluginFiles, type PluginFile } from "@factorify/application/control-plane/worker";
-import { type AnyWorkflow, isWorkflow, type Tool } from "@factorify/sdk";
+import { type AnyWorkflow, type BoundAgentTools, isWorkflow, type Tool } from "@factorify/sdk";
 import { Effect, Option, Schema } from "effect";
 import { type SupervisedFactory, verticalCode, withoutHalfChanges } from "./supervision/factory-code";
 
@@ -30,9 +30,17 @@ const toolsIn = (factories: ReadonlyArray<object>) => (factoryId: string): Reado
   return tools;
 };
 
+/** The `effect/ai` toolkit that each supervised factory lends the agent that looks after it. */
+const boundToolsIn = (factories: ReadonlyArray<object>) => (factoryId: string): BoundAgentTools | undefined => {
+  const factory = factories.find((each) => "id" in each && each.id === factoryId);
+  if (factory === undefined || !("supervisorBoundTools" in factory) || !Array.isArray(factory.supervisorBoundTools)) return undefined;
+  const list: ReadonlyArray<BoundAgentTools> = factory.supervisorBoundTools;
+  return list[0];
+};
+
 const partsOf = (exported: object | undefined) => {
   const factories = factoriesOf(exported);
-  return { workflows: workflowsOf(factories), toolsOf: toolsIn(factories) };
+  return { workflows: workflowsOf(factories), toolsOf: toolsIn(factories), boundToolsOf: boundToolsIn(factories) };
 };
 
 const Supervised = Schema.fromJsonString(Schema.Struct({ factories: Schema.Array(Schema.Struct({ id: Schema.String, supervisor: Schema.optionalKey(Schema.JsonObject) })) }));
@@ -44,8 +52,8 @@ const supervisedIn = (file: PluginFile): Effect.Effect<ReadonlyArray<SupervisedF
     const { factories } = Option.getOrElse(decodeSupervised(definitionOf(file.exported)), () => ({ factories: [] }));
     const supervised = factories.filter(({ supervisor }) => supervisor !== undefined);
     if (supervised.length === 0) return [];
-    const { toolsOf, ...code } = yield* verticalCode(file, partsOf);
-    return supervised.map(({ id }) => ({ id, ...code, tools: () => toolsOf(id) }));
+    const { toolsOf, boundToolsOf, ...code } = yield* verticalCode(file, partsOf);
+    return supervised.map(({ id }) => ({ id, ...code, tools: () => toolsOf(id), boundTools: () => boundToolsOf(id) }));
   });
 
 export interface LoadedWorkflows {

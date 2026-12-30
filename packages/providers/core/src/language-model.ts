@@ -3,10 +3,10 @@
  * A turn's folder, settings, tools and conversation are no part of effect/ai: whoever makes the model gives them.
  * A picture or a file of a prompt is put in that folder, where the agent opens it.
  */
-import { Effect, FileSystem, Option, Queue, Result, Schema, Stream } from "effect";
-import { AiError, IdGenerator, LanguageModel, type Prompt, type Response, Tool, type Toolkit } from "effect/ai";
+import { Cause, Context, Effect, FileSystem, Option, Predicate, Queue, Result, Schema, Stream } from "effect";
+import { AiError, IdGenerator, LanguageModel, type Prompt, type Response, Tool, Toolkit } from "effect/ai";
 import { Base64 } from "effect/encoding";
-import { askedToFit, wholeJsonIn } from "./answer-text";
+import { askedToFit, jsonFitting } from "./answer-text";
 import { type AgentProvider, type ChatMessage, type TurnFailure, type TurnRequest, type TurnResult, type TurnTool, withConversation } from "./contract";
 
 /** Everything of a turn but the question, which the prompt of effect/ai brings. */
@@ -84,13 +84,11 @@ const placed = ({ mediaType, fileName, data }: Prompt.FilePart): Result.Result<{
  */
 export const askedOf = ({
   prompt,
-  tools,
   responseFormat,
-}: Pick<LanguageModel.ProviderOptions, "prompt" | "tools" | "responseFormat">): Result.Result<
+}: Pick<LanguageModel.ProviderOptions, "prompt" | "responseFormat">): Result.Result<
   { readonly question: string; readonly history: ReadonlyArray<ChatMessage>; readonly files: ReadonlyArray<AskedFile> },
   Unaskable
 > => {
-  if (tools.length > 0) return Result.fail({ parameter: "toolkit", description: "An agent calls its tools itself, within its turn. Lend it a toolkit with the turn: `tools: yield* turnToolsOf(toolkit)`" });
   const system: Array<string> = [];
   const talk: Array<ChatMessage> = [];
   const files: Array<AskedFile> = [];
@@ -141,61 +139,165 @@ export const putFiles = (folder: string, files: ReadonlyArray<AskedFile>): Effec
     );
   });
 
-/** The turn that a request of effect/ai asks for. An agent is lent its tools with the turn. */
+/** Every agent takes such a name, also with its own prefix before it. */
+export const isToolName = Schema.is(Schema.String.pipe(Schema.check(Schema.isPattern(/^[a-zA-Z][a-zA-Z0-9_]{0,39}$/))));
+
+/** The JSON Schema of a tool's input, as an object for an agent. Undefined when the schema is not an object. */
+export const toolInputSchemaOf = (tool: Tool.Any): Schema.JsonObject | undefined => {
+  const root = Option.getOrUndefined(decodeObject(Tool.getJsonSchema(tool)));
+  if (root === undefined) return undefined;
+  if (root["not"] !== undefined) return { type: "object", properties: {} };
+  return root["type"] === "object" ? root : undefined;
+};
+
+/** What went wrong in a tool call, in plain words for the agent. */
+const causeMessage = <E>(cause: Cause.Cause<E>): string => {
+  const reason = cause.reasons.find((each) => !Cause.isInterruptReason(each));
+  if (reason === undefined) return "The tool call was interrupted";
+  const value = Cause.isFailReason(reason) ? reason.error : Cause.isDieReason(reason) ? reason.defect : undefined;
+  if (typeof value === "string") return value;
+  if (value instanceof Error && value.message.length > 0) return value.message;
+  if (Predicate.hasProperty(value, "message") && typeof value.message === "string" && value.message.length > 0) return value.message;
+  const pretty = Cause.prettyErrors(Cause.fromReasons([reason]))[0];
+  return pretty?.message || pretty?.name || JSON.stringify(value ?? "The tool call failed");
+};
+
+/** Check that every tool has a valid name, an object input schema, and no duplicates among `tools` or `existing`. */
+export const checkTurnTools = (
+  tools: ReadonlyArray<Tool.Any>,
+  existing: ReadonlyArray<Pick<TurnTool, "name">> = [],
+): Result.Result<ReadonlyArray<{ readonly tool: Tool.Any; readonly inputSchema: Schema.JsonObject }>, Unaskable> => {
+  const seen = new Set(existing.map(({ name }) => name));
+  const checked: Array<{ readonly tool: Tool.Any; readonly inputSchema: Schema.JsonObject }> = [];
+  for (const tool of tools) {
+    const name = typeof tool.name === "string" ? tool.name : "";
+    if (!isToolName(name)) {
+      return Result.fail({
+        parameter: "toolkit",
+        description: `A tool cannot be named "${name}": use at most 40 letters, digits and "_", with a letter first`,
+      });
+    }
+    if (seen.has(name)) {
+      return Result.fail({ parameter: "toolkit", description: `The agent is given two tools named "${name}"` });
+    }
+    const inputSchema = toolInputSchemaOf(tool);
+    if (inputSchema === undefined) {
+      return Result.fail({
+        parameter: "toolkit",
+        description: `The input of the tool "${name}" must be an object with fields, such as Schema.Struct({ ... })`,
+      });
+    }
+    seen.add(name);
+    checked.push({ tool, inputSchema });
+  }
+  return Result.succeed(checked);
+};
+
+/** Convert a resolved toolkit into `TurnTool`s using the captured `context` (without leaking `Tool.Any` services into `R`). */
+const turnToolsFromContext = <Tools extends Record<string, Tool.Any>>(
+  toolkit: Toolkit.WithHandler<Tools>,
+  context: Context.Context<Tool.HandlerServices<Tools[keyof Tools]>>,
+): ReadonlyArray<TurnTool> => {
+  const lent: Array<TurnTool> = [];
+  for (const name in toolkit.tools) {
+    const tool = toolkit.tools[name];
+    if (tool === undefined) continue;
+    lent.push({
+      name,
+      description: Tool.getDescription(tool) ?? name,
+      inputSchema: toolInputSchemaOf(tool) ?? { type: "object", properties: {} },
+      call: (input) =>
+        Effect.scoped(
+          toolkit.handle(name, input).pipe(
+            Stream.unwrap,
+            // A handler may say how far it is before it is done. The agent is told the end.
+            Stream.runLast,
+          ),
+        ).pipe(
+          Effect.map(
+            Option.match({
+              onNone: () => ({ text: `The tool "${name}" gave nothing back`, isError: true }),
+              onSome: ({ encodedResult, isFailure }) => ({
+                text: typeof encodedResult === "string" ? encodedResult : JSON.stringify(encodedResult ?? null),
+                isError: isFailure,
+              }),
+            }),
+          ),
+          Effect.catchCause((cause) => Effect.succeed({ text: causeMessage(cause), isError: true })),
+          Effect.provide(context),
+        ),
+    });
+  }
+  return lent;
+};
+
+/**
+ * The tools of a toolkit of effect/ai, for an agent to call within its turn: `tools: yield* turnToolsOf(yield* MyToolkit)`.
+ * effect/ai itself runs a tool between two requests, and an agent's turn has no such pause. What a tool
+ * needs is taken from where this is made, and every call runs in its own Scope so failures and defects
+ * are reported back to the agent instead of aborting the turn.
+ */
+export const turnToolsOf = <Tools extends Record<string, Tool.Any>>(
+  toolkit: Toolkit.WithHandler<Tools>,
+): Effect.Effect<ReadonlyArray<TurnTool>, never, Tool.HandlerServices<Tools[keyof Tools]>> =>
+  Effect.map(Effect.context<Tool.HandlerServices<Tools[keyof Tools]>>(), (context) => turnToolsFromContext(toolkit, context));
+
+/**
+ * Resolve the tools of a `LanguageModel` request from the current Effect context (`Effect.provide(yield* toolkit.toHandlers(...))`
+ * or a workflow-level `toolkit.toLayer(...)`) into `TurnTool`s that an agent can call within its turn.
+ * Respects `toolChoice` (`"none"`, `{ tool }`, `{ oneOf }`).
+ */
+export const contextTurnTools = (
+  tools: ReadonlyArray<Tool.Any>,
+  toolChoice: LanguageModel.ToolChoice<string>,
+  existing: ReadonlyArray<TurnTool> = [],
+): Effect.Effect<ReadonlyArray<TurnTool>, Unaskable> =>
+  Effect.gen(function* () {
+    if (tools.length === 0 || toolChoice === "none") return existing;
+    const selected =
+      typeof toolChoice === "object" && "tool" in toolChoice
+        ? tools.filter((tool) => tool.name === toolChoice.tool)
+        : tools;
+    if (typeof toolChoice === "object" && "tool" in toolChoice && selected.length === 0) {
+      return yield* Effect.fail({
+        parameter: "toolChoice",
+        description: `Tool "${toolChoice.tool}" is not in the toolkit`,
+      });
+    }
+    yield* Effect.fromResult(checkTurnTools(selected, existing));
+    const context = yield* Effect.context<never>();
+    const missing = selected.filter((tool) => !context.mapUnsafe.has(tool.id));
+    if (missing.length > 0) {
+      const names = missing.map((tool) => (typeof tool.name === "string" ? tool.name : "")).join(", ");
+      return yield* Effect.fail({
+        parameter: "toolkit",
+        description: `An agent calls its tools itself, within its turn, so handlers for "${names}" must be provided in the Effect context (\`toolkit.toHandlers(...)\` / \`toolkit.toLayer(...)\`) or lent with the turn (\`tools: yield* turnToolsOf(toolkit)\`)`,
+      });
+    }
+    const kit = Toolkit.make(...selected);
+    const resolved = yield* Effect.provideContext(kit, Context.makeUnsafe<Tool.HandlersFor<Toolkit.Tools<typeof kit>>>(context.mapUnsafe));
+    const lent = turnToolsFromContext(resolved, Context.makeUnsafe(context.mapUnsafe));
+    return [...existing, ...lent];
+  });
+
+/** The turn that a request of effect/ai asks for. Tools from `toolkit` are resolved from the Effect context and merged with `turn.tools`. */
 const turnOf = (provider: AgentProvider, turn: ModelTurn, method: Method, options: LanguageModel.ProviderOptions) =>
   Effect.gen(function* () {
     const refused = (unaskable: Unaskable) => AiError.make({ module: provider.info.displayName, method, reason: new AiError.InvalidRequestError(unaskable) });
     const { question, history, files } = yield* Effect.mapError(Effect.fromResult(askedOf(options)), refused);
+    const tools = yield* Effect.mapError(contextTurnTools(options.tools, options.toolChoice, turn.tools ?? []), refused);
     yield* Effect.mapError(putFiles(turn.workspacePath, files), refused);
     const { responseFormat } = options;
     const ids = yield* IdGenerator.IdGenerator;
     return {
       ...turn,
+      ...(tools.length > 0 ? { tools } : {}),
       turnId: yield* ids.generateId(),
       // One that keeps its own conversations does not read `history`.
       prompt: turn.conversation === undefined && provider.capabilities.resume ? withConversation(history, question) : question,
       history,
       ...(responseFormat.type === "json" ? { answerSchema: answerSchemaOf(responseFormat.schema) } : {}),
     };
-  });
-
-/** What went wrong in a call, in words for the agent. */
-const saidOf = <E>(error: E): string => (typeof error === "string" ? error : error instanceof Error ? error.message : JSON.stringify(error));
-
-/**
- * The tools of a toolkit of effect/ai, for an agent to call within its turn: `tools: yield* turnToolsOf(yield* MyToolkit)`.
- * effect/ai itself runs a tool between two requests, and an agent's turn has no such pause. What a tool
- * needs is taken from where this is made.
- */
-export const turnToolsOf = <Tools extends Record<string, Tool.Any>>(
-  toolkit: Toolkit.WithHandler<Tools>,
-): Effect.Effect<ReadonlyArray<TurnTool>, never, Tool.HandlerServices<Tools[keyof Tools]>> =>
-  Effect.map(Effect.context<Tool.HandlerServices<Tools[keyof Tools]>>(), (context) => {
-    const lent: Array<TurnTool> = [];
-    for (const name in toolkit.tools) {
-      const tool = toolkit.tools[name];
-      if (tool === undefined) continue;
-      lent.push({
-        name,
-        description: Tool.getDescription(tool) ?? name,
-        inputSchema: Option.getOrElse(decodeObject(Tool.getJsonSchema(tool)), () => ({ type: "object" })),
-        call: (input) =>
-          toolkit.handle(name, input).pipe(
-            Stream.unwrap,
-            // A handler may say how far it is before it is done. The agent is told the end.
-            Stream.runLast,
-            Effect.map(
-              Option.match({
-                onNone: () => ({ text: `The tool "${name}" gave nothing back`, isError: true }),
-                onSome: ({ encodedResult, isFailure }) => ({ text: typeof encodedResult === "string" ? encodedResult : JSON.stringify(encodedResult ?? null), isError: isFailure }),
-              }),
-            ),
-            Effect.catch((error) => Effect.succeed({ text: saidOf(error), isError: true })),
-            Effect.provide(context),
-          ),
-      });
-    }
-    return lent;
   });
 
 const whole = (count: number | undefined): number | undefined => (count === undefined ? undefined : Math.round(count));
@@ -223,8 +325,8 @@ export const languageModelOf = (provider: AgentProvider, turn: ModelTurn): Effec
       Effect.gen(function* () {
         const request = yield* turnOf(provider, turn, "generateText", options);
         const result = yield* Effect.mapError(provider.runTurn({ ...request, onOutput: turn.onOutput ?? (() => undefined) }), (failure) => aiErrorOf(provider, "generateText", failure));
-        // effect/ai reads an object from the whole text, and an agent often says a word before it.
-        const text = options.responseFormat.type === "json" ? wholeJsonIn(result.text) : result.text;
+        // effect/ai reads an object from the whole text, and an agent often says a word or footnote before it.
+        const text = options.responseFormat.type === "json" ? jsonFitting(result.text, options.responseFormat.schema) : result.text;
         return [{ type: "text", text }, ...endOf(provider, turn.model, result)];
       }),
     streamText: (options) =>

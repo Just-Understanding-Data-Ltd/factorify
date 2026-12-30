@@ -5,10 +5,10 @@
  */
 import {
   Agent,
-  type AgentQuestion,
+  agentThread,
+  type AgentThread,
   AgentThreadSchema,
   ArtifactSchema,
-  askAgent,
   askJudge,
   command,
   defineFactory,
@@ -20,10 +20,12 @@ import {
   Reviewed,
   RunContext,
   StepError,
+  throughAgent,
   Verdict,
   Version,
 } from "@factorify/sdk";
 import { Effect, Schema } from "effect";
+import { LanguageModel } from "effect/ai";
 import { Activity, DurableDeferred, Workflow } from "effect/workflow";
 import { Facts } from "./facts";
 import { articleV1, articleV2 } from "./short-forms";
@@ -54,15 +56,34 @@ const research = (title: string) =>
     name: "research",
     success: Schema.Struct({ value: Facts, thread: AgentThreadSchema }),
     error: StepError,
-    execute: askAgent({ agent: Researcher, prompt: `List the facts a short article titled "${title}" needs. Leave out anything you are unsure of.`, returns: Facts }),
+    execute: LanguageModel.generateObject({
+      prompt: `List the facts a short article titled "${title}" needs. Leave out anything you are unsure of.`,
+      schema: Facts,
+    }).pipe(
+      Effect.flatMap((reply) => {
+        const thread = agentThread(reply);
+        return thread === undefined
+          ? new StepError({ signature: "missing_thread", message: "The agent response did not include a thread" })
+          : Effect.succeed({ value: reply.value, thread });
+      }),
+      throughAgent({ agent: Researcher }),
+    ),
   }).annotate(Needs, [Researcher]);
 
-const draft = (n: number, question: AgentQuestion) =>
+const draft = (n: number, prompt: string, thread?: AgentThread) =>
   Activity.make({
     name: `draft-${n}`,
     success: Schema.Struct({ value: Schema.String, thread: AgentThreadSchema }),
     error: StepError,
-    execute: askAgent(question),
+    execute: LanguageModel.generateText({ prompt }).pipe(
+      Effect.flatMap((reply) => {
+        const next = agentThread(reply);
+        return next === undefined
+          ? new StepError({ signature: "missing_thread", message: "The agent response did not include a thread" })
+          : Effect.succeed({ value: reply.text, thread: next });
+      }),
+      throughAgent(thread ? { thread } : { agent: Writer }),
+    ),
   }).annotate(Needs, [Writer]);
 
 /** The critic is given the criteria of the factory's rubric and judges each, and the score is calculated from that. */
@@ -94,12 +115,12 @@ export const ArticleLive = Article.toLayer(
 
     const readers = audience === undefined ? "" : ` for ${audience}`;
     let n = 1;
-    let written = yield* draft(1, { agent: Writer, prompt: `Write a ${tone} 300-word article${readers} titled "${title}" from these facts only:\n\n${facts}` });
+    let written = yield* draft(1, `Write a ${tone} 300-word article${readers} titled "${title}" from these facts only:\n\n${facts}`);
     let verdict = yield* check(n, work(written.value));
     while (!verdict.passed && n < MAX_DRAFTS) {
       n += 1;
       // The same conversation, so the writer still has the facts and its last version.
-      written = yield* draft(n, { thread: written.thread, prompt: `A reviewer sent your article back. Write it again with this changed:\n${verdict.note}` });
+      written = yield* draft(n, `A reviewer sent your article back. Write it again with this changed:\n${verdict.note}`, written.thread);
       verdict = yield* check(n, work(written.value));
     }
     // The last verdict still turns the work down, so the run ends as failed, with this draft to read.

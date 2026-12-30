@@ -217,18 +217,42 @@ Activity.make({
 
 ### Asking through effect/ai
 
-What is written with `LanguageModel` of `effect/ai` can ask an agent too. `throughAgent` says whom, as `askAgent` does, and asks in the same way: on the agent's own sign-in or a key, with its fallbacks, its reserve and the journal.
+Use standard `effect/ai` (`LanguageModel`, `Tool`, `Toolkit`, `Chat`) to ask an agent inside any activity. `throughAgent` and `agentModel` wire Factorify's OAuth sign-ins and API-key providers, arm settings, fallbacks, reserves and journal right into Effect's `LanguageModel` service:
 
 ```ts
-execute: LanguageModel.generateObject({ prompt, schema: Facts }).pipe(
-  Effect.map(({ value }) => value),
-  throughAgent({ agent: Researcher }),
-),
+import { Agent, agentThread, Needs, StepError, throughAgent } from "@factorify/sdk";
+import { Effect, Schema } from "effect";
+import { LanguageModel, Tool, Toolkit } from "effect/ai";
+import { Activity } from "effect/workflow";
+
+const LookUp = Tool.make("look_up_price", {
+  description: "The price of a product",
+  parameters: Schema.Struct({ sku: Schema.String }),
+  success: Schema.String,
+});
+const Prices = Toolkit.make(LookUp);
+
+const facts = yield* Activity.make({
+  name: "research",
+  success: Facts,
+  error: StepError,
+  execute: Effect.gen(function* () {
+    const handlers = yield* Prices.toHandlers({ look_up_price: ({ sku }) => prices.find(sku) });
+    return yield* LanguageModel.generateObject({ prompt, schema: Facts, toolkit: Prices }).pipe(
+      Effect.map(({ value }) => value),
+      Effect.provide(handlers),
+      throughAgent({ agent: Researcher }),
+    );
+  }),
+}).annotate(Needs, [Researcher]);
 ```
 
+- **Plug-and-play `Layer`:** `agentModel({ agent: Researcher })` is an ordinary `Layer<LanguageModel.LanguageModel, never, StepContext>`, so any Effect program written against `LanguageModel` can switch between Factorify's OAuth/API-key providers and any other `effect/ai` provider (such as `@effect/ai-openai`, `@effect/ai-anthropic`, or a test fake).
 - **The prompt** is text, pictures and files. What the system says goes before the question, and a prompt with a conversation tells the agent what was said before. A picture or a file is put in the folder the agent works in, under `attached/`, and the agent is told to open it, so the workflow's layer needs a `FileSystem` for that. One that is given as an address stays on the web. An agent that has no folder, such as `openai-compat`, cannot open them.
-- **A failure** is an `AiError` to the code inside, by its kind: `RateLimitError`, `AuthenticationError` and so on. The step fails with the `StepError` that the agent failed with, so it waits for room and is tried again as any step is.
-- **Tools** are lent with `tools`, as for `askAgent`. A `toolkit` in the request is refused, since an agent calls its tools within its turn.
+- **Toolkits** from `effect/ai` (`Tool.make`, `Toolkit.make`, `Toolkit.merge`, `toolkit.toLayer(...)`) work directly on `LanguageModel.generateText`, `LanguageModel.generateObject`, `LanguageModel.streamText`, and `Chat`. Handlers run inside the agent's turn with `Scope` cleanup, and errors or defects are reported back to the agent so the turn continues. Respects `toolChoice` (`"none"`, `{ oneOf }`, `{ tool }`).
+- **Continuing a conversation:** `agentThread(response)` reads the provider's `AgentThread` from a `LanguageModel` response so a later step can continue the same native session with `throughAgent({ thread })`.
+- **Fallback-aware prompts/toolkits:** Pass a function to `throughAgent` (`throughAgent({ agent: Artist })((who) => LanguageModel.generateObject(...))`) when a fallback needs a different prompt or toolkit.
+- **A failure** is an `AiError` to the code inside, by its kind: `RateLimitError`, `AuthenticationError` and so on. `throughAgent` (and `step` / `asStepError`) maps it back to `StepError`, so it waits for room and is tried again as any step is.
 - **A stream** has the whole answer once the agent gave it.
 
 ### Whose account answers
@@ -262,19 +286,27 @@ Each conversation is a thread that you can watch in T3. An agent that asks for a
 
 ### Tools of your own
 
-An agent can call functions of yours while it answers:
+Define tools with standard `effect/ai` `Tool.make` and `Toolkit.make`, provide their handlers with `toolkit.toLayer(...)`, and pass `toolkit` directly to `LanguageModel.generateText`, `LanguageModel.generateObject`, `LanguageModel.streamText`, or `Chat`:
 
 ```ts
-const lookUpPrice = Tool("look_up_price", {
+const LookUpPrice = Tool.make("look_up_price", {
   description: "The price of a product",
-  input: Schema.Struct({ sku: Schema.String }),
-  run: ({ sku }) => prices.find(sku), // an Effect that answers with text, or with data when you give a schema as `output`
+  parameters: Schema.Struct({ sku: Schema.String }),
+  success: Schema.String,
+  dependencies: [StepContext],
 });
+const Prices = Toolkit.make(LookUpPrice);
 
-yield* agent("offer", { prompt: "Write an offer for A1.", tools: [lookUpPrice] }); // or on the Agent itself
+const handlers = yield* Prices.toHandlers({ look_up_price: ({ sku }) => prices.find(sku) });
+const reply = yield* LanguageModel.generateText({
+  prompt: "Write an offer for A1.",
+  toolkit: Prices,
+}).pipe(Effect.provide(handlers), throughAgent({ agent: Writer }));
 ```
 
-`run` may do what a handler may. When it fails, the agent is told why and goes on. A step that is tried again may call a tool twice. Every call within a step sees the same `idempotencyKey`, so add what was asked for: `${idempotencyKey}/${sku}`.
+To attach default tools to an `Agent` (such as a factory supervisor), pass `toolkit` and `handlers` to `Agent("keeper", { toolkit: KeeperTools, handlers: { ... } })`.
+
+A handler may use `StepContext` and `Scope`. When it fails, the agent is told why and goes on. A step that is tried again may call a tool twice. Every call within a step sees the same `idempotencyKey`, so add what was asked for: `${idempotencyKey}/${sku}`.
 
 Every agent takes tools. In Cursor and T3 Code it asks for each call in a message and is told the answer in the next one, so a thread in T3 shows both. There, and with a service that speaks OpenAI's API, it may ask 300 times before the step fails. Cursor and Kiro have only been tried with a stand-in for the real agent.
 

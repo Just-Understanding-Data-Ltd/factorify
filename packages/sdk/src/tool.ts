@@ -47,6 +47,7 @@ const objectSchema = <I, IE>(input: Schema.Codec<I, IE>): Schema.JsonObject | un
   return Option.getOrUndefined(decodeObject(Object.keys(definitions).length > 0 ? { ...root, $defs: definitions } : root));
 };
 
+/** @deprecated Use `Tool.make` and `Toolkit.make` from `effect/ai` instead. */
 export const Tool = <I, IE, E, O = never, OE = never>(name: string, { description, input, output, run }: ToolOptions<I, IE, O, OE, E>): Tool => ({
   name,
   lent: Effect.gen(function* () {

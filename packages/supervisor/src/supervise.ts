@@ -4,11 +4,11 @@
  * are one conversation. It decides nothing itself: what its agent does, it does with tools, and the control plane has
  * the last word on each.
  */
-import { Agent, askAgent, defineFactory, definePlugin, sleep, step, type StepContext, StepError, type Tool, workflow } from "@factorify/sdk";
+import { Agent, type BoundAgentTools, defineFactory, definePlugin, sleep, step, type StepContext, StepError, throughAgent, type Tool, workflow } from "@factorify/sdk";
 import { everyMs } from "@factorify/sdk/factory-settings";
 import { Duration, Effect, type Schema } from "effect";
-import { codeCapability, LaunchInput, Launched, Look, LOOK, LookAnswer, type News, SUPERVISOR_FACTORY_ID } from "./launch";
-import { toolsFor } from "./tools";
+import { codeCapability, LaunchInput, Launched, Look, LOOK, type News, SUPERVISOR_FACTORY_ID } from "./launch";
+import { askWithTools } from "./tools";
 import { briefing, goingOn, ONCE_MORE, type PutBack, putBackText, UNLOADED } from "./words";
 
 /** An agent that mends something runs tests and waits for them, so it has long. */
@@ -22,8 +22,10 @@ type Done<A> = Effect.Effect<A, StepError, StepContext>;
 export interface SupervisionHost {
   /** The folder of the code, where the agent works. */
   readonly folder: string;
-  /** Tools of the factory's own, which its vertical lends the supervisor. */
+  /** Tools of the factory's own, which its vertical lends the supervisor (legacy). */
   readonly tools: ReadonlyArray<Tool>;
+  /** `effect/ai` toolkit of the factory's own, which its vertical lends the supervisor. */
+  readonly boundTools?: BoundAgentTools | undefined;
   readonly news: Done<News>;
   /** What a run did, with its files fetched into the folder: the big ones only when they are named. */
   readonly lookAtRun: (run: string, files: ReadonlyArray<string>) => Done<Schema.Json>;
@@ -47,23 +49,19 @@ export interface SupervisionHost {
   readonly tell: (notice: { readonly title: string; readonly detail: string; readonly needsThem: boolean }) => Done<void>;
 }
 
-const keeperOf = ({ supervisor }: LaunchInput) => {
+const keeperOf = ({ supervisor }: LaunchInput, host?: SupervisionHost) => {
   const { name, tools: _names, ...settings } = supervisor.agent;
-  return Agent(name, settings);
+  const base = Agent(name, { ...settings, ...(host && host.tools.length > 0 ? { tools: host.tools } : {}) });
+  return host?.boundTools ? { ...base, boundTools: host.boundTools } : base;
 };
 
 /** One look: the agent is told what is new, does what it finds needful, and says what it found. */
 const look = (host: SupervisionHost, launch: LaunchInput, isFirst: boolean) =>
   Effect.gen(function* () {
     const news = yield* host.news;
-    const ask = (prompt: string) =>
-      askAgent({
-        agent: keeperOf(launch),
-        prompt,
-        returns: LookAnswer,
-        tools: toolsFor(host, launch.supervisor),
-        standing: { folder: host.folder, goesOnFrom: launch.goesOnFrom },
-      });
+    const standing = { folder: host.folder, goesOnFrom: launch.goesOnFrom };
+    const agent = keeperOf(launch, host);
+    const ask = (prompt: string) => askWithTools(host, launch.supervisor, prompt).pipe(throughAgent({ agent, standing }));
     const putBack = yield* host.putBack;
     const { may = "fix" } = launch.supervisor;
     const prompt = [
@@ -71,12 +69,11 @@ const look = (host: SupervisionHost, launch: LaunchInput, isFirst: boolean) =>
       ...(may === "fix" && host.hasUnloaded() ? [UNLOADED] : []),
       isFirst ? briefing(launch, news, host.folder) : goingOn(news),
     ].join("\n\n");
-    const { value } = yield* ask(prompt).pipe(
+    const { found, again_in_minutes: againInMinutes } = yield* ask(prompt).pipe(
       // What it did is done, so it is not to do all of it again for want of a well-formed answer.
       Effect.catchIf(({ signature }) => signature === "answer_does_not_fit", () => ask(ONCE_MORE)),
     );
     putBack?.wasHeard();
-    const { found, again_in_minutes: againInMinutes } = value;
     return { until: news.until, found, ...(againInMinutes === undefined ? {} : { againInMinutes }) };
   });
 
