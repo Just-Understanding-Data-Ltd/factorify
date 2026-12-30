@@ -4,7 +4,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { definitionOf, importPluginFile, type PluginFile } from "@factorify/application/control-plane/worker";
 import { buildSanitizedOAuthEnv, quickCommand, runProcess } from "@factorify/provider-core/node";
-import type { AnyWorkflow, Tool } from "@factorify/sdk";
+import type { AnyWorkflow, BoundAgentTools, Tool } from "@factorify/sdk";
 import { workflowKey } from "@factorify/sdk/protocol";
 import { Effect, Option, Schema } from "effect";
 import { programEnvironment } from "../machine-share";
@@ -18,6 +18,8 @@ export interface SupervisedFactory {
   readonly folder: string;
   /** The agent's own tools, as the code in use has them. */
   readonly tools: () => ReadonlyArray<Tool>;
+  /** The agent's own `effect/ai` toolkit, as the code in use has it. */
+  readonly boundTools?: () => BoundAgentTools | undefined;
   /** Fails with why the code cannot be used as it is in the folder now. */
   readonly check: Effect.Effect<void, string>;
   /** Import the code as it is in the folder now, or fail with why that does not work. */
@@ -114,15 +116,24 @@ const forAPerson = (differs: string): string =>
 /** The code of one vertical, which all its factories share. */
 export const verticalCode = (
   file: PluginFile,
-  partsOf: (exported: object | undefined) => { readonly workflows: ReadonlyArray<AnyWorkflow>; readonly toolsOf: (factoryId: string) => ReadonlyArray<Tool> },
-): Effect.Effect<Omit<SupervisedFactory, "id" | "tools"> & { readonly toolsOf: (factoryId: string) => ReadonlyArray<Tool> }> =>
+  partsOf: (exported: object | undefined) => {
+    readonly workflows: ReadonlyArray<AnyWorkflow>;
+    readonly toolsOf: (factoryId: string) => ReadonlyArray<Tool>;
+    readonly boundToolsOf: (factoryId: string) => BoundAgentTools | undefined;
+  },
+): Effect.Effect<
+  Omit<SupervisedFactory, "id" | "tools" | "boundTools"> & {
+    readonly toolsOf: (factoryId: string) => ReadonlyArray<Tool>;
+    readonly boundToolsOf: (factoryId: string) => BoundAgentTools | undefined;
+  }
+> =>
   Effect.gen(function* () {
     // Modules go by their real place, also when the vertical is a link.
     const entryFile = realpathSync(file.entryFile);
     const folder = yield* folderOf(dirname(entryFile));
     const definition = definitionOf(file.exported);
     const inUse = partsOf(file.exported);
-    let { toolsOf } = inUse;
+    let { toolsOf, boundToolsOf } = inUse;
 
     const check = Effect.gen(function* () {
       let printed = "";
@@ -147,7 +158,7 @@ export const verticalCode = (
     const load = Effect.gen(function* () {
       const { exported, problem } = yield* importPluginFile({ ...file, entryFile }, freshAddress(entryFile, folder));
       if (problem !== undefined) return yield* Effect.fail(problem);
-      const { workflows, toolsOf: changed } = partsOf(exported);
+      const { workflows, toolsOf: changed, boundToolsOf: changedBound } = partsOf(exported);
       const has = new Set(workflows.map(workflowKey));
       const gone = inUse.workflows.map(workflowKey).filter((key) => !has.has(key));
       // This worker would go on with it until it is started again, and the runs that wait for it would then wait for ever.
@@ -156,8 +167,9 @@ export const verticalCode = (
         workflows,
         use: () => {
           toolsOf = changed;
+          boundToolsOf = changedBound;
         },
       };
     });
-    return { folder, check, load, toolsOf: (factoryId) => toolsOf(factoryId) };
+    return { folder, check, load, toolsOf: (factoryId) => toolsOf(factoryId), boundToolsOf: (factoryId) => boundToolsOf(factoryId) };
   });

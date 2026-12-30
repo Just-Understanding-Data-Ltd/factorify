@@ -100,9 +100,11 @@ export const foldersWithoutPlugin = (verticalsDir: string): ReadonlyArray<Pick<P
  * supervisor: each run here says which version it carries out.
  */
 const dataAlone = (key: string, value: object | string | number | boolean | null | undefined) =>
-  key === "previousWorkflows" || key === "supervisorTools" ? undefined : key === "workflow" && value instanceof Object && "name" in value && "version" in value
-    ? { name: value.name, version: value.version }
-    : value;
+  key === "previousWorkflows" || key === "supervisorTools" || key === "supervisorBoundTools"
+    ? undefined
+    : key === "workflow" && value instanceof Object && "name" in value && "version" in value
+      ? { name: value.name, version: value.version }
+      : value;
 
 /** What a vertical says as data, in JSON. It is all that the control plane has of it. */
 export const definitionOf = (exported: object | undefined): string => JSON.stringify(exported ?? null, dataAlone);

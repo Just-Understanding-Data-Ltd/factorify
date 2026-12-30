@@ -20,3 +20,15 @@ export const askedToFit = (schema: Schema.Top): string => `Answer only with JSON
 
 /** The first place in an answer that holds whole JSON, for a reader that tries one place only. The answer itself when there is none. */
 export const wholeJsonIn = (answer: string): string => jsonIn(answer).find((place) => Option.isSome(wholeJson(place))) ?? answer;
+
+/**
+ * The first JSON snippet in an answer that fits `schema`, so a bracketed footnote before the real object
+ * is skipped instead of failing decoding. Falls back to `wholeJsonIn` so structured-output errors still see
+ * what the model wrote.
+ */
+export const jsonFitting = (answer: string, schema: Schema.Top): string => {
+  const fits = Schema.is(Schema.toEncoded(schema));
+  return (
+    jsonIn(answer).find((place) => Option.match(wholeJson(place), { onNone: () => false, onSome: fits })) ?? wholeJsonIn(answer)
+  );
+};

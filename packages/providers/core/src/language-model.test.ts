@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Context, Effect, FileSystem, Schema, Stream } from "effect";
-import { AiError, LanguageModel, Tool, Toolkit } from "effect/ai";
+import { AiError, Chat, LanguageModel, Tool, Toolkit } from "effect/ai";
 import type { AgentProvider, TurnFailureReason, TurnRequest, TurnResult } from "./contract";
 import { turnFailure } from "./failure";
 import { languageModelOf, type ModelTurn, turnToolsOf } from "./language-model";
@@ -145,13 +145,95 @@ describe("an agent as a language model of effect/ai", () => {
     expect(asked).toHaveLength(0);
   }));
 
-  it.effect("refuses a toolkit in the request, and says how an agent is lent one", () => Effect.gen(function* () {
+  it.effect("refuses a toolkit whose handlers are not in the Effect context", () => Effect.gen(function* () {
     const { provider, asked } = saying("Hello there");
     const ask = LanguageModel.generateText({ prompt: "How much?", toolkit: Toolkit.make(LookUp), disableToolCallResolution: true });
     const error = yield* Effect.flip(through(provider, ask));
     expect(error.reason).toMatchObject({ _tag: "InvalidRequestError", parameter: "toolkit" });
-    expect(error.message).toContain("turnToolsOf");
+    expect(error.message).toContain("toLayer");
     expect(asked).toHaveLength(0);
+  }));
+
+  it.effect("runs a toolkit passed directly to generateText, generateObject, and Chat from Effect context", () => Effect.gen(function* () {
+    const calling = (inputs: Record<string, Schema.Json>, answer?: string) =>
+      agentThat(({ tools = [] }) =>
+        Effect.map(Effect.forEach(tools, (tool) => tool.call(inputs[tool.name] ?? {})), (answers) => ({ text: answer ?? JSON.stringify(answers) })),
+      );
+    const handlers = yield* Prices.toHandlers({
+      LookUp: ({ sku }) => Effect.map(Stock, (stock) => ({ sku, pence: stock[sku] ?? 0 })),
+      Order: ({ sku }) => Effect.fail(`${sku} is sold out`),
+    });
+
+    const textRun = calling({ LookUp: { sku: "A-1" }, Order: { sku: "A-1" } });
+    const textResponse = yield* through(
+      textRun.provider,
+      LanguageModel.generateText({ prompt: "How much?", toolkit: Prices }).pipe(Effect.provide(handlers), Effect.provideService(Stock, { "A-1": 250 })),
+    );
+    expect(textResponse.text).toBe(JSON.stringify([{ text: '{"sku":"A-1","pence":250}', isError: false }, { text: "A-1 is sold out", isError: true }]));
+    expect(textRun.last().tools?.map(({ name }) => name)).toEqual(["LookUp", "Order"]);
+
+    const oneOfRun = calling({ LookUp: { sku: "A-1" } }, '{"city":"Leeds","people":800000}');
+    const objectResponse = yield* through(
+      oneOfRun.provider,
+      LanguageModel.generateObject({ prompt: "Which city?", schema: City, toolkit: Prices, toolChoice: { oneOf: ["LookUp"] } }).pipe(
+        Effect.provide(handlers),
+        Effect.provideService(Stock, { "A-1": 250 }),
+      ),
+    );
+    expect(objectResponse.value).toEqual({ city: "Leeds", people: 800000 });
+    expect(oneOfRun.last().tools?.map(({ name }) => name)).toEqual(["LookUp"]);
+
+    const noneRun = calling({});
+    yield* through(
+      noneRun.provider,
+      LanguageModel.generateText({ prompt: "No tools", toolkit: Prices, toolChoice: "none" }).pipe(Effect.provide(handlers), Effect.provideService(Stock, { "A-1": 250 })),
+    );
+    expect(noneRun.last().tools).toBeUndefined();
+
+    const chatRun = calling({ LookUp: { sku: "A-1" } }, "It costs 250p");
+    const chatAsk = Effect.gen(function* () {
+      const chat = yield* Chat.empty;
+      const first = yield* chat.generateText({ prompt: "How much?", toolkit: Prices });
+      return first.text;
+    }).pipe(Effect.provide(handlers), Effect.provideService(Stock, { "A-1": 250 }));
+    const chatReply = yield* through(chatRun.provider, chatAsk);
+    expect(chatReply).toBe("It costs 250p");
+    expect(chatRun.last().tools?.map(({ name }) => name)).toEqual(["LookUp", "Order"]);
+  }));
+
+  it.effect("tells the agent when a tool crashes or interrupts, and releases scoped tool resources", () => Effect.gen(function* () {
+    const released: Array<string> = [];
+    const Crashes = Tool.make("crashes", { description: "Crashes", success: Schema.String });
+    const Stops = Tool.make("stops", { description: "Stops", success: Schema.String });
+    const Scoped = Tool.make("scoped", { description: "Scoped", success: Schema.String });
+    const Broken = Toolkit.make(Crashes, Stops, Scoped);
+    const handlers = yield* Broken.toHandlers({
+      crashes: () => Effect.die("Out of paper"),
+      stops: () => Effect.interrupt,
+      scoped: () =>
+        Effect.gen(function* () {
+          yield* Effect.addFinalizer(() => Effect.sync(() => void released.push("done")));
+          return "ok";
+        }).pipe(Effect.scoped),
+    });
+    const run = agentThat(({ tools = [] }) =>
+      Effect.map(Effect.forEach(tools, (tool) => tool.call({})), (answers) => ({ text: JSON.stringify(answers) })),
+    );
+    const response = yield* through(
+      run.provider,
+      LanguageModel.generateText({ prompt: "Run all", toolkit: Broken }).pipe(Effect.provide(handlers)),
+    );
+    const parsed = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Schema.Struct({ text: Schema.String, isError: Schema.Boolean }))))(response.text);
+    expect(parsed.map(({ isError }) => isError)).toEqual([true, true, false]);
+    expect(parsed[0]?.text).toContain("Out of paper");
+    expect(parsed[2]?.text).toBe("ok");
+    expect(released).toEqual(["done"]);
+  }));
+
+  it.effect("skips an unrelated bracketed footnote before the JSON object in generateObject", () => Effect.gen(function* () {
+    const { provider } = saying('See [1] for context:\n{"city":"Leeds","people":800000}');
+    const response = yield* through(provider, LanguageModel.generateObject({ prompt: "Name a city", schema: City }));
+    expect(response.value).toEqual({ city: "Leeds", people: 800000 });
   }));
 
   it.effect("lends an agent the tools of a toolkit of effect/ai, which it calls within its turn", () => Effect.gen(function* () {

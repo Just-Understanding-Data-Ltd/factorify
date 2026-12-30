@@ -1,7 +1,7 @@
 export { type GeneratedMedia, GeneratedMediaSchema } from "@factorify/media-core";
 export type { ReasoningLevel } from "@factorify/provider-core/model";
-export { Agent, agent, type AgentAnswer, type AgentOptions, type AgentQuestion, type AgentToAsk, type Answered, type AnswerSchema, askAgent } from "./agent";
-export { throughAgent } from "./agent-model";
+export { Agent, agent, type AgentAnswer, type AgentOptions, type AgentQuestion, type AgentToAsk, type Answered, type AnswerSchema, askAgent, type BoundAgentTools } from "./agent";
+export { agentModel, agentThread, throughAgent } from "./agent-model";
 export { ForReview, Needs, Reviewed, RunAs, Version } from "./annotations";
 export type { Setting, Settings } from "./arm-settings";
 export type { EffectDefinition, RunServices } from "./effect-definition";

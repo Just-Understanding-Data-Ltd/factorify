@@ -2,8 +2,10 @@
 import { type GeneratedMedia, GeneratedMediaSchema, type MediaAsk, mediaCapability, type MediaKind, mediaRequest, type NoOptions, providerOf } from "@factorify/media-core";
 import { jsonIn } from "@factorify/provider-core";
 import { Effect, Option, Schema, type Scope } from "effect";
+import { LanguageModel } from "effect/ai";
 import type { Activity } from "effect/workflow";
-import { type AgentQuestion, askAgent } from "./agent";
+import type { AgentQuestion } from "./agent";
+import { throughAgent } from "./agent-model";
 import { STANDS_FOR } from "./annotations";
 import type { StepFailed } from "./failure";
 import { type CommandRun, type FolderToStore, StepError } from "./journal";
@@ -98,7 +100,16 @@ export type JudgeOptions<E, Id extends string = never> = StepOptions &
 /** The work as a whole, by the score the judge gives it. */
 const overall = <E>(name: string, options: JudgedBy<GivenVerdict, E>, { passMark }: RunInfo) => {
   const given: StepHandler<string | GivenVerdict, E | StepError> =
-    options.handler ?? Effect.map(askAgent({ ...options, returns: GivenVerdict }), ({ value }) => value);
+    options.handler ??
+    Effect.map(
+      throughAgent(options)((who) =>
+        LanguageModel.generateObject({
+          prompt: typeof options.prompt === "function" ? options.prompt(who) : options.prompt,
+          schema: GivenVerdict,
+        }),
+      ),
+      ({ value }) => value,
+    );
   return given.pipe(
     Effect.catchCause(asStepError),
     Effect.flatMap((answer) => readVerdict(name, answer)),
@@ -110,9 +121,18 @@ const overall = <E>(name: string, options: JudgedBy<GivenVerdict, E>, { passMark
 const byCriterion = <E>(name: string, options: JudgedBy<GivenCriteria, E>, { rubric, passMark }: RunInfo) =>
   Effect.gen(function* () {
     const criteria = yield* readCriteria(rubric);
+    const suffix = `\n\n${criteriaPrompt(criteria)}`;
     const given: StepHandler<string | GivenCriteria, E | StepError> =
       options.handler ??
-      Effect.map(askAgent({ ...options, prompt: `${options.prompt}\n\n${criteriaPrompt(criteria)}`, returns: GivenCriteria }), ({ value }) => value);
+      Effect.map(
+        throughAgent(options)((who) =>
+          LanguageModel.generateObject({
+            prompt: `${typeof options.prompt === "function" ? options.prompt(who) : options.prompt}${suffix}`,
+            schema: GivenCriteria,
+          }),
+        ),
+        ({ value }) => value,
+      );
     const { criteria: results } = yield* Effect.flatMap(Effect.catchCause(given, asStepError), (answer) => readResults(name, answer));
     const misfit = misfitOf(criteria, results);
     return misfit === undefined ? verdictOf(criteria, results, passMark) : yield* noVerdict(`"${name}" must judge each criterion of the rubric once, but ${misfit}`);

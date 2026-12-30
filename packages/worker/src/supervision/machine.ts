@@ -141,6 +141,9 @@ export const supervisionHost = (factory: SupervisedFactory, client: Client, regi
     get tools() {
       return factory.tools();
     },
+    get boundTools() {
+      return factory.boundTools?.();
+    },
     news: asLaunch(client.readNews),
     lookAtRun,
     run: (text, minutes) => Effect.map(command(text, minutes), (ended) => ended.text),

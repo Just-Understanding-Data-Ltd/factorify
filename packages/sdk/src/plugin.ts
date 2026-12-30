@@ -1,5 +1,5 @@
 /** A vertical: the factories a deployment adds, each with its workflow, rubric and arms in one place. */
-import type { Agent } from "./agent";
+import { type Agent, agentToolNames, type BoundAgentTools } from "./agent";
 import { type AnyFactory, complete, type FactorySupervisor, type OutputType } from "./factory";
 import { type FactorifyVerticalPlugin, inWords, sharedId, type VerticalFactorySpec } from "./factory-settings";
 import type { AgentSchema } from "./settings";
@@ -25,8 +25,10 @@ export interface VerticalPlugin extends Omit<FactorifyVerticalPlugin, "factories
       readonly agents: ReadonlyArray<typeof AgentSchema.Type>;
       /** For workers only: the control plane knows a run's version from the run. */
       readonly previousWorkflows?: ReadonlyArray<AnyWorkflow>;
-      /** For workers only: the tools of the supervisor's own agent. */
+      /** For workers only: the tools of the supervisor's own agent (legacy). */
       readonly supervisorTools?: ReadonlyArray<Tool>;
+      /** For workers only: the `effect/ai` toolkit of the supervisor's own agent. */
+      readonly supervisorBoundTools?: ReadonlyArray<BoundAgentTools>;
     }
   >;
 }
@@ -39,11 +41,16 @@ export const whatItShares = (factory: AnyFactory): string | undefined => sharing
 const called = ({ name, arms }: AnyFactory): string => `"${name}" (arms: ${arms.map(({ slug }) => slug).join(", ") || "none"})`;
 
 /** An agent as data: its tools are code, so only their names. */
-const listedAgent = ({ tools, ...agent }: Agent) => ({ ...agent, ...(tools ? { tools: tools.map(({ name }) => name) } : {}) });
+const listedAgent = (agent: Agent) => {
+  const { tools: _legacy, boundTools: _bound, ...rest } = agent;
+  const names = agentToolNames(agent);
+  return { ...rest, ...(names.length > 0 ? { tools: names } : {}) };
+};
 
 const supervised = ({ agent, ...settings }: FactorySupervisor) => ({
   supervisor: { ...settings, agent: listedAgent(agent) },
   ...(agent.tools && agent.tools.length > 0 ? { supervisorTools: agent.tools } : {}),
+  ...(agent.boundTools && agent.boundTools.names.length > 0 ? { supervisorBoundTools: [agent.boundTools] } : {}),
 });
 
 /** The vertical's default export. */

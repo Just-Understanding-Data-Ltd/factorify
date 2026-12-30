@@ -1,7 +1,8 @@
 /** Agents: who answers a question, what is asked, and how the answer comes back as a typed value. */
-import { Effect, Predicate, Result, Schema, SchemaIssue, SchemaTransformation } from "effect";
+import { Context, Effect, Predicate, Result, Schema, SchemaIssue, SchemaTransformation, type Scope } from "effect";
+import type { Tool as AiTool, Toolkit } from "effect/ai";
 import { isRateLimitSignature } from "@factorify/media-core";
-import { askedToFit, jsonIn } from "@factorify/provider-core";
+import { askedToFit, checkTurnTools, jsonIn, type TurnTool, turnToolsOf } from "@factorify/provider-core";
 import { acceptedBy, jsonSchemaOf } from "./accepted-value";
 import { type AgentReply, type StandingConversation, StepError, type StepTools } from "./journal";
 import { makeStep, type StepOptions } from "./make-step";
@@ -10,15 +11,80 @@ import { StepContext } from "./runtime";
 import { agentCapability, choiceOf, choose, type Chosen, type NamedAgent, settled, type Whom, type WrittenSettings } from "./settings";
 import { lendTools, type Tool } from "./tool";
 
+/** Tools bound to an Agent, from an `effect/ai` Toolkit + handlers. Pure names for listings, lent on each turn. */
+export interface BoundAgentTools {
+  readonly names: ReadonlyArray<string>;
+  readonly lend: Effect.Effect<ReadonlyArray<TurnTool>, StepError, StepContext>;
+}
+
 /** An agent with a name, which any step can ask and an arm can set differently. */
 export interface Agent<Name extends string = string> extends NamedAgent<Name> {
-  /** Functions it may call, whatever an arm sets. */
+  /** @deprecated Use `toolkit` + `handlers` from `effect/ai` instead. */
   readonly tools?: ReadonlyArray<Tool>;
+  /** Functions from `effect/ai` that it may call, whatever an arm sets. */
+  readonly boundTools?: BoundAgentTools;
 }
-export const Agent = <const Name extends string>(
+
+type WithAgentToolkit<Tools extends Record<string, AiTool.Any>> =
+  | { readonly toolkit?: undefined; readonly handlers?: undefined }
+  | {
+      /** A `Toolkit` of `effect/ai` that this agent may call on every turn, whatever an arm sets. */
+      readonly toolkit: Toolkit.Toolkit<Tools>;
+      /** Handlers for `toolkit`. They may use `StepContext` and `Scope`. */
+      readonly handlers: Toolkit.HandlersFrom<Tools> &
+        (Exclude<AiTool.HandlerServices<Tools[keyof Tools]>, StepContext | Scope.Scope> extends never ? object : never);
+    };
+
+const bindToolkit = <Tools extends Record<string, AiTool.Any>>(
+  toolkit: Toolkit.Toolkit<Tools>,
+  handlers: Toolkit.HandlersFrom<Tools>,
+): BoundAgentTools => {
+  const allTools = Object.values(toolkit.tools);
+  return {
+    names: Object.keys(toolkit.tools),
+    lend: Effect.gen(function* () {
+      yield* Effect.mapError(
+        Effect.fromResult(checkTurnTools(allTools)),
+        ({ description }) => new StepError({ signature: "tool_malformed", message: description }),
+      );
+      const stepContext = yield* Effect.context<StepContext>();
+      const handlerContext = yield* toolkit.toHandlers(handlers).pipe(Effect.provideContext(stepContext));
+      const resolved = yield* Effect.provideContext(toolkit, handlerContext);
+      const merged = Context.makeUnsafe<AiTool.HandlerServices<Tools[keyof Tools]>>(Context.merge(stepContext, handlerContext).mapUnsafe);
+      return yield* Effect.provideContext(turnToolsOf(resolved), merged);
+    }),
+  };
+};
+
+export const Agent = <const Name extends string, Tools extends Record<string, AiTool.Any> = Record<never, never>>(
   name: Name,
-  { tools, ...settings }: WrittenSettings & { readonly tools?: ReadonlyArray<Tool> } = {},
-): Agent<Name> => ({ ...settled(settings), ...(tools ? { tools } : {}), name });
+  options: WrittenSettings & {
+    /** @deprecated Use `toolkit` + `handlers` from `effect/ai` instead. */
+    readonly tools?: ReadonlyArray<Tool>;
+  } & WithAgentToolkit<Tools> = {},
+): Agent<Name> => {
+  const { tools, toolkit, handlers, ...settings } = options;
+  const boundTools = toolkit !== undefined && handlers !== undefined ? bindToolkit(toolkit, handlers) : undefined;
+  return { ...settled(settings), ...(tools ? { tools } : {}), ...(boundTools ? { boundTools } : {}), name };
+};
+
+/** The names of every tool attached to an agent (from either `toolkit` or legacy `tools`). */
+export const agentToolNames = (agent: Agent): ReadonlyArray<string> => [
+  ...(agent.tools?.map(({ name }) => name) ?? []),
+  ...(agent.boundTools?.names ?? []),
+];
+
+/** Lend every tool attached to an agent, ready for a turn. */
+export const lendAgentTools = (agent: Agent | undefined): Effect.Effect<ReadonlyArray<TurnTool>, StepError, StepContext> =>
+  Effect.gen(function* () {
+    if (agent === undefined) return [];
+    const legacy = agent.tools && agent.tools.length > 0 ? yield* lendTools(agent.tools) : [];
+    const modern = agent.boundTools ? yield* agent.boundTools.lend : [];
+    const combined = [...legacy, ...modern];
+    const twice = combined.find(({ name }, place) => combined.findIndex((other) => other.name === name) !== place);
+    if (twice) return yield* new StepError({ signature: "tool_malformed", message: `The agent is given two tools named "${twice.name}"` });
+    return combined;
+  });
 
 /** A schema for an agent's answer. */
 export type AnswerSchema = Schema.Top & { readonly DecodingServices: never; readonly EncodingServices: never };
@@ -124,11 +190,11 @@ const isElsewhere = ({ needs = [] }: StepError): boolean => needs.length > 0;
  * could answer, the step fails as the one it was meant for did, so that it waits for its room. One that is to stop at
  * its reserve is not asked at all.
  */
-const askInTurn = <A, R>(
+export const askInTurn = <A, E, R>(
   { choice, fallbacks = [], standsInFor: before }: Chosen,
   { isAtReserve, stopsAtReserve }: Pick<StepTools, "isAtReserve" | "stopsAtReserve">,
-  ask: (who: AgentChoice, more: Pick<AgentThread, "fallbacks" | "standsInFor">, isTakingOver: boolean) => Effect.Effect<A, StepError, R>,
-): Effect.Effect<A, StepError, R> =>
+  ask: (who: AgentChoice, more: Pick<AgentThread, "fallbacks" | "standsInFor">, isTakingOver: boolean) => Effect.Effect<A, E | StepError, R>,
+): Effect.Effect<A, E | StepError, R> =>
   Effect.gen(function* () {
     const { agent, ...meant } = choice;
     const all = [meant, ...fallbacks];
@@ -150,6 +216,7 @@ const askInTurn = <A, R>(
       );
       if (Result.isSuccess(asked)) return asked.success;
       const { failure } = asked;
+      if (!Schema.is(StepError)(failure)) return yield* Effect.fail(failure);
       if (!couldNotBegin(failure) && !(isFallback && isElsewhere(failure))) return yield* failure;
       first ??= failure;
       if (!isFallback) meantFailure ??= failure;
@@ -161,50 +228,89 @@ const askInTurn = <A, R>(
     return yield* meantFailure ?? first ?? Effect.die("Nobody was asked");
   });
 
+/** Merge two lists of `TurnTool`s, refusing duplicates before asking the agent. */
+export const mergeTurnTools = (
+  first: ReadonlyArray<TurnTool>,
+  second: ReadonlyArray<TurnTool>,
+): Effect.Effect<ReadonlyArray<TurnTool>, StepError> => {
+  const combined = [...first, ...second];
+  const twice = combined.find(({ name }, place) => combined.findIndex((other) => other.name === name) !== place);
+  return twice
+    ? Effect.fail(new StepError({ signature: "tool_malformed", message: `The agent is given two tools named "${twice.name}"` }))
+    : Effect.succeed(combined);
+};
+
+/** One provider attempt of a question, once `who` has been chosen by `askInTurn`. */
+export const askChosen = ({
+  options,
+  who,
+  more,
+  isTakingOver,
+  instructions,
+  fits,
+  extraTools = [],
+}: {
+  readonly options: AgentQuestion;
+  readonly who: AgentChoice;
+  readonly more: Pick<AgentThread, "fallbacks" | "standsInFor">;
+  readonly isTakingOver: boolean;
+  readonly instructions?: string | undefined;
+  readonly fits?: Schema.Top | undefined;
+  readonly extraTools?: ReadonlyArray<TurnTool> | undefined;
+}): Effect.Effect<AgentReply, StepError, StepContext> =>
+  StepContext.use(({ feedback, startedBefore, tools }) =>
+    Effect.gen(function* () {
+      const { prompt, thread, standing, timeoutSec } = options;
+      const accepted = fits && acceptedBy(fits);
+      const previous = feedback?.previous == null ? undefined : answerIn(feedback.previous);
+      const agentLent = yield* lendAgentTools(options.agent);
+      const ownTools = typeof options.tools === "function" ? options.tools(who) : (options.tools ?? []);
+      const ownLent = ownTools.length > 0 ? yield* lendTools(ownTools) : [];
+      const lent = yield* mergeTurnTools(yield* mergeTurnTools(agentLent, ownLent), extraTools);
+      const { text, thread: answered } = yield* tools.askAgent({
+        ...who,
+        ...(more.standsInFor ? { standsInFor: more.standsInFor } : {}),
+        prompt: [
+          ...(instructions ? [instructions] : []),
+          typeof prompt === "function" ? prompt(who) : prompt,
+          ...(previous ? [`Your previous version:\n${asText(previous)}`] : []),
+          ...(feedback ? sentBackWith(feedback) : []),
+          // The one before may have come some way until its room was used up.
+          ...(startedBefore || isTakingOver ? [CUT_OFF] : []),
+          ...(fits ? [askedToFit(fits)] : []),
+        ].join("\n\n"),
+        ...(startedBefore || isTakingOver ? { cutOff: CUT_OFF } : {}),
+        ...(thread ? { thread } : {}),
+        ...(standing ? { standing } : {}),
+        ...(timeoutSec === undefined ? {} : { timeoutSec }),
+        ...(lent.length > 0 ? { tools: lent } : {}),
+        ...(accepted ? { answerSchema: jsonSchemaOf(accepted) } : {}),
+      });
+      return { text, thread: { ...answered, ...more } };
+    }),
+  );
+
 /**
  * What is said to a question by whoever answers it: the agent it was meant for, or a fallback. `fits` is the shape
  * that the answer is to have, which the agent is told and held to. Whoever asked checks the answer.
  */
-export const replyTo = (options: AgentQuestion, fits?: Schema.Top): Effect.Effect<AgentReply, StepError, StepContext> =>
-  StepContext.use(({ arm, feedback, startedBefore, tools }) =>
+export const replyTo = (
+  options: AgentQuestion,
+  fits?: Schema.Top,
+  extraTools: ReadonlyArray<TurnTool> = [],
+): Effect.Effect<AgentReply, StepError, StepContext> =>
+  StepContext.use(({ arm, tools }) =>
     Effect.gen(function* () {
-      const { prompt, thread, standing, timeoutSec } = options;
       const chosen = yield* Effect.fromResult(Result.mapError(choose(arm, options), (message) => new StepError({ signature: "arm_malformed", message })));
-      const { instructions } = chosen;
-      const accepted = fits && acceptedBy(fits);
-      const previous = feedback?.previous == null ? undefined : answerIn(feedback.previous);
-      return yield* askInTurn(standing ? { ...chosen, fallbacks: [] } : chosen, tools, (who, more, isTakingOver) =>
-        Effect.gen(function* () {
-          const ownTools = typeof options.tools === "function" ? options.tools(who) : (options.tools ?? []);
-          const lent = yield* lendTools([...(options.agent?.tools ?? []), ...ownTools]);
-          const { text, thread: answered } = yield* tools.askAgent({
-            ...who,
-            ...(more.standsInFor ? { standsInFor: more.standsInFor } : {}),
-            prompt: [
-              ...(instructions ? [instructions] : []),
-              typeof prompt === "function" ? prompt(who) : prompt,
-              ...(previous ? [`Your previous version:\n${asText(previous)}`] : []),
-              ...(feedback ? sentBackWith(feedback) : []),
-              // The one before may have come some way until its room was used up.
-              ...(startedBefore || isTakingOver ? [CUT_OFF] : []),
-              ...(fits ? [askedToFit(fits)] : []),
-            ].join("\n\n"),
-            ...(startedBefore || isTakingOver ? { cutOff: CUT_OFF } : {}),
-            ...(thread ? { thread } : {}),
-            ...(standing ? { standing } : {}),
-            ...(timeoutSec === undefined ? {} : { timeoutSec }),
-            ...(lent.length > 0 ? { tools: lent } : {}),
-            ...(accepted ? { answerSchema: jsonSchemaOf(accepted) } : {}),
-          });
-          return { text, thread: { ...answered, ...more } };
-        }),
+      return yield* askInTurn(options.standing ? { ...chosen, fallbacks: [] } : chosen, tools, (who, more, isTakingOver) =>
+        askChosen({ options, who, more, isTakingOver, instructions: chosen.instructions, fits, extraTools }),
       );
     }),
   );
 
 /**
- * Ask an agent from inside a step that also does other work. A step that only asks an agent is `agent`.
- * List the agent in the step's `needs`, so that it goes to a worker that has it.
+ * @deprecated Use `LanguageModel.generateText` or `LanguageModel.generateObject` from `effect/ai` with `throughAgent` or `agentModel`.
+ * Ask an agent from inside a step that also does other work.
  */
 export const askAgent = <S extends AnswerSchema = never>(options: AgentOptions<S>): Effect.Effect<AgentAnswer<Answered<S>>, StepError, StepContext> => {
   const { returns } = options;
@@ -217,10 +323,8 @@ export const askAgent = <S extends AnswerSchema = never>(options: AgentOptions<S
 };
 
 /**
- * A step that asks an agent. It answers with `value`, which is text unless `returns` gives its shape, and
- * with the `thread` that a later step can carry on. An answer that does not fit its shape is tried again.
- *
- * When the run was sent back to this step, the note and the previous version follow the prompt.
+ * @deprecated Use `Activity.make` / `step` with `LanguageModel` from `effect/ai` and `throughAgent` or `agentModel`.
+ * A step that asks an agent.
  */
 export const agent = <S extends AnswerSchema = never>(name: string, options: AgentOptions<S> & StepOptions) =>
   makeStep(name, { success: answerWith<S>(options.returns), needs: options.needs, timeout: options.timeout, asks: options }, askAgent<S>(options));

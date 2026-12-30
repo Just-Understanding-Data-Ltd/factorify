@@ -1,7 +1,9 @@
 /** What `step`, `agent` and `judge` make: an Activity of `effect/workflow`, so whatever that has for one works on them too. */
 import { Cause, Context, type Duration, Effect, Schedule, type Schema } from "effect";
+import { AiError } from "effect/ai";
 import { Activity } from "effect/workflow";
 import type { Agent } from "./agent";
+import { stepErrorOf } from "./agent-model";
 import { Asks, Needs, Timeout } from "./annotations";
 import { describeFailure, isNeedy, isRetryable, StepFailed } from "./failure";
 import { StepError } from "./journal";
@@ -25,6 +27,16 @@ export interface StepOptions {
 
 /** What is told of any failure of a handler, and what the platform is to do about it. */
 const toldOf = <E>(cause: Cause.Cause<E>) => {
+  const aiError = cause.reasons.find((reason) => Cause.isFailReason(reason) && AiError.isAiError(reason.error));
+  if (aiError !== undefined && Cause.isFailReason(aiError) && AiError.isAiError(aiError.error)) {
+    const mapped = stepErrorOf(aiError.error);
+    return {
+      signature: mapped.signature,
+      message: mapped.message,
+      ...(mapped.retryable === undefined ? {} : { retryable: mapped.retryable }),
+      ...(mapped.needs === undefined ? {} : { needs: mapped.needs }),
+    };
+  }
   const retryable = cause.reasons.some((reason) => Cause.isFailReason(reason) && isRetryable(reason.error));
   const needs = cause.reasons.flatMap((reason) => (Cause.isFailReason(reason) && isNeedy(reason.error) ? reason.error.needs : []));
   return { ...describeFailure(cause), ...(retryable ? { retryable } : {}), ...(needs.length > 0 ? { needs } : {}) };
