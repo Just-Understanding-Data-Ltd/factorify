@@ -87,7 +87,7 @@ invariants:
     subsystem: journal
     test_ref: packages/sdk/src/mistakes.test.ts
   - id: INV-WF-005
-    rule: "When a step finishes, the control plane shall save its outcome, cost, score, blockers and file in one transaction, and shall refuse a value of more than 262,144 characters of JSON."
+    rule: "When a step finishes, the control plane shall save its outcome, cost, score, blockers and file in one transaction, and shall refuse a value of more than 1,048,576 characters of JSON."
     enforcement: integration_test
     subsystem: journal
     test_ref: packages/application/src/workflows/run-workflow/run-workflow.test.ts
