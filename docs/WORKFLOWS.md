@@ -123,7 +123,7 @@ const lines = yield* Activity.make({
 ```
 
 - **`name`** is unique in a run. In a loop, number it: `draft-1`, `draft-2`.
-- **`success`** is the schema of the value. Put anything over 262,144 characters in a [file](#files).
+- **`success`** is the schema of the value. Put anything over 1,048,576 characters in a [file](#files).
 - **`error`** is what `execute` may fail with. `command`, `askAgent` and `publishFile` fail with a `StepError`. Add your own as `Schema.Union([StepError, SoldOut])`, and catch it by its tag. `Effect.catchCause(asStepError)` makes a `StepError` of any failure. What the platform fails it with, such as `worker_lost`, is a `StepError` too, and fails the run when `error` leaves that out.
 - **`Needs`** names the [worker queues](SETTINGS.md#worker-queues) the activity takes room in, and the [agents](#agents) it asks. A run goes to a worker that has them.
 - **`execute`** is any Effect. `command(["ffmpeg", "-i", "in.mp4", "out.mp4"])` runs a program and answers with what it printed, and `publishFile("out.mp4")` publishes a file, and `storeFolder({ folder, as, thenRemove })` keeps a [folder of the machine](#folders-of-the-machine) in the bucket. In your own, `StepContext` gives `tools`, `addCost`, `feedback`, `idempotencyKey` and `startedBefore`. A function that is used outside a layer as well gets them with `inStep(work)`.

@@ -8,7 +8,7 @@ import { memoryNotes, tinyFile } from "@factorify/media-core/testing";
 import { fakeClaude as putClaude } from "@factorify/provider-testing";
 import { agent, workflow } from "@factorify/sdk";
 import { runWorkflow } from "@factorify/sdk/engine";
-import type { OpenRun, RunSpendLimit } from "@factorify/sdk/protocol";
+import { MAX_ENTRY_VALUE_CHARS, type OpenRun, type RunSpendLimit } from "@factorify/sdk/protocol";
 import { memoryRun } from "@factorify/sdk/testing";
 import { failureOf, fakeR2Config, interceptFetch, must, openFakeR2, run, tempDir } from "@factorify/testing/testing";
 import { Effect, Exit, Fiber, Schema, Scope } from "effect";
@@ -1104,7 +1104,7 @@ describe("running a command", () => {
   it.effect("counts what it spent also when it printed too much to keep", () => Effect.gen(function* () {
     const { step, costs } = yield* claimed();
     const { runCommand } = yield* step("voice");
-    const talkative = runCommand({ command: node(`process.stdout.write(JSON.stringify({costMillicents:250,providerId:"voice",words:"a".repeat(400000)}))`) });
+    const talkative = runCommand({ command: node(`process.stdout.write(JSON.stringify({costMillicents:250,providerId:"voice",words:"a".repeat(${MAX_ENTRY_VALUE_CHARS + 1})}))`) });
     expect(yield* Effect.flip(talkative)).toMatchObject({ signature: "output_too_long" });
     expect(costs).toEqual([["voice", 250, "voice"]]);
   }));

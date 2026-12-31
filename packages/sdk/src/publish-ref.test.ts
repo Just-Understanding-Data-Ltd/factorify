@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import { type PublishedRef, publishRef, step, StepError, workflow } from "./index";
+import { MAX_ENTRY_VALUE_CHARS } from "./protocol";
 import { testWorkflow } from "./testing";
 
 const ARTICLE: PublishedRef = { system: "cms", kind: "article", externalId: "art-42", publishedAt: "2026-06-01T12:00:00.000Z" };
@@ -77,7 +78,7 @@ describe("publishRef in SDK steps", () => {
     const test = yield* publishing([ARTICLE], new StepError({ signature: "boom", message: "failed after publishing" }));
     expect(test.entries()[0]).toMatchObject({ outcome: { ok: false, error: { signature: "boom" } } });
     expect(test.entries()[0]?.refs).toBeUndefined();
-    const tooLarge = yield* publishing([ARTICLE], Effect.succeed("x".repeat(300_000)));
+    const tooLarge = yield* publishing([ARTICLE], Effect.succeed("x".repeat(MAX_ENTRY_VALUE_CHARS)));
     expect(tooLarge.entries()[0]).toMatchObject({ outcome: { ok: false, error: { signature: "value_too_large" } } });
     expect(tooLarge.entries()[0]?.refs).toBeUndefined();
   }));
