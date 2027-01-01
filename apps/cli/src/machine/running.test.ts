@@ -158,7 +158,7 @@ describe("restarting a service", () => {
       },
     );
     const manager = must(serviceManager(machine), "a service manager");
-    return (one: KnownService, running: Running | undefined, version: string) => attempt(bringUp(machine, manager, one, running, version, manager.restart(one.id)));
+    return (one: KnownService, running: Running | undefined, version: string) => attempt(bringUp(machine, manager, { service: one, running, version }, manager.restart(one.id)));
   };
 
   it("waits until the control plane answers with the new version", async () => {

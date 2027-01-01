@@ -2,8 +2,7 @@
 import { Cause, Context, type Duration, Effect, Schedule, type Schema } from "effect";
 import { AiError } from "effect/ai";
 import { Activity } from "effect/workflow";
-import type { Agent } from "./agent";
-import { stepErrorOf } from "./agent-model";
+import { type Agent, stepErrorOf } from "./agent-types";
 import { Asks, Needs, Timeout } from "./annotations";
 import { describeFailure, isNeedy, isRetryable, StepFailed } from "./failure";
 import { StepError } from "./journal";

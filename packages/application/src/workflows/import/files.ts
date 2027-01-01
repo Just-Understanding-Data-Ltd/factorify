@@ -47,9 +47,83 @@ const freeBytes = (folder: string): number => {
 /** The bucket that an address in R2 names. */
 const bucketOf = (uri: string): string | undefined => /^r2:\/\/([^/]+)\//.exec(uri)?.[1];
 
+interface ScanContext {
+  readonly dbs: Databases;
+  readonly folder: string;
+  readonly artifactsRoot: string;
+  readonly r2Bucket: string | undefined;
+  readonly copy: Array<FileToCopy>;
+  readonly here: Array<FileToCopy>;
+  readonly clashes: Array<string>;
+  readonly there: Set<string>;
+}
+
+const classifyPublishedEntry = (
+  ctx: ScanContext,
+  run: { readonly taken: boolean },
+  relPath: string,
+): void => {
+  const file = publishedFileAt(relPath);
+  if (!file) return;
+  const path = publishedPath(file);
+  ctx.there.add(path);
+  const found: FileToCopy = {
+    path,
+    bytes: sizeOf(join(ctx.folder, path)) ?? 0,
+    recorded: recordsOfPublished(ctx.dbs.from, file).named.map(({ sha256 }) => sha256),
+  };
+  const ours = sizeOf(join(ctx.artifactsRoot, path));
+  if (ours === undefined) {
+    // One of a run that is here may have moved to R2 since.
+    const alreadyInR2 = !run.taken && ctx.r2Bucket !== undefined && recordsOfPublished(ctx.dbs.to, file).named.some(({ uri }) => bucketOf(uri) === ctx.r2Bucket);
+    if (!alreadyInR2) ctx.copy.push(found);
+    return;
+  }
+  if (!run.taken) return;
+  if (ours === found.bytes) ctx.here.push(found);
+  else ctx.clashes.push(path);
+};
+
+const scanRunPublishedFiles = (
+  ctx: ScanContext,
+  runId: string,
+  run: { readonly taken: boolean; readonly attempts: number },
+): void => {
+  for (const within of foldersIn(join(ctx.folder, runId)).filter(isPublishedFolder)) {
+    // A run that is here may have gone on here, and an attempt that it has yet to make is none of the other's.
+    if (!run.taken && Number(within.replace("attempt-", "")) > run.attempts) continue;
+    for (const entry of entriesIn(join(ctx.folder, runId, within))) {
+      if (entry.isFile()) classifyPublishedEntry(ctx, run, `${runId}/${within}/${entry.name}`);
+    }
+  }
+};
+
+const collectUnreachableArtifacts = (
+  dbs: Databases,
+  runs: SortedRuns["runs"],
+  opts: { readonly artifactsRoot: string; readonly r2Bucket: string | undefined; readonly there: ReadonlySet<string> },
+) => {
+  const missing = new Set<string>();
+  const inOtherBuckets = new Set<string>();
+  for (const batch of readStoredRows(dbs.from, controlPlaneSchema.artifacts)) {
+    for (const { run_id, uri } of batch) {
+      if (typeof uri !== "string" || !runs.get(String(run_id))?.taken) continue;
+      const bucket = bucketOf(uri);
+      const isExpectedLocation = bucket === undefined ? !uri.startsWith("file://") : bucket === opts.r2Bucket;
+      if (isExpectedLocation) continue;
+      const file = publishedFileAt(uri);
+      const path = file ? publishedPath(file) : uri;
+      if (opts.there.has(path) || (file && existsSync(join(opts.artifactsRoot, path)))) continue;
+      if (bucket === undefined) missing.add(path);
+      else inOtherBuckets.add(uri);
+    }
+  }
+  return { missing: [...missing], inOtherBuckets: [...inOtherBuckets] };
+};
+
 /** `folder` is the other's artifacts folder, or a copy of it. Without one, the files that runs name are missing unless they are here. */
 export const planFiles = (
-  { from, to }: Databases,
+  dbs: Databases,
   { runs }: SortedRuns,
   { folder, artifactsRoot, r2Bucket }: { readonly folder: string | undefined; readonly artifactsRoot: string; readonly r2Bucket: string | undefined },
 ): Effect.Effect<FilePlan, ControlPlaneError> =>
@@ -58,46 +132,25 @@ export const planFiles = (
     const here: Array<FileToCopy> = [];
     const clashes: Array<string> = [];
     const there = new Set<string>();
-    for (const runId of folder === undefined ? [] : foldersIn(folder)) {
-      const run = runs.get(runId);
-      if (folder === undefined || run === undefined) continue;
-      for (const within of foldersIn(join(folder, runId)).filter(isPublishedFolder)) {
-        // A run that is here may have gone on here, and an attempt that it has yet to make is none of the other's.
-        if (!run.taken && Number(within.replace("attempt-", "")) > run.attempts) continue;
-        for (const entry of entriesIn(join(folder, runId, within))) {
-          const file = entry.isFile() ? publishedFileAt(`${runId}/${within}/${entry.name}`) : undefined;
-          if (!file) continue;
-          const path = publishedPath(file);
-          there.add(path);
-          const found = { path, bytes: sizeOf(join(folder, path)) ?? 0, recorded: recordsOfPublished(from, file).named.map(({ sha256 }) => sha256) };
-          const ours = sizeOf(join(artifactsRoot, path));
-          if (ours === undefined) {
-            // One of a run that is here may have moved to R2 since.
-            if (run.taken || r2Bucket === undefined || !recordsOfPublished(to, file).named.some(({ uri }) => bucketOf(uri) === r2Bucket)) copy.push(found);
-          } else if (run.taken) {
-            if (ours === found.bytes) here.push(found);
-            else clashes.push(path);
-          }
-        }
+
+    if (folder !== undefined) {
+      const ctx: ScanContext = { dbs, folder, artifactsRoot, r2Bucket, copy, here, clashes, there };
+      for (const runId of foldersIn(folder)) {
+        const run = runs.get(runId);
+        if (run !== undefined) scanRunPublishedFiles(ctx, runId, run);
       }
     }
 
-    const missing = new Set<string>();
-    const inOtherBuckets = new Set<string>();
-    for (const batch of readStoredRows(from, controlPlaneSchema.artifacts)) {
-      for (const { run_id, uri } of batch) {
-        if (typeof uri !== "string" || !runs.get(String(run_id))?.taken) continue;
-        const bucket = bucketOf(uri);
-        if (bucket === undefined ? !uri.startsWith("file://") : bucket === r2Bucket) continue;
-        const file = publishedFileAt(uri);
-        const path = file ? publishedPath(file) : uri;
-        if (there.has(path) || (file && existsSync(join(artifactsRoot, path)))) continue;
-        if (bucket === undefined) missing.add(path);
-        else inOtherBuckets.add(uri);
-      }
-    }
+    const { missing, inOtherBuckets } = collectUnreachableArtifacts(dbs, runs, { artifactsRoot, r2Bucket, there });
     const bytes = copy.reduce((sum, file) => sum + file.bytes, 0);
-    return { copy, here, clashes, missing: [...missing], inOtherBuckets: [...inOtherBuckets], bytesShort: bytes === 0 ? 0 : Math.max(0, bytes - freeBytes(artifactsRoot)) };
+    return {
+      copy,
+      here,
+      clashes,
+      missing,
+      inOtherBuckets,
+      bytesShort: bytes === 0 ? 0 : Math.max(0, bytes - freeBytes(artifactsRoot)),
+    };
   });
 
 /** Copies the files, and checks those that are here. What was copied before a failure stays, and need not be copied again. */

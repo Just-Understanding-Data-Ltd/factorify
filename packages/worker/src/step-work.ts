@@ -18,6 +18,7 @@ import { type AgentChoice, type AgentThread, type Artifact, MAX_ENTRY_VALUE_CHAR
 import { choiceOf } from "@factorify/sdk/settings";
 import { Effect, identity, Option, Schema } from "effect";
 import { runAgentTurn } from "./agent-bridge";
+import type { RegisteredProvider } from "./agent-turn-stream";
 import { answerOf, FACTORY_QUESTION, isAtHand, joined, nativeIdOf, providerIdOf, waitingFor, withoutFailedTurns } from "./agent-threads";
 import { type AgentMessage, type ClaimedRun, type ControlPlaneClient, type Conversations, isTransient, outcomeRetries, patiently, WorkerClientError } from "./client";
 import { programEnvironment } from "./machine-share";
@@ -108,6 +109,153 @@ const ofEarlierRuns = (client: ControlPlaneClient, goesOnFrom: string | undefine
     return joined(yield* ofEarlierRuns(client, before, left), found, MAX_STANDING_CHARS);
   });
 
+const unavailable = (doing: string) => (err: WorkerClientError) =>
+  failed({ retryable: isTransient(err), errorSignature: "agent_session_unavailable", errorMessage: `Could not ${doing}: ${err.message}` });
+
+const messageKeyOf = ({ session_id, turn_index }: AgentMessage): string => `${session_id}#${turn_index}`;
+
+const resolveAgentProvider = (
+  client: ControlPlaneClient,
+  providerId: string,
+  stageId: string,
+): Effect.Effect<RegisteredProvider | Work<AgentAnswer>> =>
+  Effect.gen(function* () {
+    const builtIn = providerById(providerId);
+    if (builtIn !== undefined) return builtIn;
+    const instance = yield* patiently(client.resolveProviderCredential(providerId)).pipe(Effect.result);
+    if (instance._tag === "Failure") return unavailable(`look up the agent "${providerId}"`)(instance.failure);
+    const provider = providerForProtocol(instance.success.protocol ?? "");
+    if (provider !== undefined) return provider;
+    return failed({ errorSignature: "unknown_agent_provider", errorMessage: `"${stageId}" names the agent "${providerId}", which this worker does not have` });
+  });
+
+type ConversationPlan =
+  | {
+      readonly _tag: "operator";
+      readonly sessionId: string;
+      readonly operatorMessage: AgentMessage;
+      readonly earlier: ReadonlyArray<AgentMessage>;
+    }
+  | {
+      readonly _tag: "factory";
+      readonly sessionId: string;
+      readonly nativeId: string | undefined;
+      readonly goesOn: boolean;
+      readonly isCopy: boolean;
+      readonly atHand: boolean;
+      readonly parentOfStanding: string | undefined;
+    };
+
+/** Decide whether this question answers a waiting operator message or starts/continues a factory conversation. */
+const planConversation = (input: {
+  readonly conversations: Conversations;
+  readonly earlierRuns: Conversations;
+  readonly question: AgentQuestion;
+  readonly stageId: string;
+  readonly provider: RegisteredProvider;
+  readonly folder: string;
+}): ConversationPlan | Work<AgentAnswer> => {
+  const { conversations, earlierRuns, question, stageId, provider, folder } = input;
+  const { provider: providerId, standing } = question;
+  const take = (message: AgentMessage): boolean => {
+    const key = messageKeyOf(message);
+    const isFree = !question.answering.has(key);
+    question.answering.add(key);
+    return isFree;
+  };
+  const waiting = standing ? [] : waitingFor(conversations, stageId);
+  const latest = waiting.at(-1);
+  if (latest !== undefined && take(latest)) {
+    return {
+      _tag: "operator",
+      sessionId: latest.session_id,
+      operatorMessage: latest,
+      earlier: waiting.slice(0, -1).filter(take),
+    };
+  }
+
+  const { thread } = question;
+  const last = thread && answerOf(conversations, thread);
+  if (thread !== undefined && last === undefined) {
+    return failed({ errorSignature: "agent_thread_missing", errorMessage: `The conversation "${thread.sessionId}" up to turn ${thread.turn} is not one of this run's` });
+  }
+  const holder = providerIdOf(conversations.sessions.find(({ session_id }) => session_id === last?.session_id));
+  // Another provider does not have the conversation, not even another login of the same agent, and is told what was said.
+  const atHand = last !== undefined && (holder ?? providerId) === providerId && isAtHand(conversations, last, folder);
+  // An agent that can copy a conversation always gets a copy, so the thread stays as it was for others to carry on.
+  const goesOn = atHand && provider.capabilities.resume && !provider.capabilities.fork && take(last);
+  const isCopy = thread !== undefined && !goesOn;
+  const sessionId = goesOn ? last.session_id : question.sessionId;
+  const goesOnFrom = standing?.goesOnFrom;
+  const parentOfStanding =
+    goesOnFrom === undefined
+      ? undefined
+      : earlierRuns.sessions.find(({ session_id }) => session_id === standingSessionId(goesOnFrom))?.session_id;
+  const nativeId =
+    goesOn || standing
+      ? (nativeIdOf(conversations, sessionId, providerId) ?? (parentOfStanding && nativeIdOf(conversations, parentOfStanding, providerId)))
+      : undefined;
+  return { _tag: "factory", sessionId, nativeId, goesOn, isCopy, atHand, parentOfStanding };
+};
+
+const postFactoryQuestion = (
+  site: WorkSite,
+  question: AgentQuestion,
+  provider: RegisteredProvider,
+  plan: Extract<ConversationPlan, { readonly _tag: "factory" }>,
+) => {
+  const { run, stageId, client, folder } = site;
+  const { thread } = question;
+  const parentLink =
+    plan.isCopy && thread !== undefined
+      ? { parentSessionId: thread.sessionId, forkedFromTurn: thread.turn }
+      : plan.parentOfStanding
+        ? { parentSessionId: plan.parentOfStanding }
+        : {};
+  const modeField = plan.isCopy ? { mode: "fork" as const } : plan.goesOn || plan.nativeId !== undefined ? { mode: "resume" as const } : {};
+  return patiently(
+    client.upsertSession({
+      sessionId: plan.sessionId,
+      runId: run.id,
+      attempt: run.attempts,
+      stageId,
+      protocol: provider.info.protocol,
+      providerId: question.provider,
+      nativeSessionId: plan.nativeId ?? plan.sessionId,
+      workspacePath: folder,
+      ...parentLink,
+      status: "active",
+    }),
+  ).pipe(
+    Effect.andThen(
+      patiently(
+        client.postAgentMessage(run.id, {
+          attempt: run.attempts,
+          sessionId: plan.sessionId,
+          stageId,
+          role: "user",
+          ...modeField,
+          contentText: question.prompt,
+          metadataJson: FACTORY_QUESTION,
+        }),
+      ),
+    ),
+    Effect.andThen(patiently(client.getConversations(run.id))),
+    Effect.result,
+  );
+};
+
+const isSameAgentSession = (
+  session: Conversations["sessions"][number] | undefined,
+  providerId: string,
+  provider: RegisteredProvider,
+): boolean => {
+  const answers = providerIdOf(session);
+  if (answers !== undefined) return answers === providerId;
+  if (session === undefined) return provider.info.id === "claude";
+  return providerForProtocol(session.protocol) === provider;
+};
+
 /**
  * Ask an agent. The question joins the run's conversation, so an operator can read it and carry on
  * from it. An operator who wrote to this stage while the run waited is answered instead of the
@@ -115,110 +263,54 @@ const ofEarlierRuns = (client: ControlPlaneClient, goesOnFrom: string | undefine
  */
 export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect<Work<AgentAnswer>> =>
   Effect.suspend(() => {
-    // Stops the agent when only this question is interrupted, and not the whole attempt.
     const own = new AbortController();
     const signal = AbortSignal.any([site.signal, own.signal]);
     return Effect.gen(function* () {
       const { run, stageId, client, folder } = site;
-      const { provider: providerId } = question;
-      const unavailable = (doing: string) => (err: WorkerClientError) =>
-        failed({ retryable: isTransient(err), errorSignature: "agent_session_unavailable", errorMessage: `Could not ${doing}: ${err.message}` });
-      const builtIn = providerById(providerId);
-      const instance = builtIn ? undefined : yield* patiently(client.resolveProviderCredential(providerId)).pipe(Effect.result);
-      if (instance?._tag === "Failure") return unavailable(`look up the agent "${providerId}"`)(instance.failure);
-      const provider = builtIn ?? providerForProtocol(instance?.success.protocol ?? "");
-      if (provider === undefined) {
-        return failed({ errorSignature: "unknown_agent_provider", errorMessage: `"${stageId}" names the agent "${providerId}", which this worker does not have` });
-      }
+      const { provider: providerId, standing } = question;
+      const provider = yield* resolveAgentProvider(client, providerId, stageId);
+      if ("ok" in provider) return provider;
 
-      const { standing } = question;
-      const goesOnFrom = standing?.goesOnFrom;
-      const before = yield* Effect.all([ofEarlierRuns(client, goesOnFrom), patiently(client.getConversations(run.id))]).pipe(Effect.result);
+      const before = yield* Effect.all([ofEarlierRuns(client, standing?.goesOnFrom), patiently(client.getConversations(run.id))]).pipe(Effect.result);
       if (before._tag === "Failure") return unavailable("read the run's conversation")(before.failure);
       const [earlierRuns, ownBefore] = before.success;
-      const withEarlier = (own: Conversations): Conversations => (standing ? joined(earlierRuns, own, MAX_STANDING_CHARS) : own);
-      let everything = withEarlier(ownBefore);
-      let conversations = withoutFailedTurns(everything);
-      const keyOf = ({ session_id, turn_index }: AgentMessage) => `${session_id}#${turn_index}`;
-      const take = (message: AgentMessage): boolean => {
-        const isFree = !question.answering.has(keyOf(message));
-        question.answering.add(keyOf(message));
-        return isFree;
-      };
-      const waiting = standing ? [] : waitingFor(conversations, stageId);
-      const latest = waiting.at(-1);
-      const operators = latest !== undefined && take(latest) ? latest : undefined;
-      const earlier = operators === undefined ? [] : waiting.slice(0, -1).filter(take);
-      const { thread } = operators === undefined ? question : {};
-      const last = thread && answerOf(conversations, thread);
-      if (thread !== undefined && last === undefined) {
-        return failed({ errorSignature: "agent_thread_missing", errorMessage: `The conversation "${thread.sessionId}" up to turn ${thread.turn} is not one of this run's` });
-      }
-      const holder = providerIdOf(conversations.sessions.find(({ session_id }) => session_id === last?.session_id));
-      // Another provider does not have the conversation, not even another login of the same agent, and is told what was said.
-      const atHand = last !== undefined && (holder ?? providerId) === providerId && isAtHand(conversations, last, folder);
-      // An agent that can copy a conversation always gets a copy, so the thread stays as it was for others to carry on.
-      const goesOn = atHand && provider.capabilities.resume && !provider.capabilities.fork && take(last);
-      const isCopy = thread !== undefined && !goesOn;
-      const sessionId = operators?.session_id ?? (goesOn ? last.session_id : question.sessionId);
-      const parentOfStanding = goesOnFrom === undefined ? undefined : earlierRuns.sessions.find(({ session_id }) => session_id === standingSessionId(goesOnFrom))?.session_id;
-      const nativeId =
-        goesOn || standing ? (nativeIdOf(conversations, sessionId, providerId) ?? (parentOfStanding && nativeIdOf(conversations, parentOfStanding, providerId))) : undefined;
-      if (operators === undefined) {
-        const asked = yield* patiently(
-          client.upsertSession({
-            sessionId,
-            runId: run.id,
-            attempt: run.attempts,
-            stageId,
-            protocol: provider.info.protocol,
-            providerId,
-            nativeSessionId: nativeId ?? sessionId,
-            workspacePath: folder,
-            ...(isCopy ? { parentSessionId: thread.sessionId, forkedFromTurn: thread.turn } : parentOfStanding ? { parentSessionId: parentOfStanding } : {}),
-            status: "active",
-          }),
-        ).pipe(
-          Effect.andThen(
-            patiently(
-              client.postAgentMessage(run.id, {
-                attempt: run.attempts,
-                sessionId,
-                stageId,
-                role: "user",
-                ...(isCopy ? { mode: "fork" } : goesOn || nativeId !== undefined ? { mode: "resume" } : {}),
-                contentText: question.prompt,
-                metadataJson: FACTORY_QUESTION,
-              }),
-            ),
-          ),
-          Effect.andThen(patiently(client.getConversations(run.id))),
-          Effect.result,
-        );
-        if (asked._tag === "Failure") return unavailable("start the agent's conversation")(asked.failure);
-        everything = withEarlier(asked.success);
-        conversations = withoutFailedTurns(everything);
-      }
-      // Looked up by conversation: other steps of the run may be asking their own questions now.
-      const message = operators ?? pendingOperatorTurn(conversations.messages.filter(({ session_id }) => session_id === sessionId));
+      const withEarlier = (ownConversations: Conversations): Conversations =>
+        standing ? joined(earlierRuns, ownConversations, MAX_STANDING_CHARS) : ownConversations;
+
+      const initialAll = withEarlier(ownBefore);
+      const plan = planConversation({
+        conversations: withoutFailedTurns(initialAll),
+        earlierRuns,
+        question,
+        stageId,
+        provider,
+        folder,
+      });
+      if ("ok" in plan) return plan;
+
+      const asked = plan._tag === "factory" ? yield* postFactoryQuestion(site, question, provider, plan) : undefined;
+      if (asked?._tag === "Failure") return unavailable("start the agent's conversation")(asked.failure);
+
+      const everything = asked ? withEarlier(asked.success) : initialAll;
+      const conversations = withoutFailedTurns(everything);
+      const message =
+        plan._tag === "operator"
+          ? plan.operatorMessage
+          : pendingOperatorTurn(conversations.messages.filter(({ session_id }) => session_id === plan.sessionId));
       if (message === undefined) {
         return failed({ retryable: true, errorSignature: "agent_turn_missing", errorMessage: "The question was not found in the run's conversation" });
       }
-      const session = conversations.sessions.find(({ session_id }) => session_id === sessionId);
-      // A model belongs to its provider, and an operator may be talking to another one.
-      const answers = providerIdOf(session);
-      const sameAgent =
-        answers !== undefined
-          ? answers === providerId
-          : session === undefined ? provider.info.id === "claude" : providerForProtocol(session.protocol) === provider;
+
+      const session = conversations.sessions.find(({ session_id }) => session_id === plan.sessionId);
+      const sameAgent = isSameAgentSession(session, providerId, provider);
       const settings: WantedSettings = sameAgent ? { reasoning: question.reasoning, options: question.options } : {};
       const turn = yield* runAgentTurn({
         run,
         client,
         conversations: everything,
         message,
-        earlier,
-        cutOff: operators && question.cutOff,
+        earlier: plan._tag === "operator" ? plan.earlier : [],
+        cutOff: plan._tag === "operator" ? question.cutOff : undefined,
         session,
         workspacePath: folder,
         signal,
@@ -234,14 +326,15 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
           ...settings,
           tools: question.tools,
           answerSchema: question.answerSchema,
-          replay: isCopy && !(atHand && provider.capabilities.fork),
+          replay: plan._tag === "factory" && plan.isCopy && !(plan.atHand && provider.capabilities.fork),
         },
       });
-      // The next question may answer the operator, when this one could not for now.
-      if (turn.retryable && operators !== undefined) for (const each of [...earlier, operators]) question.answering.delete(keyOf(each));
+      if (turn.retryable && plan._tag === "operator") {
+        for (const each of [...plan.earlier, plan.operatorMessage]) question.answering.delete(messageKeyOf(each));
+      }
       const spend: Spend = { costMillicents: turn.costMillicents, providerId: turn.providerId };
       const choice = choiceOf({ instanceId: turn.providerId ?? providerId, model: turn.model, ...settings });
-      if (turn.answer !== undefined) return { ok: true as const, value: { ...turn.answer, sessionId, choice }, spend };
+      if (turn.answer !== undefined) return { ok: true as const, value: { ...turn.answer, sessionId: plan.sessionId, choice }, spend };
       return failed({
         ...spend,
         errorSignature: turn.errorSignature ?? "agent_error_result",

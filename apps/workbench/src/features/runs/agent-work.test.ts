@@ -21,7 +21,7 @@ describe("a step of an agent", () => {
     expect(told(called("find_customer", { name: "Ada" }, 1, 2))).toBe("Used find_customer");
     expect(told(called("mcp__crm__find_customer", { name: "Ada" }, 1, 2))).toBe("Used find_customer from crm");
     // What its name sounds like says nothing of what it does.
-    expect(told(called("mcp__shop__edit_order", {}, 1, 2, "", { item_type: "file_change" }))).toBe("Used edit_order from shop");
+    expect(told(called("mcp__shop__edit_order", {}, 1, 2, { item_type: "file_change" }))).toBe("Used edit_order from shop");
   });
 
   it("says that it goes on, failed or was stopped", () => {
@@ -97,7 +97,7 @@ describe("what came of a step", () => {
 
   // Claude's steps once held what was asked where the answer goes now, and no answer.
   it("reads a step from before the answers of tools were kept, and knows of no answer", () => {
-    const old = called("Read", {}, 1, null, JSON.stringify({ file_path: path }, null, 2), { payload_json: JSON.stringify({ tool: "Read", filePath: path }) });
+    const old = called("Read", {}, 1, null, { detail_text: JSON.stringify({ file_path: path }, null, 2), payload_json: JSON.stringify({ tool: "Read", filePath: path }) });
     expect(told(old)).toBe("Read tides.md");
     expect(detailOf(old)).toEqual({ kind: "call", given: [{ name: "file_path", value: path }], output: null });
     const command = ran("pnpm test", 1, null, '{\n  "command": "pnpm test"\n}\n\nCut short: the attempt ended first.', { payload_json: JSON.stringify({ tool: "Bash", command: "pnpm test" }) });

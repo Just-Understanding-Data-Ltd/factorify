@@ -19,11 +19,8 @@ export const QueueSchema = Schema.Struct({
   last_signal: Schema.NullOr(Schema.String),
 });
 
-/** Whether failures that keep coming back slow a queue to one run at a time. `repeatedFailures` is the operator's setting. */
-export const isSlowed = ({ consecutive_failures }: { readonly consecutive_failures: number }, repeatedFailures: number): boolean =>
-  consecutive_failures >= Math.max(1, repeatedFailures);
-
 export {
+  isSlowed,
   QueueSaturationReportSchema,
   QueueSaturationRowSchema,
   ResourceSaturationRowSchema,

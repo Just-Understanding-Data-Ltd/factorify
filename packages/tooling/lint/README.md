@@ -35,6 +35,7 @@ pnpm exec vitest run --project lint
 | `factorify/no-jsdoc-casts` | The same for types written in the comments of a `.mjs` file |
 | `factorify/no-skipped-tests` | No test that is skipped, runs alone or is meant to fail |
 | `factorify/max-file-lines` | 800 lines of code in a module, 2,000 in a test or an app's entry |
+| `eslint/max-depth`, `eslint/max-params`, `eslint/no-param-reassign` | Block nesting <= 4, parameters <= 5, and no parameter reassignment, pinned in `pinned.ts` |
 | `typescript/method-signature-style` | A type says `save: (note: Note) => void`, not `save(note: Note): void`, whose parameters TypeScript checks less strictly |
 | `typescript/*`, `eslint/*` | No `any`, type assertions (except `as const`), `!` or `eval`, and with type information (`oxlint-tsgolint`) no use of a value whose type is a hidden `any` |
 
@@ -44,6 +45,6 @@ Each rule has a test beside it. A rule that looks for a name of Effect asks `eff
 
 ## Project checks
 
-`check-project.ts` checks that each table is declared once and has a row builder for tests, that packages don't depend on each other in a circle, and that no account ids or live secrets are written in the source. Every rule in `docs/tx/design/*.yml` names a test, which names the rule with `// @spec INV-...`. No such comment may name a rule that does not exist. A link in a document leads to a file and a heading that are there.
+`check-project.ts` checks that each table is declared once and has a row builder for tests, that neither packages nor source files depend on each other in a circle, and that no account ids or live secrets are written in the source. It also runs the production code-quality ratchet (`quality-ratchet.ts` against `quality-baseline.json`) capping function lines (120), statements (50), cyclomatic complexity (15), cognitive complexity (15), callback depth (3), mutable `let` bindings per function (4), and nested ternaries (0); `quality-ratchet.test.ts` ensures `quality-baseline.json` can only shrink. Run `pnpm exec tsx packages/tooling/lint/code-quality-audit.ts` for a full 90-day git churn x cognitive complexity diagnostic report. Every rule in `docs/tx/design/*.yml` names a test, which names the rule with `// @spec INV-...`. No such comment may name a rule that does not exist. A link in a document leads to a file and a heading that are there.
 
 It also checks what Oxlint can't check about itself (`loopholes.ts`): that no file has a comment that hides an error, that there are no `.d.ts` files, no lint or TypeScript configuration beside the root's and the workbench's, and no code that either checker passes over, that the settings are at least as strict as `pinned.ts` says, and that CI runs each part of `pnpm check`. Test fixtures that need such a comment join it from parts.

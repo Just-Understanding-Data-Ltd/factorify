@@ -47,6 +47,8 @@ A self-hosted factory for repeatable, reviewed work: a control plane, workers an
 - **Workflow settings are part of the run.** Follow [durable-run-config](.agents/skills/durable-run-config/SKILL.md) when a step gains a setting that isn't secret.
 - **Never set or read `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`.** Agent steps use each CLI's own login.
 - Before adding a helper, look for one. Keep modules under 800 lines of code (`factorify/max-file-lines`).
+- Keep functions small, flat, and cohesive: `eslint/max-depth` (<= 4), `eslint/max-params` (<= 5), and `eslint/no-param-reassign` are strict errors across the repo, and `pnpm lint:project` enforces zero circular file imports plus a production code-quality ratchet (`maxFnLines <= 120`, `maxStatements <= 50`, `maxCyclomatic <= 15`, `maxCognitive <= 15`, `maxCallbackDepth <= 3`, `maxLets <= 4`, zero nested ternaries).
+- Model multi-flag lifecycles as explicit discriminated-union state machines (e.g. `WorkerPhase`, `LeaseState`, `ConversationTarget`, `RunFlowSpan`) so illegal states are unrepresentable, parse untyped inputs once at the boundary, and keep CLI/HTTP/workflow entrypoints thin.
 - No em dashes in code, docs or interface text.
 
 ## Invariants

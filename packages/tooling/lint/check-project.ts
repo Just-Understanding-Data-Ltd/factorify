@@ -4,11 +4,13 @@ import { readdir, readFile } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { Schema } from "effect";
 import { API, flattenDiagnosticMessage } from "typescript/sync";
+import { analyzeSourceFiles } from "./code-quality-audit";
 import { repositoryRoot } from "./context.mjs";
 import { checkCi, checkCovered, checkFileNames, checkOxlintConfig, checkScripts, checkSuppressions, checkTsconfig, isCode } from "./loopholes";
 import { SCRIPTS } from "./pinned";
 import plugin from "./plugin.mjs";
 import { checkDependencyCycles, checkDomainNames, checkInvariants, checkLinks, checkOwnership, checkRowBuilders, schemaTables } from "./project";
+import { checkFileCycles, checkQualityRatchet, parseQualityBaseline } from "./quality-ratchet";
 import { checkFileForHardcodedSecrets, isScanned } from "./secrets";
 
 const root = repositoryRoot(process.cwd());
@@ -58,6 +60,8 @@ const linted = new Set(
 const readAll = (paths: ReadonlyArray<string>) => Promise.all(paths.map(async (path) => ({ path, text: await read(path) })));
 const code = await readAll(files.filter(isCode));
 const secrets = await Promise.all(files.filter(isScanned).map(async (path) => checkFileForHardcodedSecrets(path, await read(path))));
+const quality = analyzeSourceFiles(typescript, root, files);
+const qualityBaseline = parseQualityBaseline(await readFile(join(import.meta.dirname, "quality-baseline.json"), "utf8"));
 
 const failures = [
   ...(files.length === 0 ? ["git lists no files, so nothing was checked. Run this in a checkout."] : []),
@@ -74,6 +78,8 @@ const failures = [
   ...checkRowBuilders(tables, code),
   ...checkDomainNames(manifests.filter(({ directory }) => domains.includes(directory))),
   ...checkDependencyCycles(Object.fromEntries(manifests.map(({ name, dependencies }) => [name, Object.keys(dependencies ?? {})]))),
+  ...checkFileCycles(quality.cycles),
+  ...checkQualityRatchet(quality.files, qualityBaseline),
   ...secrets.flat(),
   ...checkLinks(await readAll(files.filter((path) => path.endsWith(".md"))), files),
   ...checkInvariants(await readAll(files.filter((path) => /^docs\/tx\/design\/.+\.yml$/.test(path))), code),
@@ -83,5 +89,5 @@ if (failures.length) {
   console.error(failures.join("\n"));
   process.exitCode = 1;
 } else {
-  console.log(`Project invariants OK: ${tables.length} tables, each declared once; no package cycles, hardcoded secrets, suppressed checks or unproven rules.`);
+  console.log(`Project invariants OK: ${tables.length} tables, each declared once; no package or file cycles, hardcoded secrets, suppressed checks, quality regressions or unproven rules.`);
 }

@@ -1,14 +1,46 @@
 /** Defining a workflow: ordinary Effect code whose named steps and waits are remembered. */
-import { Effect, Exit, identity, Predicate, Schema, type Scope } from "effect";
+import { type Context, Effect, Exit, identity, type Layer, Predicate, Schema, type Scope } from "effect";
 import { Workflow as EffectWorkflow, type WorkflowEngine } from "effect/workflow";
 import { acceptedBy, type WorkflowSchemas } from "./accepted-value";
 import type { Agent } from "./agent";
-import type { EffectCode } from "./effect-definition";
 import { acceptedSettings, readSettings, type Settings } from "./arm-settings";
 import { describeFailure } from "./failure";
 import { type EntryOutcome, workflowKey, type WorkflowRef } from "./protocol";
-import { type Run, type RunContext, type RunInfo, type Shown, WorkflowRun } from "./runtime";
+import { type Run, type RunContext, type RunInfo, type Shown, type StepContext, WorkflowRun } from "./runtime";
 import { outcomeOf, type SavedAs, savedJson, savedWith } from "./values";
+
+/** What a layer of workflows may leave open: all of this is there while a run is carried out. */
+export type RunServices = WorkflowEngine.WorkflowEngine | WorkflowEngine.WorkflowInstance | WorkflowRun | RunContext | StepContext;
+
+/** The layer of a workflow could not be built, or has no code for it. */
+export class LayerFailed extends Schema.TaggedError<LayerFailed>()("LayerFailed", {
+  workflow: Schema.String,
+  signature: Schema.tag("layer_failed"),
+  message: Schema.String,
+}) {}
+
+/** The code of one Effect workflow, from the JSON it is given to how it ended. */
+export type EffectWorkflowCode = (input: Schema.Json, executionId: string) => Effect.Effect<EntryOutcome, never, EngineServices>;
+
+/** Where layers are built: those that several workflows share are built once, and none outlasts its scope. */
+export interface BuildSite {
+  readonly services: Context.Context<RunServices>;
+  readonly memoMap: Layer.MemoMap;
+  readonly scope: Scope.Scope;
+  /** The code that was registered so far, by `name@version`. */
+  readonly found: ReadonlyMap<string, EffectWorkflowCode>;
+}
+
+/** What stands behind a workflow of Effect's. */
+export interface EffectCode {
+  readonly definition: EffectWorkflow.Any;
+  /** What its code is made of. Two workflows are the same when these are. */
+  readonly madeOf: ReadonlyMap<string, object | string>;
+  /** The same with its code, found in its layer. One that has it already answers with itself. */
+  readonly build: (site: BuildSite) => Effect.Effect<AnyWorkflow, LayerFailed, Scope.Scope>;
+  /** The same with the code of another layer, for a test. */
+  readonly withLayer: <E>(layer: Layer.Layer<never, E, RunServices>) => AnyWorkflow;
+}
 
 // A string rather than a symbol, so a plugin that loaded its own copy of this package is still recognised.
 const TypeId = "~@factorify/sdk/Workflow";

@@ -3,7 +3,7 @@ import { StepContext, StepError } from "@factorify/sdk";
 import { Effect, Schema } from "effect";
 import { LanguageModel, Tool, Toolkit } from "effect/ai";
 import { type LaunchInput, LookAnswer } from "./launch";
-import type { SupervisionHost } from "./supervise";
+import type { SupervisionHost } from "./host";
 
 const COMMAND_MINUTES = 10;
 const minutes = Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 1, maximum: 60 })));

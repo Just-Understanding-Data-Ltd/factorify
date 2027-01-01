@@ -14,10 +14,19 @@ import { describeFailure, typedFailure, WorkflowMistake } from "./failure";
 import { type EntryError, type EntryOutcome, workflowKey } from "./protocol";
 import { RunContext, StepContext, WorkflowRun } from "./runtime";
 import { outcomeOf, readFrom, savedWith, type Unaided, writtenAs } from "./values";
-import { type AnyWorkflow, carriedOutBy, type EngineServices, type Workflow } from "./workflow";
+import {
+  type AnyWorkflow,
+  type BuildSite,
+  carriedOutBy,
+  type EffectCode,
+  type EffectWorkflowCode,
+  type EngineServices,
+  LayerFailed,
+  type RunServices,
+  type Workflow,
+} from "./workflow";
 
-/** What a layer of workflows may leave open: all of this is there while a run is carried out. */
-export type RunServices = WorkflowEngine.WorkflowEngine | WorkflowEngine.WorkflowInstance | WorkflowRun | RunContext | StepContext;
+export { LayerFailed, type BuildSite, type EffectCode, type RunServices };
 
 /** A workflow made with `Workflow.make`. The control plane, a test and a parent run read its values without its layer, so its schemas ask for no services. */
 export interface AnyDefinition extends EffectWorkflow.Any {
@@ -30,35 +39,7 @@ export interface EffectDefinition<I, O> extends AnyDefinition {
   readonly successSchema: Schema.Top & Unaided & { readonly Type: O };
 }
 
-/** The layer of a workflow could not be built, or has no code for it. */
-export class LayerFailed extends Schema.TaggedError<LayerFailed>()("LayerFailed", {
-  workflow: Schema.String,
-  signature: Schema.tag("layer_failed"),
-  message: Schema.String,
-}) {}
-
-/** The code of one workflow, from the JSON it is given to how it ended. Its types are closed over where `register` still knows them. */
-type Code = (input: Schema.Json, executionId: string) => Effect.Effect<EntryOutcome, never, EngineServices>;
-
-/** Where layers are built: those that several workflows share are built once, and none outlasts its scope. */
-export interface BuildSite {
-  readonly services: Context.Context<RunServices>;
-  readonly memoMap: Layer.MemoMap;
-  readonly scope: Scope.Scope;
-  /** The code that was registered so far, by `name@version`. */
-  readonly found: ReadonlyMap<string, Code>;
-}
-
-/** What stands behind a workflow of Effect's. */
-export interface EffectCode {
-  readonly definition: EffectWorkflow.Any;
-  /** What its code is made of. Two workflows are the same when these are. */
-  readonly madeOf: ReadonlyMap<string, object | string>;
-  /** The same with its code, found in its layer. One that has it already answers with itself. */
-  readonly build: (site: BuildSite) => Effect.Effect<AnyWorkflow, LayerFailed, Scope.Scope>;
-  /** The same with the code of another layer, for a test. */
-  readonly withLayer: <E>(layer: Layer.Layer<never, E, RunServices>) => AnyWorkflow;
-}
+type Code = EffectWorkflowCode;
 
 const keyOf = (definition: EffectWorkflow.Any): string => workflowKey({ name: definition._tag, version: Context.get(definition.annotations, Version) });
 

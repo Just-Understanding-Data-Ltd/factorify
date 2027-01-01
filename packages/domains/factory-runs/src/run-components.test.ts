@@ -44,7 +44,14 @@ const activity = (db: ControlPlaneSqlite, runId: string, row: Partial<typeof run
 };
 
 /** A try of a step, as the control plane writes down its beginning and its end. */
-const tryStep = (db: ControlPlaneSqlite, runId: string, factoryId: string, step: string, ended: string, { resources, durationMs, costMillicents = 0, stopped = false }: { readonly resources?: ReadonlyArray<string>; readonly durationMs?: number; readonly costMillicents?: number; readonly stopped?: boolean }): void => {
+const tryStep = (
+  db: ControlPlaneSqlite,
+  runId: string,
+  factoryId: string,
+  step: string,
+  opts: { readonly ended: string; readonly resources?: ReadonlyArray<string>; readonly durationMs?: number; readonly costMillicents?: number; readonly stopped?: boolean },
+): void => {
+  const { ended, resources, durationMs, costMillicents = 0, stopped = false } = opts;
   const event = { actor: "worker:w1", runId, factoryId, stageId: step };
   appendFactoryEvent(db, makeFactoryEventEnvelope({ ...event, eventType: "run_stage_started", occurredAt: at("08:00"), payload: { kind: "step", attempt: 1, ...(resources ? { resources: JSON.stringify(resources) } : {}) } }));
   appendFactoryEvent(db, makeFactoryEventEnvelope({ ...event, eventType: stopped ? "run_stage_stopped" : "run_stage_completed", occurredAt: at(ended), payload: { attempt: 1, ok: true, ...(durationMs === undefined ? {} : { durationMs }), costMillicents } }));
@@ -139,15 +146,15 @@ describe("how the components of the work did", () => {
 
   it.effect("adds up the time of the tries that had the GPU and what the steps cost, and knows no GPU time where no step said what it takes", () => Effect.gen(function* () {
     const { db, components } = open();
-    tryStep(db, "kite-1", "kites", "film", "09:30", { resources: ["gpu"], durationMs: 20 * MINUTE, costMillicents: 700 });
-    tryStep(db, "kite-1", "kites", "write", "09:40", { resources: ["provider"], durationMs: 5 * MINUTE, costMillicents: 300 });
-    tryStep(db, "kite-2", "kites", "film", "10:10", { resources: ["general", "gpu"], durationMs: 10 * MINUTE, stopped: true, costMillicents: 50 });
+    tryStep(db, "kite-1", "kites", "film", { ended: "09:30", resources: ["gpu"], durationMs: 20 * MINUTE, costMillicents: 700 });
+    tryStep(db, "kite-1", "kites", "write", { ended: "09:40", resources: ["provider"], durationMs: 5 * MINUTE, costMillicents: 300 });
+    tryStep(db, "kite-2", "kites", "film", { ended: "10:10", resources: ["general", "gpu"], durationMs: 10 * MINUTE, stopped: true, costMillicents: 50 });
     // Nobody measured it, so it adds nothing.
-    tryStep(db, "kite-2", "kites", "film-again", "10:20", { resources: ["gpu"] });
+    tryStep(db, "kite-2", "kites", "film-again", { ended: "10:20", resources: ["gpu"] });
     // An older worker says nothing of what a step takes.
-    tryStep(db, "lantern-1", "lanterns", "light", "09:50", { durationMs: 8 * MINUTE, costMillicents: 20 });
+    tryStep(db, "lantern-1", "lanterns", "light", { ended: "09:50", durationMs: 8 * MINUTE, costMillicents: 20 });
     // After the time.
-    tryStep(db, "kite-1", "kites", "film-late", "13:30", { resources: ["gpu"], durationMs: HOUR, costMillicents: 9000 });
+    tryStep(db, "kite-1", "kites", "film-late", { ended: "13:30", resources: ["gpu"], durationMs: HOUR, costMillicents: 9000 });
 
     const { all, factories } = yield* components.between(morning);
     expect(factories.map(({ factoryId, gpuMs, spentMillicents }) => ({ factoryId, gpuMs, spentMillicents }))).toEqual([

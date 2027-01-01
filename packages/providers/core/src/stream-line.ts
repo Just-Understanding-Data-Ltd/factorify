@@ -1,5 +1,5 @@
 import { Effect, flow, Option, Schema } from "effect";
-import type { TokenUsage } from "./contract";
+import type { TokenUsage } from "./turn-failure";
 import { isRateLimitMsg } from "./failure";
 import type { ConversationTotal, TokensByKind } from "./usage";
 

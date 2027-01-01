@@ -2,10 +2,13 @@
  * What an agent provider is. A caller runs turns and reads how they went; whether a provider starts a
  * program for each turn, talks to one over a protocol or calls an HTTP API is its own business.
  */
-import { Data, type Effect, type Schema } from "effect";
+import type { Effect, Schema } from "effect";
 import type { OptionDescriptor, ProviderLimit, ProviderModel, WantedSettings } from "./model";
 import type { TurnOutput } from "./stream-line";
+import { chosenModel, type TokenUsage, TurnFailure, type TurnFailureReason } from "./turn-failure";
 import type { ConversationTotal, TokensByKind } from "./usage";
+
+export { chosenModel, type TokenUsage, TurnFailure, type TurnFailureReason };
 
 /** What a provider is called. Plain data: the control plane and a browser may load it. */
 export interface ProviderInfo {
@@ -110,13 +113,6 @@ export interface TurnRequest extends ProviderInstance, WantedSettings {
   readonly onOutput: (output: TurnOutput) => void;
 }
 
-export interface TokenUsage {
-  readonly usedTokens: number;
-  readonly maxTokens?: number | undefined;
-  readonly cachedTokens?: number | undefined;
-  readonly reasoningTokens?: number | undefined;
-}
-
 export interface TurnResult {
   /** Never empty: an agent that says nothing has failed. */
   readonly text: string;
@@ -132,32 +128,6 @@ export interface TurnResult {
   /** From an agent that counts the conversation and not the turn. It has to be given back when the conversation is carried on. */
   readonly conversationTotal?: ConversationTotal | undefined;
 }
-
-export type TurnFailureReason =
-  | "rate_limited"
-  | "signed_out"
-  /** The model or its service would not do what was asked. */
-  | "refused"
-  /** The model does not take a setting the turn asked for, or this version of the agent takes no tools. The message says what would do. */
-  | "unsupported"
-  /** The program ended early, or could not be started. */
-  | "crashed"
-  /** The agent says its turn failed, or gave no answer. */
-  | "failed"
-  | "timed_out"
-  | "interrupted";
-
-export class TurnFailure extends Data.TaggedError("TurnFailure")<{
-  readonly reason: TurnFailureReason;
-  /** The same turn may work later, with nothing changed. */
-  readonly retryable: boolean;
-  readonly message: string;
-  /** What the agent had said, when it said anything. */
-  readonly said?: string | undefined;
-  readonly exitCode?: number | undefined;
-  readonly nativeSessionId?: string | undefined;
-  readonly costMillicents?: number | undefined;
-}> {}
 
 export interface SignInStatus {
   readonly oauthStatus: "authenticated" | "unauthenticated" | "unknown";
@@ -212,9 +182,3 @@ export interface AgentProvider {
    */
   readonly runTurn: (request: TurnRequest) => Effect.Effect<TurnResult, TurnFailure>;
 }
-
-/** The model argument without its provider prefix, or undefined to let the agent choose. */
-export const chosenModel = (model: string, prefix: RegExp, alsoDefault?: string): string | undefined => {
-  const name = model.replace(prefix, "").trim();
-  return name === "" || /^(?:auto|default)$/i.test(name) || name === alsoDefault ? undefined : name;
-};

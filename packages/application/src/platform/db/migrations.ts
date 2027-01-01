@@ -5,7 +5,10 @@ import { OUTBOUND_WEBHOOKS_DDL } from "@domains/audit";
 import { STEP_USAGE_DDL, WORKSPACE_BUDGETS_DDL } from "@domains/spend";
 import { attempt, type ControlPlaneError, inTransaction } from "@factorify/runtime";
 import { EXTRA_COLUMNS } from "./extra-columns";
+import { SCHEMA_VERSION } from "./schema-version";
 import type { SqliteDb } from "./sqlite";
+
+export { SCHEMA_VERSION };
 
 const DDL = `
 CREATE TABLE IF NOT EXISTS queues (
@@ -785,7 +788,7 @@ const SPEND_GUARDS = immutable("spend_entries", "spend") + immutable("step_usage
  * Which tables this program knows, kept in the file as user_version. Raise it with every migration: a
  * program that knows a lower number refuses to open the file (INV-DUR-035).
  */
-export const SCHEMA_VERSION = 8;
+/** Ensure all tables exist and record SCHEMA_VERSION. */
 
 export const runMigrations = (db: SqliteDb): Effect.Effect<void, ControlPlaneError> =>
   Effect.gen(function* () {

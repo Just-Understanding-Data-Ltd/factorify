@@ -1,4 +1,4 @@
-import { TurnFailure, type TurnFailureReason } from "./contract";
+import { TurnFailure, type TurnFailureReason } from "./turn-failure";
 
 /** 429 counts only as a number of its own: a time, a size, a line of a program or an id may have the same digits. */
 export const isRateLimitMsg = (text: string): boolean =>

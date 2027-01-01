@@ -3,7 +3,7 @@
  * an Activity, and references that a call is given with `Effect.provideService`. An engine that does not know them ignores them.
  */
 import { Context, type Duration, type Schema, SchemaAST } from "effect";
-import type { Agent } from "./agent";
+import type { Agent } from "./agent-types";
 import { type ParentClosePolicy, type ReviewSurface, ReviewValueSchema } from "./protocol";
 import type { Whom } from "./settings";
 

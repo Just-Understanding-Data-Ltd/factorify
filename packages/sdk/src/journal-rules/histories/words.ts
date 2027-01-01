@@ -9,7 +9,9 @@ import { inStep } from "../../runtime";
 import { askJudge, judge, step, type StepHandler, Verdict } from "../../step";
 import { humanReview, runChild, sleep, waitForSignal } from "../../wait";
 import { workflow, type WorkflowServices } from "../../workflow";
-import type { Inner } from "./program";
+
+/** What a step waits for itself. */
+export type Inner = "clock" | "child" | "both";
 
 /** What a step makes, and what it was given to make it from. */
 const Made = Schema.Struct({ from: Schema.String, value: Schema.String });

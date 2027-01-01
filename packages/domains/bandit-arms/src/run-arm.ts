@@ -123,6 +123,26 @@ interface RunArm {
   readonly why: { readonly armSelectionReason: string; readonly armPacing?: ArmPacing };
 }
 
+const resolveRunArmWith = (
+  db: ControlPlaneSqlite,
+  factoryId: string,
+  armRef: string,
+  pacing: Pacing,
+  opts: { readonly seed?: number | undefined; readonly recent?: ReadonlyArray<string> | undefined } = {},
+): RunArm => {
+  if (armRef !== "auto") {
+    const pinned = armRef === "default" ? undefined : db.select(ARM).from(banditArms).where(armNamed(factoryId, armRef)).get();
+    return { armId: pinned?.id ?? armRef, config: parseJsonObject(pinned?.config_json), why: { armSelectionReason: "pinned" } };
+  }
+  const chosen = chooseArm(db, factoryId, pacing, { seed: opts.seed }, opts.recent);
+  if (!chosen) return { armId: "default", config: {}, why: { armSelectionReason: "fallback-no-active-arms" } };
+  return {
+    armId: chosen.arm.id,
+    config: chosen.config,
+    why: { armSelectionReason: chosen.reason, ...(chosen.pacing ? { armPacing: chosen.pacing } : {}) },
+  };
+};
+
 /**
  * The arm a new run uses, whichever way the run is created: "auto" leaves the choice to `chooseArm`, an id
  * or slug pins that arm, which pacing never changes, and anything else is kept as it was given.
@@ -133,20 +153,7 @@ export const resolveRunArm = (
   armRef: string,
   pacing: Pacing,
   seed?: number,
-  recent?: ReadonlyArray<string>,
-): RunArm => {
-  if (armRef !== "auto") {
-    const pinned = armRef === "default" ? undefined : db.select(ARM).from(banditArms).where(armNamed(factoryId, armRef)).get();
-    return { armId: pinned?.id ?? armRef, config: parseJsonObject(pinned?.config_json), why: { armSelectionReason: "pinned" } };
-  }
-  const chosen = chooseArm(db, factoryId, pacing, { seed }, recent);
-  if (!chosen) return { armId: "default", config: {}, why: { armSelectionReason: "fallback-no-active-arms" } };
-  return {
-    armId: chosen.arm.id,
-    config: chosen.config,
-    why: { armSelectionReason: chosen.reason, ...(chosen.pacing ? { armPacing: chosen.pacing } : {}) },
-  };
-};
+): RunArm => resolveRunArmWith(db, factoryId, armRef, pacing, { seed });
 
 /**
  * The arms of many new runs, for a caller that queues a run with each before it asks for the next, in one transaction.
@@ -155,7 +162,7 @@ export const resolveRunArm = (
 export const runArms = (db: ControlPlaneSqlite, factoryId: string, armRef: string, pacing: Pacing): (() => RunArm) => {
   let recent = armRef === "auto" ? recentArms(db, factoryId) : [];
   return () => {
-    const arm = resolveRunArm(db, factoryId, armRef, pacing, undefined, recent);
+    const arm = resolveRunArmWith(db, factoryId, armRef, pacing, { recent });
     recent = [arm.armId, ...recent].slice(0, RUNS_THAT_SHARE);
     return arm;
   };

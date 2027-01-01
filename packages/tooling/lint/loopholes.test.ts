@@ -88,6 +88,8 @@ it("reports a rule that is lowered, given options, removed, or turned off for so
   expect(withRules({ "factorify/effect-core": "warn" })).toHaveLength(1);
   expect(withRules({ "typescript/no-explicit-any": ["error", { ignoreRestArgs: true }] })).toHaveLength(1);
   expect(withRules({ "typescript/consistent-type-assertions": "error" })).toHaveLength(1);
+  expect(withRules({ "eslint/max-depth": ["error", 5] })).toHaveLength(1);
+  expect(withRules({ "eslint/max-params": ["error", 6] })).toHaveLength(1);
   expect(withRules({ "eslint/no-debugger": "off" })).toHaveLength(1);
   expect(withRules({ "factorify/no-overloads": ["error", { reviewed: ["a.ts#a", "b.ts#b", "c.ts#c"] }] })[0]).toContain("more than the 2 reviewed");
   expect(checkOxlintConfig(JSON.stringify({ ...config, rules: without }), ownRules)[0]).toContain("no-explicit-any is missing");

@@ -14,7 +14,7 @@ import {
 import { sentence } from "@factorify/application/control-plane/schemas";
 import { CONTROL_PLANE_DEFAULTS } from "@factorify/config";
 import { Effect, Option, Schema } from "effect";
-import { type CommandFailure, refuse } from "./commands/command";
+import { type CommandFailure, refuse } from "./commands/failure";
 
 /** Where the control plane is that the CLI and a worker with these settings talk to. */
 export const planeAddress = (env: Readonly<Record<string, string | undefined>>): string =>

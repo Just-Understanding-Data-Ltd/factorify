@@ -6,10 +6,9 @@ import type { EntryError } from "../../protocol";
 import { command, type StepHandler } from "../../step";
 import { type Workflow as Flow, workflow } from "../../workflow";
 import { type Dice, digest } from "./dice";
-import { type Code, WORDS, type WrittenWith } from "./words";
+import { type Code, type Inner, WORDS, type WrittenWith } from "./words";
 
-/** What a step waits for itself. */
-export type Inner = "clock" | "child" | "both";
+export type { Inner };
 
 /** How often a step fails before it succeeds. `always` fails for now each time, and `broken` for good at once. */
 export type Fails = number | "always" | "broken";

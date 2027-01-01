@@ -4,7 +4,7 @@
  */
 import { basename } from "node:path";
 import { Schema } from "effect";
-import { ALLOWED_EFFECT_APIS, COMPILER_OPTIONS, EFFECT_ERRORS, EXCEPTIONS, LINT_RULES, OFF_LINT_RULES, SCRIPTS } from "./pinned";
+import { ALLOWED_EFFECT_APIS, COMPILER_OPTIONS, EFFECT_ERRORS, EXCEPTIONS, LINT_RULES, OFF_LINT_RULES, PINNED_RULE_OPTIONS, SCRIPTS } from "./pinned";
 
 /** Written so that none of them matches this file. */
 const SUPPRESSIONS = [
@@ -65,7 +65,6 @@ const decodeOxlint = Schema.decodeSync(
 );
 const KNOWN_KEYS = new Set(["$schema", "plugins", "options", "jsPlugins", "rules"]);
 const decodeKeys = Schema.decodeSync(Schema.fromJsonString(Schema.JsonObject));
-const NEVER_ASSERT = JSON.stringify(["error", { assertionStyle: "never" }]);
 
 const decodeExceptions = Schema.decodeUnknownSync(Schema.Tuple([Schema.Literal("error"), Schema.Record(Schema.String, Schema.Array(Schema.String))]));
 
@@ -85,8 +84,7 @@ export const checkOxlintConfig = (text: string, ownRules: ReadonlyArray<string>)
     if (!(rule in rules)) failures.push(`.oxlintrc.json: ${rule} is missing. Put it back as "error".`);
   }
   for (const [rule, setting] of Object.entries(rules)) {
-    // On its own "error" would still allow `as`.
-    const wanted = rule === "typescript/consistent-type-assertions" ? NEVER_ASSERT : JSON.stringify("error");
+    const wanted = PINNED_RULE_OPTIONS.get(rule) ?? JSON.stringify("error");
     if (JSON.stringify(setting) === wanted) continue;
     if (setting === "off" && OFF_LINT_RULES.some((off) => off === rule)) continue;
     const most = EXCEPTIONS.get(rule);

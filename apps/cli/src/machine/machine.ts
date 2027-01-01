@@ -8,7 +8,7 @@ import { resolve } from "node:path";
 import { lineReader } from "@factorify/provider-core";
 import { runProcess } from "@factorify/worker";
 import { type Duration, Effect } from "effect";
-import { type CommandFailure, refuse } from "../commands/command";
+import { type CommandFailure, refuse } from "../commands/failure";
 
 /** What a program printed, less the last line's end, and how it ended. */
 export interface Ran {

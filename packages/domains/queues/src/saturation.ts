@@ -6,7 +6,10 @@
  * while respecting paused, draining, or Andon-slowed queues.
  */
 import { Schema } from "effect";
-import { isSlowed } from "./api";
+
+/** Whether failures that keep coming back slow a queue to one run at a time. `repeatedFailures` is the operator's setting. */
+export const isSlowed = ({ consecutive_failures }: { readonly consecutive_failures: number }, repeatedFailures: number): boolean =>
+  consecutive_failures >= Math.max(1, repeatedFailures);
 
 export const QueueSaturationRowSchema = Schema.Struct({
   id: Schema.String,

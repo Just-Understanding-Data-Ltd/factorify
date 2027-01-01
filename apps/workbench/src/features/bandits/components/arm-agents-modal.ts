@@ -42,8 +42,15 @@ export const ArmAgentsModal = <Msg>(
   const { arm, config, providers } = opts;
   const isTaken = opts.taken.includes(opts.slug.trim());
 
-  const choose = (of: string, label: string, value: string, inherited: string, choices: ReadonlyArray<Choice>, onChange: (value: string) => Msg) => {
-    // A value that is no longer offered stays in view until another is chosen.
+  const choose = (field: {
+    readonly of: string;
+    readonly label: string;
+    readonly value: string;
+    readonly inherited: string;
+    readonly choices: ReadonlyArray<Choice>;
+    readonly onChange: (value: string) => Msg;
+  }) => {
+    const { of, label, value, inherited, choices, onChange } = field;
     const listed = value === "" || choices.some((choice) => choice.value === value) ? choices : [...choices, { value, label: `${value} (not listed)` }];
     return LabelledField(
       h,
@@ -60,40 +67,50 @@ export const ArmAgentsModal = <Msg>(
     return h.section.key(who).attrs({ role: "group", "aria-label": who }).class("space-y-3 border-t border-border/60 pt-4").children(
       h.h3.class("text-base font-semibold").children(who),
       h.div.class("grid gap-4 sm:grid-cols-2").children(
-        choose(
-          who,
-          "Provider",
-          set.instanceId ?? "",
-          `The factory's own (${providerName(providers, inherited.instanceId)})`,
-          providers.map(({ providerId }) => ({ value: providerId, label: providerName(providers, providerId) })),
-          (id) => change(chooseInstance(set, id)),
-        ),
+        choose({
+          of: who,
+          label: "Provider",
+          value: set.instanceId ?? "",
+          inherited: `The factory's own (${providerName(providers, inherited.instanceId)})`,
+          choices: providers.map(({ providerId }) => ({ value: providerId, label: providerName(providers, providerId) })),
+          onChange: (id) => change(chooseInstance(set, id)),
+        }),
         models === null
           ? LabelledField(
               h,
               { label: "Model", key: `${who} Model`, hint: "No worker has listed the models of this provider yet, so any name can be typed." },
               Input(h, { props: { value: set.model ?? "" }, onUpdate: ({ value }) => change(chooseModel(set, value.trim())) }).attr("placeholder", form.inheritedModel),
             )
-          : choose(who, "Model", set.model ?? "", `The factory's own (${form.inheritedModel})`, models.map(({ id, label }) => ({ value: id, label: label === id ? id : `${label} (${id})` })), (id) =>
-              change(chooseModel(set, id)),
-            ),
+          : choose({
+              of: who,
+              label: "Model",
+              value: set.model ?? "",
+              inherited: `The factory's own (${form.inheritedModel})`,
+              choices: models.map(({ id, label }) => ({ value: id, label: label === id ? id : `${label} (${id})` })),
+              onChange: (id) => change(chooseModel(set, id)),
+            }),
         form.levels.length > 0 || set.reasoning !== undefined
-          ? choose(
-              who,
-              "Reasoning",
-              set.reasoning ?? "",
-              inherited.reasoning === undefined ? "The model's own" : `The factory's own (${inherited.reasoning})`,
-              form.levels.map((level) => ({ value: level, label: level })),
-              (level) => change(chooseReasoning(set, level)),
-            )
+          ? choose({
+              of: who,
+              label: "Reasoning",
+              value: set.reasoning ?? "",
+              inherited: inherited.reasoning === undefined ? "The model's own" : `The factory's own (${inherited.reasoning})`,
+              choices: form.levels.map((level) => ({ value: level, label: level })),
+              onChange: (level) => change(chooseReasoning(set, level)),
+            })
           : null,
         form.options.map((option) => {
           const [mine, theirs] = [set.options?.[option.id], inherited.options?.[option.id]];
           const choices = option.type === "boolean" ? [{ value: "true", label: "On" }, { value: "false", label: "Off" }] : option.options.map(({ id, label }) => ({ value: id, label }));
           const called = (value: string) => choices.find((choice) => choice.value === value)?.label ?? value;
-          return choose(who, option.label, mine === undefined ? "" : String(mine), theirs === undefined ? "The model's own" : `The factory's own (${called(String(theirs))})`, choices, (value) =>
-            change(chooseOption(set, option, value)),
-          );
+          return choose({
+            of: who,
+            label: option.label,
+            value: mine === undefined ? "" : String(mine),
+            inherited: theirs === undefined ? "The model's own" : `The factory's own (${called(String(theirs))})`,
+            choices,
+            onChange: (value) => change(chooseOption(set, option, value)),
+          });
         }),
       ),
     );
