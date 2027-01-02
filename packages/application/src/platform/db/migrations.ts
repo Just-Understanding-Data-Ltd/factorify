@@ -1,3 +1,5 @@
+import type { DatabaseSync } from "node:sqlite";
+import type { NodeSQLiteDatabase } from "drizzle-orm/node-sqlite";
 import { Effect, Schema } from "effect";
 import { FACTORY_STOPS_DDL, SUPERVISORS_DDL } from "@domains/factories";
 import { PLACE_SQL, retireStageRuns, RUN_CLOSINGS_DDL, SPEND_WORKSPACE_REPAIR, TERMINAL_RUN_STATUSES } from "@domains/factory-runs";
@@ -5,7 +7,11 @@ import { OUTBOUND_WEBHOOKS_DDL } from "@domains/audit";
 import { STEP_USAGE_DDL, WORKSPACE_BUDGETS_DDL } from "@domains/spend";
 import { attempt, type ControlPlaneError, inTransaction } from "@factorify/runtime";
 import { EXTRA_COLUMNS } from "./extra-columns";
-import type { SqliteDb } from "./sqlite";
+
+interface MigrationDb {
+  readonly raw: DatabaseSync;
+  readonly orm: NodeSQLiteDatabase;
+}
 
 const DDL = `
 CREATE TABLE IF NOT EXISTS queues (
@@ -694,11 +700,11 @@ DROP INDEX IF EXISTS idx_approvals_pending_run;
 
 const decodeTableColumns = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ name: Schema.String })));
 
-const columnsOf = (db: SqliteDb, tableName: string): ReadonlySet<string> =>
+const columnsOf = (db: MigrationDb, tableName: string): ReadonlySet<string> =>
   new Set(decodeTableColumns(db.raw.prepare(`PRAGMA table_info(${tableName})`).all()).map((c) => c.name));
 
 /** Every column that the database has, as `table.column`. */
-export const readAllColumns = (db: SqliteDb): Effect.Effect<ReadonlySet<string>, ControlPlaneError> =>
+export const readAllColumns = (db: MigrationDb): Effect.Effect<ReadonlySet<string>, ControlPlaneError> =>
   attempt("read which columns there are", () => {
     const columns = db.raw.prepare(
       `SELECT t.name || '.' || c.name AS name FROM sqlite_schema t JOIN pragma_table_info(t.name) c WHERE t.type = 'table' AND t.name NOT LIKE 'sqlite_%'`,
@@ -707,7 +713,7 @@ export const readAllColumns = (db: SqliteDb): Effect.Effect<ReadonlySet<string>,
   });
 
 const ensureColumns = (
-  db: SqliteDb,
+  db: MigrationDb,
   tableName: string,
   columns: ReadonlyArray<readonly [string, string]>,
 ): Effect.Effect<void, ControlPlaneError> =>
@@ -724,7 +730,7 @@ const ensureColumns = (
  * Runs whose history was deleted before that was noted with them. The column comes in the same
  * transaction: whether it is there says whether this has been done.
  */
-const notePrunedRuns = (db: SqliteDb): Effect.Effect<void, ControlPlaneError> =>
+const notePrunedRuns = (db: MigrationDb): Effect.Effect<void, ControlPlaneError> =>
   inTransaction(db.orm, () => {
     if (columnsOf(db, "factory_runs").has("history_pruned_at")) return;
     db.raw.exec(`ALTER TABLE factory_runs ADD COLUMN history_pruned_at TEXT;
@@ -738,7 +744,7 @@ const notePrunedRuns = (db: SqliteDb): Effect.Effect<void, ControlPlaneError> =>
  * nothing carries them out, and the column goes in the same transaction: whether it is there says
  * whether this has been done.
  */
-const removeStages = (db: SqliteDb): Effect.Effect<void, ControlPlaneError> =>
+const removeStages = (db: MigrationDb): Effect.Effect<void, ControlPlaneError> =>
   inTransaction(db.orm, () => {
     if (!columnsOf(db, "factories").has("stages_json")) return;
     retireStageRuns(db.orm, new Date().toISOString());
@@ -787,7 +793,7 @@ const SPEND_GUARDS = immutable("spend_entries", "spend") + immutable("step_usage
  */
 export const SCHEMA_VERSION = 8;
 
-export const runMigrations = (db: SqliteDb): Effect.Effect<void, ControlPlaneError> =>
+export const runMigrations = (db: MigrationDb): Effect.Effect<void, ControlPlaneError> =>
   Effect.gen(function* () {
     // One commit for them all: each commit waits for the disk, and a new database has some 150 statements.
     yield* inTransaction(db.orm, () => db.raw.exec(DDL + SERVICE_ACCOUNTS_DDL + STEP_USAGE_DDL + RUN_CLOSINGS_DDL + FACTORY_STOPS_DDL + SUPERVISORS_DDL + WORKSPACE_BUDGETS_DDL + OUTBOUND_WEBHOOKS_DDL));

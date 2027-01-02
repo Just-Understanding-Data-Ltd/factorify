@@ -5,7 +5,7 @@
  * browser too.
  */
 import { Effect, Schema } from "effect";
-import { chosenModel, type TurnFailure } from "./contract";
+import { chosenModel, type TurnFailure } from "./turn-failure";
 import { turnFailure } from "./failure";
 
 export * from "./usage";

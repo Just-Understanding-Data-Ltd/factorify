@@ -174,7 +174,7 @@ export const install: Command = {
       print(`Wrote its settings to ${envFile}, which only you can read: ${listed(Object.keys(settings))}.`);
     }
     print(`Starting ${id}`);
-    yield* bringUp(machine, manager, { id, pid: undefined }, running, codeVersion(checkout), manager.add(id, { role, checkout, envFile, node: node.trim(), path })).pipe(
+    yield* bringUp(machine, manager, { service: { id, pid: undefined }, running, version: codeVersion(checkout) }, manager.add(id, { role, checkout, envFile, node: node.trim(), path })).pipe(
       Effect.catch((failure) =>
         Effect.flatMap(isThere(manager.fileOf(id)), (stays) =>
           Effect.fail(

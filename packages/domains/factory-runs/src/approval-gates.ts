@@ -6,7 +6,7 @@
 import { eq } from "drizzle-orm";
 import { filledIn, insertAnnotation } from "@domains/annotations";
 import { type ControlPlaneError, type ControlPlaneSqlite, newId, refuse } from "@factorify/runtime";
-import { runAiPassed, runStatus } from "./control-plane-runs";
+import { runAiPassed, runStatus } from "./run-sql";
 import { humanApprovalSignalName } from "./human-approval";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
 import { entryBefore, entryWait, findEntry, finishEntry, liveEntries, placeToGoBack, type PlacedEntry, type RunEntryRow } from "./run-entries";

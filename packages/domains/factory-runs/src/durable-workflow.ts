@@ -25,10 +25,10 @@ import { Effect, Option } from "effect";
 import { attempt, ControlPlaneError, type ControlPlaneSqlite, decodeJson, inTransaction, refuse } from "@factorify/runtime";
 import { HUMAN_APPROVAL_SIGNAL, type RunEntry } from "@factorify/sdk/protocol";
 import { applyApprovalDecision, type ApprovalGate, checkDecision, withRewindTarget } from "./approval-gates";
-import { runStatus } from "./control-plane-runs";
 import { withOwnAttachments } from "./run-artifacts";
 import { isHumanApprovalSignal, parseHumanApprovalSignalPayload } from "./human-approval";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
+import { runStatus, type WorkflowSignal } from "./run-sql";
 import { wakeForAnswer } from "./run-state-machine";
 import { isTerminalRunStatus } from "./run-status";
 import { listRunEntries } from "./run-entries";
@@ -39,7 +39,7 @@ import { answerWithSignal, misfit, openSignalWait, ringDueTimers } from "./run-w
 import { askedWorkspace } from "./run-workspace";
 import { approvalGates, factoryRuns, workflowSignals } from "./schema";
 
-export type WorkflowSignal = typeof workflowSignals.$inferSelect;
+export type { WorkflowSignal };
 
 /** How much signal state one run may hold (config [runs]). */
 export interface SignalLimits {

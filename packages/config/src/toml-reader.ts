@@ -18,6 +18,19 @@ const WRITTEN_FLAGS: ReadonlyMap<TomlValue, boolean> = new Map<TomlValue, boolea
 
 const asIs = <A>(value: A): A => value;
 
+/** Boundary scalar parsers: parse TomlValue once into narrowed primitives. */
+const parseNumber = (value: TomlValue): number | undefined => (typeof value === "number" ? value : undefined);
+const parseQuotedNumber = (value: TomlValue): number | undefined =>
+  typeof value === "string" && /^\d+(_\d+)*$/.test(value.trim()) ? Number(value.replaceAll("_", "")) : undefined;
+const parseTextList = (value: TomlValue): ReadonlyArray<string> | undefined =>
+  Array.isArray(value) ? value.filter((item) => typeof item === "string") : undefined;
+const parseText = (value: TomlValue): string | undefined => (typeof value === "string" ? value.trim() : undefined);
+const parseBoolean = (value: TomlValue): boolean | undefined => (typeof value === "boolean" ? value : undefined);
+const parseLimit = (value: TomlValue): number | null | undefined =>
+  value === null ? null : (parseNumber(value) ?? parseQuotedNumber(value));
+const parsePayees = (value: TomlValue): ReadonlyArray<string> | undefined =>
+  parseTextList(value) ?? (typeof value === "string" && /^[\w:.-]+$/.test(value) ? [value] : undefined);
+
 export const between =
   (min: number, max = Infinity) =>
   (value: number): number =>
@@ -28,14 +41,23 @@ export const wholeBetween =
   (value: number): number =>
     Math.floor(between(min, max)(value));
 
+interface TakeSpec<A extends TomlValue> {
+  readonly key: string;
+  readonly fallback: A;
+  readonly kind: string;
+  readonly pick: (value: TomlValue) => A | undefined;
+  readonly fit?: ((value: A) => A) | undefined;
+  readonly unread?: { readonly value: A; readonly so: string } | undefined;
+}
+
+/** The settings of one table, as the reader hands them out. */
+export type TomlSettings = ReturnType<ReturnType<typeof makeTomlReader>["table"]>;
+
 /**
  * Hands out the settings of each table that is asked for. What nobody has asked for by the end does nothing,
  * so there is no list of valid names to keep in step. `gone` says what does the work now of a setting that
  * once did something.
  */
-/** The settings of one table, as the reader hands them out. */
-export type TomlSettings = ReturnType<ReturnType<typeof makeTomlReader>["table"]>;
-
 export const makeTomlReader = (document: TomlDocument, gone: ReadonlyMap<string, string>) => {
   const warnings: Array<ConfigWarning> = [];
   const read = new Set<TomlSetting>();
@@ -57,22 +79,16 @@ export const makeTomlReader = (document: TomlDocument, gone: ReadonlyMap<string,
       return counts;
     };
 
-    /** The value that is written, made fit for use, or what counts when it is not of this kind: the fallback, unless told otherwise. */
-    const take = <A extends TomlValue>(
-      key: string,
-      fallback: A,
-      kind: string,
-      pick: (value: TomlValue) => A | undefined,
-      fit: (value: A) => A = asIs,
-      unread?: { readonly value: A; readonly so: string },
-    ): A => {
+    /** The value that is written, made fit for use, or what counts when it is not of this kind. */
+    const take = <A extends TomlValue>({ key, fallback, kind, pick, fit = asIs, unread }: TakeSpec<A>): A => {
       const usual = fit(fallback);
       const setting = find(key);
       if (setting === undefined) return usual;
       const { value, line } = setting;
       const picked = pick(value);
       if (picked === undefined) {
-        warn(key, line, `${value === null ? "has no value" : `must be ${kind}, not ${shown(value)}`}, ${unread?.so ?? soUsed(usual)}.`);
+        const why = value === null ? "has no value" : `must be ${kind}, not ${shown(value)}`;
+        warn(key, line, `${why}, ${unread?.so ?? soUsed(usual)}.`);
         return unread?.value ?? usual;
       }
       const used = fit(picked);
@@ -80,41 +96,58 @@ export const makeTomlReader = (document: TomlDocument, gone: ReadonlyMap<string,
       return used;
     };
 
-    const asNumber = (value: TomlValue) => (typeof value === "number" ? value : undefined);
-    const asQuotedNumber = (value: TomlValue) => (typeof value === "string" && /^\d+(_\d+)*$/.test(value.trim()) ? Number(value.replaceAll("_", "")) : undefined);
-    const asList = (value: TomlValue) => (Array.isArray(value) ? value.filter((item) => typeof item === "string") : undefined);
-    const asText = (value: TomlValue) => (typeof value === "string" ? value.trim() : undefined);
-
     return {
-      number: (key: string, fallback: number, fit?: (value: number) => number): number => take(key, fallback, "a number", asNumber, fit),
+      number: (key: string, fallback: number, fit?: (value: number) => number): number =>
+        take({ key, fallback, kind: "a number", pick: parseNumber, fit }),
       /** A number that something else says when it is not set, which `otherwise` names. */
       own: (key: string, otherwise: string, fit?: (value: number) => number): number | null =>
-        take<number | null>(key, null, "a number", asNumber, (value) => (value === null || fit === undefined ? value : fit(value)), { value: null, so: `so what ${otherwise} says is used` }),
+        take<number | null>({
+          key,
+          fallback: null,
+          kind: "a number",
+          pick: parseNumber,
+          fit: (value) => (value === null || fit === undefined ? value : fit(value)),
+          unread: { value: null, so: `so what ${otherwise} says is used` },
+        }),
       /** A limit on what is spent. Null is no limit, which one that cannot be read must not turn into. */
       limit: (key: string, fallback: number | null): number | null =>
-        take(key, fallback, "a number", (value) => (value === null ? null : (asNumber(value) ?? asQuotedNumber(value))), (most) => (most === null ? null : wholeBetween(0)(most)), { value: 0, so: "so it counts as 0: nothing may be bought" }),
+        take({
+          key,
+          fallback,
+          kind: "a number",
+          pick: parseLimit,
+          fit: (most) => (most === null ? null : wholeBetween(0)(most)),
+          unread: { value: 0, so: "so it counts as 0: nothing may be bought" },
+        }),
       /** Whether the limits on what is spent hold. They do when this cannot be read. */
       limitsFlag: (key: string, fallback: boolean): boolean =>
-        take(key, fallback, "true or false", (value) => WRITTEN_FLAGS.get(value), asIs, {
-          value: true,
-          so: "so the spend limits are on",
+        take({
+          key,
+          fallback,
+          kind: "true or false",
+          pick: (value) => WRITTEN_FLAGS.get(value),
+          unread: { value: true, so: "so the spend limits are on" },
         }),
       /** Who may be paid. Without names it is anyone, so a list that cannot be read names `nobody`. */
       payees: (key: string, fallback: ReadonlyArray<string>, nobody: string): ReadonlyArray<string> =>
-        take(key, fallback, "a list in brackets", (value) => asList(value) ?? (typeof value === "string" && /^[\w:.-]+$/.test(value) ? [value] : undefined), asIs, {
-          value: [nobody],
-          so: "so no provider may be paid",
+        take({
+          key,
+          fallback,
+          kind: "a list in brackets",
+          pick: parsePayees,
+          unread: { value: [nobody], so: "so no provider may be paid" },
         }),
       flag: (key: string, fallback: boolean): boolean =>
-        take(key, fallback, "true or false", (value) => (typeof value === "boolean" ? value : undefined)),
-      text: (key: string, fallback: string, fit?: (value: string) => string): string => take(key, fallback, "text in quotes", asText, fit),
+        take({ key, fallback, kind: "true or false", pick: parseBoolean }),
+      text: (key: string, fallback: string, fit?: (value: string) => string): string =>
+        take({ key, fallback, kind: "text in quotes", pick: parseText, fit }),
       texts: (key: string, fallback: ReadonlyArray<string>): ReadonlyArray<string> =>
-        take(key, fallback, "a list in brackets", asList),
+        take({ key, fallback, kind: "a list in brackets", pick: parseTextList }),
       choice: <const Choice extends string>(key: string, choices: ReadonlyArray<Choice>, fallback: Choice): Choice =>
-        take(key, fallback, either(choices), (value) => choices.find((choice) => choice === value)),
+        take({ key, fallback, kind: either(choices), pick: (value) => choices.find((choice) => choice === value) }),
       /** Text without which the whole [[table]] means nothing. */
       needed: (key: string): string | undefined => {
-        const text = asText(find(key)?.value ?? null);
+        const text = parseText(find(key)?.value ?? null);
         if (text) return text;
         const header = headerOf({ name: table, isListed: true });
         warnings.push({ line: headerLine ?? 1, setting: table, message: `This ${header} does nothing without ${key} = "...".` });

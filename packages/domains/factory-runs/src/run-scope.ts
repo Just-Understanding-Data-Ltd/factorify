@@ -14,7 +14,7 @@ import { type EntryOutcome, EntryErrorSchema } from "@factorify/sdk/protocol";
 import { appendFactoryEvent } from "./factory-event-log";
 import { makeFactoryEventEnvelope } from "./instrumentation";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
-import type { WorkflowSignal } from "./durable-workflow";
+import type { WorkflowSignal } from "./run-sql";
 import type { TerminalRunStatus } from "./run-status";
 import { ATTEMPT_ACTIVITY_KIND, tookMs } from "./run-attempts";
 import { findEntry } from "./run-entries";

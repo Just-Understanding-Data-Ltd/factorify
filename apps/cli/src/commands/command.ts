@@ -1,27 +1,18 @@
 /** What the commands for a person have in common: how one is described, run and answered. */
 import { NodeFileSystem } from "@effect/platform-node";
-import { Data, Effect, type FileSystem } from "effect";
+import { Effect, type FileSystem } from "effect";
 import type { ControlPlane } from "../control-plane";
 import { type CommandLine, readCommandLine, type Takes } from "../flags";
 import type { Machine } from "../machine/machine";
+import { CommandFailure, misuse, refuse } from "./failure";
+
+export { CommandFailure, misuse, refuse };
 
 export interface CommandResult {
   readonly exitCode: number;
   readonly stdout: string;
   readonly stderr: string;
 }
-
-/** Why a command did not do what it was asked, in words. */
-export class CommandFailure extends Data.TaggedError("CommandFailure")<{
-  readonly message: string;
-  /** 1 when it was tried and did not work, 2 when the command line is wrong and nothing was tried. */
-  readonly exitCode: 1 | 2;
-  /** What the control plane calls it, such as `not_found`. */
-  readonly code?: string | undefined;
-}> {}
-
-export const refuse = (message: string, code?: string): CommandFailure => new CommandFailure({ message, exitCode: 1, code });
-export const misuse = (message: string): CommandFailure => new CommandFailure({ message, exitCode: 2 });
 
 export interface CommandContext {
   readonly env: Readonly<Record<string, string | undefined>>;

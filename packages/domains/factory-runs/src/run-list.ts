@@ -4,7 +4,7 @@ import { type Effect, Record, Schema, Struct } from "effect";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite } from "@factorify/runtime";
 import { NOTE_MARK } from "@factorify/sdk/protocol";
 import { BUILT_IN_FACTORIES } from "./built-in";
-import { RUN_AI_PASSED_SQL, RUN_HAS_PENDING_APPROVAL_SQL, RUN_MANIFEST_IN_LIST_SQL, RUN_PASS_THRESHOLD_SQL } from "./control-plane-runs";
+import { RUN_AI_PASSED_SQL, RUN_HAS_PENDING_APPROVAL_SQL, RUN_MANIFEST_IN_LIST_SQL, RUN_PASS_THRESHOLD_SQL } from "./run-sql";
 import { ATTEMPT_ACTIVITY_KIND } from "./run-attempts";
 import type { RunOutcomes } from "./run-outcomes";
 import { billedOfWorkspace } from "./run-spend";

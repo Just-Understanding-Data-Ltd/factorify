@@ -116,56 +116,65 @@ const endingOf = (type: string): TerminalRunStatus | undefined => Object.entries
 /** What a person wrote when turning work down is no cause that can be counted, and nobody else's to read. */
 const causeOf = (ending: TerminalRunStatus, { signature, reason }: FlowEvent): string | null => (ending === "rejected" ? null : (signature ?? reason));
 
+type RunFlowSpan =
+  | { readonly _tag: "unbegun" }
+  | {
+      readonly _tag: "active";
+      readonly workedMs: number;
+      readonly waitedMs: number;
+      readonly started: boolean;
+      readonly shown: boolean;
+    };
+
+const FRESH_SPAN: RunFlowSpan = { _tag: "active", workedMs: 0, waitedMs: 0, started: false, shown: false };
+
+const advanceSpanTime = (span: RunFlowSpan, status: string | null, spent: number): RunFlowSpan => {
+  if (span._tag !== "active") return span;
+  if (status === "running") return { ...span, workedMs: span.workedMs + spent };
+  if (status !== null && status !== "waiting-human-review") return { ...span, waitedMs: span.waitedMs + spent };
+  return span;
+};
+
 /** What counts of one run, from the lines of the log about it, in the order they were written. */
 export const factsOfRun = (events: ReadonlyArray<FlowEvent>): ReadonlyArray<FlowFact> => {
   const facts: Array<FlowFact> = [];
-  // Since when the run has been in its status. Both are unknown until the log says how the run began.
-  let status: string | null = null;
-  let since = 0;
-  let isBegun = false;
-  let workedMs = 0;
-  let waitedMs = 0;
-  let isStarted = false;
-  let isShown = false;
-  const begin = () => {
-    isBegun = true;
-    workedMs = 0;
-    waitedMs = 0;
-    isStarted = false;
-    isShown = false;
+  const state: { status: string | null; since: number; span: RunFlowSpan } = {
+    status: null,
+    since: 0,
+    span: { _tag: "unbegun" },
   };
   for (const event of events) {
     const at = Date.parse(event.at);
     const { factoryId } = event;
     if (event.type === "run_created") {
-      begin();
-      status = "queued";
-      since = at;
+      state.span = FRESH_SPAN;
+      state.status = "queued";
+      state.since = at;
       continue;
     }
-    // The clock may have been put back between two lines.
-    const spent = Math.max(0, at - since);
-    if (status === "running") workedMs += spent;
-    // What a person takes is nobody's working time and no wait of the factory's.
-    else if (status !== null && status !== "waiting-human-review") waitedMs += spent;
-    if (event.type === "run_reset" && isTerminalRunStatus(event.from ?? status)) begin();
-
-    if (event.to === "running" && !isStarted) {
-      isStarted = true;
+    state.span = advanceSpanTime(state.span, state.status, Math.max(0, at - state.since));
+    if (event.type === "run_reset" && isTerminalRunStatus(event.from ?? state.status)) {
+      state.span = FRESH_SPAN;
+    }
+    if (event.to === "running" && (state.span._tag !== "active" || !state.span.started)) {
+      if (state.span._tag === "active") state.span = { ...state.span, started: true };
       facts.push({ kind: "started", at, factoryId });
     }
     if (event.to === "waiting-human-review") {
-      isShown = true;
+      if (state.span._tag === "active") state.span = { ...state.span, shown: true };
       facts.push({ kind: "finished", at, factoryId });
     }
     const ending = endingOf(event.type);
     if (ending !== undefined) {
-      if (ending === "passed" && !isShown) facts.push({ kind: "finished", at, factoryId });
-      facts.push({ kind: "ended", at, factoryId, ending, step: event.step, cause: causeOf(ending, event), tookMs: isBegun ? workedMs + waitedMs : null, waitedMs: isBegun ? waitedMs : null });
-      isBegun = false;
+      const wasShown = state.span._tag === "active" && state.span.shown;
+      if (ending === "passed" && !wasShown) facts.push({ kind: "finished", at, factoryId });
+      const tookMs = state.span._tag === "active" ? state.span.workedMs + state.span.waitedMs : null;
+      const waitedMs = state.span._tag === "active" ? state.span.waitedMs : null;
+      facts.push({ kind: "ended", at, factoryId, ending, step: event.step, cause: causeOf(ending, event), tookMs, waitedMs });
+      state.span = { _tag: "unbegun" };
     }
-    status = event.to;
-    since = at;
+    state.status = event.to;
+    state.since = at;
   }
   return facts;
 };

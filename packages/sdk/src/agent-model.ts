@@ -13,20 +13,19 @@ import {
   type Unaskable,
   withConversation,
 } from "@factorify/provider-core";
-import { Effect, Layer, Option, Predicate, Result, Schema, Stream } from "effect";
+import { Effect, Layer, Option, Result, Schema, Stream } from "effect";
 import { AiError, IdGenerator, LanguageModel, type Response, type Tool } from "effect/ai";
 import { type AgentToAsk, askChosen, askInTurn, replyTo } from "./agent";
+import { KeptError, OURS, stepErrorOf } from "./agent-types";
 import { type AgentReply, StepError } from "./journal";
+
+export { stepErrorOf };
 import { type AgentChoice, type AgentThread, AgentThreadSchema } from "./protocol";
 import { StepContext } from "./runtime";
 import { choose } from "./settings";
 
 type Method = "generateText" | "streamText";
 
-/** Where an error of effect/ai keeps the step's own failure, and an answer keeps its conversation thread. */
-const OURS = "factorify";
-const KeptError = Schema.Struct({ [OURS]: Schema.Struct(StepError.fields) });
-const keptErrorIn = Schema.decodeUnknownOption(KeptError);
 const KeptThread = Schema.Struct({ [OURS]: Schema.Struct({ thread: AgentThreadSchema }) });
 const keptThreadIn = Schema.decodeUnknownOption(KeptThread);
 
@@ -41,16 +40,6 @@ const aiErrorOf = (method: Method, error: StepError, unaskable?: string): AiErro
     return retryable ? new AiError.InternalProviderError({ description, metadata }) : new AiError.UnknownError({ description, metadata });
   };
   return AiError.make({ module: "Factorify", method, reason: told() });
-};
-
-/** What the step fails with: what the agent failed with when it came from Factorify, or a mapped failure from any other `LanguageModel`. */
-export const stepErrorOf = (error: AiError.AiError): StepError => {
-  const kept = Predicate.hasProperty(error.reason, "metadata") ? keptErrorIn(error.reason.metadata) : Option.none();
-  if (Option.isSome(kept)) return new StepError(kept.value[OURS]);
-  if (error.reason._tag === "StructuredOutputError") {
-    return new StepError({ signature: "answer_does_not_fit", message: `The agent's answer does not fit its schema: ${error.message}`, retryable: true });
-  }
-  return new StepError({ signature: "language_model_failed", message: error.message, retryable: error.isRetryable });
 };
 
 /** Classify an `Unaskable` tool/request refusal into the step signature that callers and tests expect. */

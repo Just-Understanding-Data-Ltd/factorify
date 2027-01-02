@@ -10,7 +10,7 @@ import { annotations } from "@domains/annotations/schema";
 import { type ControlPlaneSqlite, newId } from "@factorify/runtime";
 import type { ApprovalMode } from "@factorify/sdk/factory-settings";
 import { type FailedTry, type Feedback, NOTE_MARK, triesUsed } from "@factorify/sdk/protocol";
-import { RUN_PASS_THRESHOLD_SQL } from "./control-plane-runs";
+import { RUN_PASS_THRESHOLD_SQL } from "./run-sql";
 import { eventTypeInRun } from "./factory-event-log";
 import { ATTEMPT_ACTIVITY_KIND, decodeFailure } from "./run-attempts";
 import { isTryOf } from "./run-entries";

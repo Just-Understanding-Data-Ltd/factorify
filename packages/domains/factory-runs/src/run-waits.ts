@@ -7,7 +7,7 @@ import { and, eq, exists, gt, isNull, lte, ne, notInArray } from "drizzle-orm";
 import { Option } from "effect";
 import { type ControlPlaneSqlite, decodeJson } from "@factorify/runtime";
 import { type EntryOutcome, whyItDoesNotFit } from "@factorify/sdk/protocol";
-import type { WorkflowSignal } from "./durable-workflow";
+import type { WorkflowSignal } from "./run-sql";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
 import { asEntryRow, entryWait, findEntry, finishEntry, liveEntries, type RunEntryRow } from "./run-entries";
 import { consumeSignal, insertSignal, oldestSignal, refuseSignal } from "./run-scope";

@@ -3,7 +3,6 @@ import { Effect, Option, Record, Result, Schema } from "effect";
 import { type AcceptedValue, acceptedBy, faultsOf, sayingMore } from "./accepted-value";
 import type { ARM_WORDS } from "./factory-settings";
 import { StepFailed } from "./failure";
-import type { RunInfo } from "./runtime";
 
 type ArmWord = (typeof ARM_WORDS)[number];
 
@@ -48,7 +47,11 @@ const misfitOf = (name: string, setting: Setting, arm: Schema.JsonObject): strin
 };
 
 /** The settings of a run by their schemas, which fill in the defaults. An arm that does not fit is told apart by name, before anything is paid for. */
-export const readSettings = <S extends SettingsByName>(settings: S, workflow: string, { arm, armId }: RunInfo): Effect.Effect<Schema.Struct.Type<S>, StepFailed> =>
+export const readSettings = <S extends SettingsByName>(
+  settings: S,
+  workflow: string,
+  { arm, armId }: { readonly arm: Schema.JsonObject; readonly armId: string | undefined },
+): Effect.Effect<Schema.Struct.Type<S>, StepFailed> =>
   Effect.mapError(Schema.decodeUnknownEffect(Schema.toCodecJson(Schema.Struct(settings)))(arm), () => {
     const misfits = Object.entries(settings).flatMap(([name, setting]) => misfitOf(name, setting, arm) ?? []);
     const which = armId === undefined ? "The run's arm" : armId === "default" ? "A run without an arm" : `The arm "${armId}"`;

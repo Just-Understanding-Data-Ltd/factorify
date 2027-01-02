@@ -12,8 +12,22 @@ const MINUTE = 60_000;
 const at = (clock: string, day = "23"): string => `2026-12-${day}T${clock}:00.000Z`;
 
 /** A line of the log as the control plane writes one of a run or of a step. */
-const line = (run_id: string, factory_id: string, event_type: string, occurred_at: string, payload: object = {}, stage_id: string | null = null) =>
-  createFactoryEventsFactory({ event_type, occurred_at, source: "control-plane", run_id, factory_id, stage_id, payload_json: JSON.stringify(payload) });
+const line = (
+  run_id: string,
+  factory_id: string,
+  event_type: string,
+  occurred_at: string,
+  opts: { readonly payload?: object; readonly stage_id?: string | null } = {},
+) =>
+  createFactoryEventsFactory({
+    event_type,
+    occurred_at,
+    source: "control-plane",
+    run_id,
+    factory_id,
+    stage_id: opts.stage_id ?? null,
+    payload_json: JSON.stringify(opts.payload ?? {}),
+  });
 
 /**
  * A control plane at twenty to two in the afternoon of 23 December, with two factories that nobody has heard of. A kite
@@ -29,35 +43,48 @@ const open = Effect.gen(function* () {
     .insert(factoryEvents)
     .values([
       line("kite", "kites", "run_created", at("09:40")),
-      line("kite", "kites", "run_claimed", at("09:50"), { toStatus: "running" }),
-      line("kite", "kites", "run_stage_started", at("09:50"), { kind: "step", attempt: 1, resources: JSON.stringify(["gpu"]) }, "film"),
-      line("kite", "kites", "run_stage_completed", at("10:20"), { attempt: 1, ok: false, durationMs: 30 * MINUTE, costMillicents: 400, errorSignature: "out_of_memory" }, "film"),
-      line("kite", "kites", "run_stage_completed", at("11:05"), { attempt: 1, ok: true, durationMs: 40 * MINUTE, costMillicents: 600 }, "film"),
-      line("kite", "kites", "run_passed", at("11:10"), { toStatus: "passed" }),
+      line("kite", "kites", "run_claimed", at("09:50"), { payload: { toStatus: "running" } }),
+      line("kite", "kites", "run_stage_started", at("09:50"), { payload: { kind: "step", attempt: 1, resources: JSON.stringify(["gpu"]) }, stage_id: "film" }),
+      line("kite", "kites", "run_stage_completed", at("10:20"), { payload: { attempt: 1, ok: false, durationMs: 30 * MINUTE, costMillicents: 400, errorSignature: "out_of_memory" }, stage_id: "film" }),
+      line("kite", "kites", "run_stage_completed", at("11:05"), { payload: { attempt: 1, ok: true, durationMs: 40 * MINUTE, costMillicents: 600 }, stage_id: "film" }),
+      line("kite", "kites", "run_passed", at("11:10"), { payload: { toStatus: "passed" } }),
       line("lantern", "lanterns", "run_created", at("09:00")),
-      line("lantern", "lanterns", "run_claimed", at("09:05"), { toStatus: "running" }),
-      line("lantern", "lanterns", "run_failed", at("09:35"), { toStatus: "failed", errorSignature: "no_oil" }, "light"),
+      line("lantern", "lanterns", "run_claimed", at("09:05"), { payload: { toStatus: "running" } }),
+      line("lantern", "lanterns", "run_failed", at("09:35"), { payload: { toStatus: "failed", errorSignature: "no_oil" }, stage_id: "light" }),
       line("kite-before", "kites", "run_created", at("09:00", "22")),
-      line("kite-before", "kites", "run_claimed", at("09:05", "22"), { toStatus: "running" }),
-      line("kite-before", "kites", "run_stage_started", at("09:05", "22"), { kind: "step", attempt: 1, resources: JSON.stringify(["gpu"]) }, "film"),
-      line("kite-before", "kites", "run_stage_completed", at("09:15", "22"), { attempt: 1, ok: true, durationMs: 10 * MINUTE, costMillicents: 250 }, "film"),
-      line("kite-before", "kites", "run_passed", at("09:20", "22"), { toStatus: "passed" }),
+      line("kite-before", "kites", "run_claimed", at("09:05", "22"), { payload: { toStatus: "running" } }),
+      line("kite-before", "kites", "run_stage_started", at("09:05", "22"), { payload: { kind: "step", attempt: 1, resources: JSON.stringify(["gpu"]) }, stage_id: "film" }),
+      line("kite-before", "kites", "run_stage_completed", at("09:15", "22"), { payload: { attempt: 1, ok: true, durationMs: 10 * MINUTE, costMillicents: 250 }, stage_id: "film" }),
+      line("kite-before", "kites", "run_passed", at("09:20", "22"), { payload: { toStatus: "passed" } }),
     ])
     .run();
-  const span = (id: string, run_id: string, stage_kind: string, ended_at: string, duration_ms: number, more: Partial<typeof runSpans.$inferInsert> = {}) =>
-    createRunSpansFactory({ id, span_id: id, run_id, stage_id: "film", stage_kind, status: "ok", started_at: new Date(Date.parse(ended_at) - duration_ms).toISOString(), ended_at, duration_ms, ...more });
+  const span = (id: string, run_id: string, stage_kind: string, timing: { readonly ended_at: string; readonly duration_ms: number }, more: Partial<typeof runSpans.$inferInsert> = {}) =>
+    createRunSpansFactory({
+      id,
+      span_id: id,
+      run_id,
+      stage_id: "film",
+      stage_kind,
+      status: "ok",
+      started_at: new Date(Date.parse(timing.ended_at) - timing.duration_ms).toISOString(),
+      ended_at: timing.ended_at,
+      duration_ms: timing.duration_ms,
+      ...more,
+    });
   db.orm
     .insert(runSpans)
     .values([
-      span("s1", "kite", "render", at("10:19"), 20 * MINUTE, { parent_span_id: "step-1", status: "error", metadata_json: JSON.stringify({ program: "renderer", errorSignature: "out_of_memory", waitedMs: 2 * MINUTE }) }),
-      span("s2", "kite", "render", at("11:04"), 30 * MINUTE, { parent_span_id: "step-2", metadata_json: JSON.stringify({ program: "renderer", attempt: 2, waitedMs: 4 * MINUTE }) }),
-      span("s3", "kite", "likeness-check", at("11:05"), 5, { parent_span_id: "step-2", metadata_json: JSON.stringify({ cached: 1 }) }),
-      span("s4", "kite-before", "render", at("09:14", "22"), 8 * MINUTE, { parent_span_id: "step-0", metadata_json: JSON.stringify({ program: "renderer" }) }),
+      span("s1", "kite", "render", { ended_at: at("10:19"), duration_ms: 20 * MINUTE }, { parent_span_id: "step-1", status: "error", metadata_json: JSON.stringify({ program: "renderer", errorSignature: "out_of_memory", waitedMs: 2 * MINUTE }) }),
+      span("s2", "kite", "render", { ended_at: at("11:04"), duration_ms: 30 * MINUTE }, { parent_span_id: "step-2", metadata_json: JSON.stringify({ program: "renderer", attempt: 2, waitedMs: 4 * MINUTE }) }),
+      span("s3", "kite", "likeness-check", { ended_at: at("11:05"), duration_ms: 5 }, { parent_span_id: "step-2", metadata_json: JSON.stringify({ cached: 1 }) }),
+      span("s4", "kite-before", "render", { ended_at: at("09:14", "22"), duration_ms: 8 * MINUTE }, { parent_span_id: "step-0", metadata_json: JSON.stringify({ program: "renderer" }) }),
     ])
     .run();
-  const attempt = (id: string, attemptNo: number, status: string, started: string, ended: string, failure?: object) =>
-    createRunActivitiesFactory({ id, run_id: "lantern", stage_id: "light", activity_name: "attempt", activity_kind: "attempt", attempt: attemptNo, status, scheduled_at: started, started_at: started, completed_at: ended, duration_ms: Date.parse(ended) - Date.parse(started), failure_json: failure === undefined ? null : JSON.stringify(failure) });
-  db.orm.insert(runActivities).values([attempt("a1", 1, "failed", at("09:05"), at("09:15"), { errorSignature: "no_oil" }), attempt("a2", 2, "failed", at("09:20"), at("09:35"), { errorSignature: "no_oil" })]).run();
+  const attempt = (id: string, attemptNo: number, status: string, spanWindow: readonly [string, string], failure?: object) => {
+    const [started, ended] = spanWindow;
+    return createRunActivitiesFactory({ id, run_id: "lantern", stage_id: "light", activity_name: "attempt", activity_kind: "attempt", attempt: attemptNo, status, scheduled_at: started, started_at: started, completed_at: ended, duration_ms: Date.parse(ended) - Date.parse(started), failure_json: failure === undefined ? null : JSON.stringify(failure) });
+  };
+  db.orm.insert(runActivities).values([attempt("a1", 1, "failed", [at("09:05"), at("09:15")], { errorSignature: "no_oil" }), attempt("a2", 2, "failed", [at("09:20"), at("09:35")], { errorSignature: "no_oil" })]).run();
   type Asked = Partial<typeof getDiagnostics.input.Type>;
   return {
     diagnostics: (input: Asked = {}) => getDiagnostics.run(deps, { ...today, ...input }),

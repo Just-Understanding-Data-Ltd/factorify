@@ -3,7 +3,7 @@ import type { AgentRequestMethod, AgentRequestParamsByMethod, InitializeRequest,
 import { chosenModel, type TurnFailure, turnFailure, type TurnLog, reasonOf, type TurnSettings } from "@factorify/provider-core";
 import { type AgentRefusal, TOOL_SERVER, type ToolServer } from "@factorify/provider-core/node";
 import { Effect, Option, type Schema } from "effect";
-import type { AcpAgent } from "./index";
+import type { AcpAgent } from "./types";
 import { type Connection, errorText } from "./connection";
 import { choicesOf, modelOption } from "./settings";
 import { AUTH_REQUIRED, type ConfigOption, configOptionsOf, decodeCreated, decodeInitialized, type OpenedSession, openedSession, PROTOCOL_VERSION } from "./wire";

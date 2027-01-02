@@ -5,9 +5,9 @@ import { basename, dirname, join } from "node:path";
 import { Cause, Clock, Effect, Option, Schedule, Schema, Semaphore } from "effect";
 import type { AuditLog } from "@domains/audit";
 import { deleteR2Object, isPartial, keepFile, keysOfBackups, listR2Objects, putR2File, type R2S3Config, sha256OfFile } from "@domains/factory-runs";
+import type { ConfigStore } from "../platform/config-store";
 import type { Instrumentation } from "../platform/instrumentation";
 import { copyAndCheck, type SqliteDb } from "../platform/db/sqlite";
-import type { ControlPlaneDeps } from "../platform/use-case";
 import { attempt, type ControlPlaneError, isRecent, refuse } from "@factorify/runtime";
 
 /** Where copies of the database are in the bucket. */
@@ -171,7 +171,7 @@ export type BackupRunner = ReturnType<typeof makeBackupRunner>;
 const decodeWhere = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ r2Key: Schema.String })));
 
 /** The newest copy of the database that was made, whoever asked for it, and where it went. One dated after `now` does not count. */
-export const newestBackup = ({ instrumentation }: Pick<ControlPlaneDeps, "instrumentation">, now: Date) =>
+export const newestBackup = ({ instrumentation }: { readonly instrumentation: Instrumentation }, now: Date) =>
   instrumentation.listEventsKeyset({ eventTypes: ["backup_completed"], upTo: now.toISOString(), limit: 1 }).pipe(
     Effect.map(({ events: [newest] }) => {
       if (newest === undefined) return undefined;
@@ -186,7 +186,12 @@ export type Backup = NonNullable<Effect.Success<ReturnType<typeof newestBackup>>
  * newest copy, whoever asked for it, so restarts neither put one off nor add one. When that copy is not in
  * R2, as after an import, one is due at once. It first looks a minute after the start, when all has settled.
  */
-export const runDatabaseBackups = (deps: Pick<ControlPlaneDeps, "backup" | "configStore" | "instrumentation" | "r2Config">) =>
+export const runDatabaseBackups = (deps: {
+  readonly backup: BackupRunner;
+  readonly configStore: ConfigStore;
+  readonly instrumentation: Instrumentation;
+  readonly r2Config?: R2S3Config | undefined;
+}) =>
   Effect.suspend(() => {
     let failedAt: number | undefined;
     const look = Effect.gen(function* () {

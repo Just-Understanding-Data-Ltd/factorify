@@ -22,8 +22,18 @@ export const LINT_RULES = [
   "typescript/triple-slash-reference",
   "eslint/no-eval",
   "eslint/no-new-func",
+  "eslint/no-param-reassign",
+  "eslint/max-depth",
+  "eslint/max-params",
   "typescript/no-implied-eval",
 ] as const;
+
+/** Rules whose exact strict option tuple is pinned (loosening the threshold fails lint:project). */
+export const PINNED_RULE_OPTIONS: ReadonlyMap<string, string> = new Map([
+  ["typescript/consistent-type-assertions", JSON.stringify(["error", { assertionStyle: "never" }])],
+  ["eslint/max-depth", JSON.stringify(["error", 4])],
+  ["eslint/max-params", JSON.stringify(["error", 5])],
+]);
 
 /**
  * Rules that come with type-aware linting and are off. They are about how a value prints, sorts or copies,

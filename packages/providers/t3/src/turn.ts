@@ -152,8 +152,13 @@ const makeReader = (mcp: Mcp, threadId: string, turnId: string, log: TurnLog, st
 };
 
 /** Follow a run to its end. Gives the agent's answer. */
-const follow = (mcp: Mcp, started: Started, { turnId }: TurnRequest, log: TurnLog, after: number, onEnd: () => void): Effect.Effect<string, TurnFailure | T3Error> =>
+const follow = (
+  mcp: Mcp,
+  started: Started,
+  opts: { readonly turnId: string; readonly log: TurnLog; readonly after: number; readonly onEnd: () => void },
+): Effect.Effect<string, TurnFailure | T3Error> =>
   Effect.gen(function* () {
+    const { turnId, log, after, onEnd } = opts;
     log.add({ nativeSessionId: started.threadId, events: [] });
     const reader = makeReader(mcp, started.threadId, turnId, log, after);
     const fail = (message: string) => turnFailure(reasonOf(message) ?? "failed", message, { ...log.facts(), said: log.answer() || undefined });
@@ -255,7 +260,7 @@ export const runThread = (mcp: Mcp, records: string, request: TurnRequest, model
           mcp.call(tool, { ...input, clientRequestId: randomUUID() }, Started),
           (started) => {
             threadId = started.threadId;
-            return follow(mcp, started, request, log, after, () => (ended = true));
+            return follow(mcp, started, { turnId: request.turnId, log, after, onEnd: () => (ended = true) });
           },
           (started) => (ended ? Effect.void : stop(mcp, started)),
         );

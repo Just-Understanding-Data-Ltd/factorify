@@ -4,26 +4,16 @@ import type { Tool as AiTool, Toolkit } from "effect/ai";
 import { isRateLimitSignature } from "@factorify/media-core";
 import { askedToFit, checkTurnTools, jsonIn, type TurnTool, turnToolsOf } from "@factorify/provider-core";
 import { acceptedBy, jsonSchemaOf } from "./accepted-value";
+import type { Agent as AgentType, BoundAgentTools } from "./agent-types";
 import { type AgentReply, type StandingConversation, StepError, type StepTools } from "./journal";
 import { makeStep, type StepOptions } from "./make-step";
 import { type AgentChoice, type AgentThread, AgentThreadSchema, answerIn, AT_RESERVE, type Feedback, SavedAnswerSchema } from "./protocol";
 import { StepContext } from "./runtime";
-import { agentCapability, choiceOf, choose, type Chosen, type NamedAgent, settled, type Whom, type WrittenSettings } from "./settings";
+import { agentCapability, choiceOf, choose, type Chosen, settled, type Whom, type WrittenSettings } from "./settings";
 import { lendTools, type Tool } from "./tool";
 
-/** Tools bound to an Agent, from an `effect/ai` Toolkit + handlers. Pure names for listings, lent on each turn. */
-export interface BoundAgentTools {
-  readonly names: ReadonlyArray<string>;
-  readonly lend: Effect.Effect<ReadonlyArray<TurnTool>, StepError, StepContext>;
-}
-
-/** An agent with a name, which any step can ask and an arm can set differently. */
-export interface Agent<Name extends string = string> extends NamedAgent<Name> {
-  /** @deprecated Use `toolkit` + `handlers` from `effect/ai` instead. */
-  readonly tools?: ReadonlyArray<Tool>;
-  /** Functions from `effect/ai` that it may call, whatever an arm sets. */
-  readonly boundTools?: BoundAgentTools;
-}
+export type { BoundAgentTools };
+export type Agent<Name extends string = string> = AgentType<Name>;
 
 type WithAgentToolkit<Tools extends Record<string, AiTool.Any>> =
   | { readonly toolkit?: undefined; readonly handlers?: undefined }

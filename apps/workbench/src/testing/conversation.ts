@@ -64,8 +64,16 @@ export const did = (type: string, from: number, to: number | null, over: Partial
 });
 
 /** A tool that the agent called, with what it was given and what came of it. */
-export const called = (tool: string, input: object, from: number, to: number | null, output = "", over: Partial<AgentStreamItemRow> = {}): AgentStreamItemRow =>
-  did("mcp_tool_call", from, to, { title: tool, payload_json: JSON.stringify({ tool, input }), detail_text: output, ...over });
+export const called = (
+  tool: string,
+  input: object,
+  from: number,
+  to: number | null,
+  extra: string | Partial<AgentStreamItemRow> = "",
+): AgentStreamItemRow => {
+  const over = typeof extra === "string" ? { detail_text: extra } : extra;
+  return did("mcp_tool_call", from, to, { title: tool, payload_json: JSON.stringify({ tool, input }), detail_text: "", ...over });
+};
 
 export const ran = (command: string, from: number, to: number | null, output = "", over: Partial<AgentStreamItemRow> = {}): AgentStreamItemRow =>
   did("command_execution", from, to, { title: command, payload_json: JSON.stringify({ tool: "Bash", input: { command }, command }), detail_text: output, ...over });

@@ -6,8 +6,26 @@ import { createHash } from "node:crypto";
 import { and, eq, inArray, like, sql } from "drizzle-orm";
 import { Schema } from "effect";
 import type { ControlPlaneSqlite } from "@factorify/runtime";
-import { DEFAULT_PASS_MARK } from "@factorify/sdk/protocol";
+import {
+  factoryPassThresholdSql,
+  RUN_AI_PASSED_SQL,
+  RUN_HAS_PENDING_APPROVAL_SQL,
+  RUN_MANIFEST_IN_LIST_SQL,
+  RUN_PASS_THRESHOLD_SQL,
+  runAiPassed,
+  runStatus,
+} from "./run-sql";
 import { CLEAR_RUN_LEASE, transitionRun, type RunTransitionResult } from "./run-state-machine";
+
+export {
+  factoryPassThresholdSql,
+  RUN_AI_PASSED_SQL,
+  RUN_HAS_PENDING_APPROVAL_SQL,
+  RUN_MANIFEST_IN_LIST_SQL,
+  RUN_PASS_THRESHOLD_SQL,
+  runAiPassed,
+  runStatus,
+};
 import { topicTitle } from "./run-inputs";
 import { OPEN_RUN_STATUSES, type RunPriority } from "./run-status";
 import { DescendantRun, RunBreadcrumbNode } from "./run-tree-schema";
@@ -90,12 +108,6 @@ export const insertQueuedRootRun = (db: ControlPlaneSqlite, run: QueuedRootRun):
     .run();
 };
 
-/**
- * SQL for the manifest of the factory_runs row in scope without the criteria of its rubric. They can be long, and
- * whoever lists runs does not read them.
- */
-export const RUN_MANIFEST_IN_LIST_SQL = "CASE WHEN json_valid(factory_runs.manifest_json) THEN json_remove(factory_runs.manifest_json, '$.rubric.criteriaJson') ELSE factory_runs.manifest_json END";
-
 /** What a benchmark case freezes from a run: its input, and the verdict and score it earned. */
 export const findRunForBenchmark = (db: ControlPlaneSqlite, runId: string) =>
   db
@@ -152,37 +164,6 @@ export const descendantRuns = (db: ControlPlaneSqlite, runId: string, maxHops: n
 /** How many runs name this run as their parent. */
 export const countChildRuns = (db: ControlPlaneSqlite, runId: string): number =>
   db.$count(factoryRuns, eq(factoryRuns.parent_run_id, runId)).sync();
-
-/** SQL for the pass mark that a factory has now, given SQL for its id. `factoryPassMark` reads that of one. */
-export const factoryPassThresholdSql = (factoryId: string): string =>
-  `COALESCE((SELECT rb.pass_threshold FROM factories f JOIN rubrics rb ON rb.id = f.default_rubric_id WHERE f.id = ${factoryId}), ${DEFAULT_PASS_MARK})`;
-
-/**
- * SQL for the pass mark of the factory_runs row in scope: the one it was created with, or that of its factory's
- * rubric for a run from before runs kept their own. A manifest that cannot be read must not make a list fail.
- */
-export const RUN_PASS_THRESHOLD_SQL = `COALESCE(CASE WHEN json_valid(factory_runs.manifest_json) THEN json_extract(factory_runs.manifest_json, '$.rubric.passMark') END, ${factoryPassThresholdSql("factory_runs.factory_id")})`;
-
-/**
- * SQL for "did the judge pass the factory_runs row in scope": its score reaches the pass mark and nothing blocks
- * it. NULL when nothing scored it. Annotations and the review queue's disagreement filter share it.
- */
-export const RUN_AI_PASSED_SQL = `(CASE WHEN rubric_score IS NOT NULL THEN rubric_score >= ${RUN_PASS_THRESHOLD_SQL} AND COALESCE(blocker_count, 0) = 0 END)`;
-
-/**
- * SQL for "a gate of the factory_runs row in scope waits for a reviewer". The human-approval
- * bucket of the run list and the queue overview both count it.
- */
-export const RUN_HAS_PENDING_APPROVAL_SQL =
-  "EXISTS (SELECT 1 FROM approval_gates ag WHERE ag.run_id = factory_runs.id AND ag.status = 'pending')";
-
-/** A run's status, or null when the run does not exist. */
-export const runStatus = (db: ControlPlaneSqlite, runId: string): string | null =>
-  db.select({ status: factoryRuns.status }).from(factoryRuns).where(eq(factoryRuns.id, runId)).get()?.status ?? null;
-
-/** The judge's verdict on a run: 1 when it passed the work, 0 when it did not, null when the run has no score or does not exist. */
-export const runAiPassed = (db: ControlPlaneSqlite, runId: string): number | null =>
-  db.select({ aiPassed: sql.raw(RUN_AI_PASSED_SQL).mapWith(Number) }).from(factoryRuns).where(eq(factoryRuns.id, runId)).get()?.aiPassed ?? null;
 
 /** Suspend a running run for human review at `stageId`, releasing its lease so no worker holds it while it waits. It has got over what an earlier attempt failed with. */
 export const holdRunForReview = (db: ControlPlaneSqlite, runId: string, stageId: string, at: string): RunTransitionResult =>

@@ -17,7 +17,7 @@ import { and, eq, inArray, isNotNull, sql, type SQL } from "drizzle-orm";
 import { Schema } from "effect";
 import type { ControlPlaneSqlite } from "@factorify/runtime";
 import { PARENT_CLOSE_POLICIES, type ParentClosePolicy } from "@factorify/sdk/protocol";
-import type { WorkflowSignal } from "./durable-workflow";
+import type { WorkflowSignal } from "./run-sql";
 import { appendFactoryEvent } from "./factory-event-log";
 import { recordClosing } from "./run-closings";
 import { makeFactoryEventEnvelope } from "./instrumentation";

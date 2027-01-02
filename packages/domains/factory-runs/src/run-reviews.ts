@@ -8,7 +8,7 @@ import { insertAnnotation } from "@domains/annotations";
 import { attempt, ControlPlaneError, type ControlPlaneSqlite, inTransaction, refuse } from "@factorify/runtime";
 import { answerIn, criteriaIn, isNote, type ReviewFile, type ReviewStep, type ReviewSubject, type RunEntry } from "@factorify/sdk/protocol";
 import { rewindTargetOf } from "./approval-gates";
-import { runAiPassed, RUN_PASS_THRESHOLD_SQL } from "./control-plane-runs";
+import { runAiPassed, RUN_PASS_THRESHOLD_SQL } from "./run-sql";
 import { artifactUrl } from "./published-file";
 import { asEntryRow, entryWait, listRunEntries, LIVE_ENTRY, liveEntries, placesToGoBack } from "./run-entries";
 import { withOwnAttachments } from "./run-artifacts";

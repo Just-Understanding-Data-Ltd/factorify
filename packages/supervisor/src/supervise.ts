@@ -4,50 +4,20 @@
  * are one conversation. It decides nothing itself: what its agent does, it does with tools, and the control plane has
  * the last word on each.
  */
-import { Agent, type BoundAgentTools, defineFactory, definePlugin, sleep, step, type StepContext, StepError, throughAgent, type Tool, workflow } from "@factorify/sdk";
+import { Agent, defineFactory, definePlugin, sleep, step, StepError, throughAgent, workflow } from "@factorify/sdk";
 import { everyMs } from "@factorify/sdk/factory-settings";
-import { Duration, Effect, type Schema } from "effect";
-import { codeCapability, LaunchInput, Launched, Look, LOOK, type News, SUPERVISOR_FACTORY_ID } from "./launch";
+import { Duration, Effect } from "effect";
+import type { SupervisionHost } from "./host";
+import { codeCapability, LaunchInput, Launched, Look, LOOK, SUPERVISOR_FACTORY_ID } from "./launch";
 import { askWithTools } from "./tools";
-import { briefing, goingOn, ONCE_MORE, type PutBack, putBackText, UNLOADED } from "./words";
+import { briefing, goingOn, ONCE_MORE, putBackText, UNLOADED } from "./words";
+
+export type { SupervisionHost };
 
 /** An agent that mends something runs tests and waits for them, so it has long. */
 const LONGEST_LOOK = "3 hours";
 /** A launch that has looked so often ends. The next one goes on with the conversation. */
 const MOST_LOOKS = 50;
-
-type Done<A> = Effect.Effect<A, StepError, StepContext>;
-
-/** A machine that has the code of a factory, as its supervisor uses it. */
-export interface SupervisionHost {
-  /** The folder of the code, where the agent works. */
-  readonly folder: string;
-  /** Tools of the factory's own, which its vertical lends the supervisor (legacy). */
-  readonly tools: ReadonlyArray<Tool>;
-  /** `effect/ai` toolkit of the factory's own, which its vertical lends the supervisor. */
-  readonly boundTools?: BoundAgentTools | undefined;
-  readonly news: Done<News>;
-  /** What a run did, with its files fetched into the folder: the big ones only when they are named. */
-  readonly lookAtRun: (run: string, files: ReadonlyArray<string>) => Done<Schema.Json>;
-  /** What a shell command printed and how it ended, whether or not that was well. */
-  readonly run: (command: string, minutes: number) => Done<string>;
-  readonly write: (path: string, text: string) => Done<void>;
-  readonly edit: (path: string, before: string, after: string) => Done<void>;
-  /** Whether files were written or edited since the code was last loaded. What a command changes is not seen. */
-  readonly hasUnloaded: () => boolean;
-  /** The files that its worker put back when it started, because the code did not load with what was left in them, and where that is kept. The person is told first, once. It is answered until the agent `wasHeard`. */
-  readonly putBack: Done<(PutBack & { readonly wasHeard: () => void }) | undefined>;
-  /** `byPerson`: a person had stopped it before, so it is theirs to start. */
-  readonly stop: (reason: string) => Done<{ readonly byPerson: boolean }>;
-  /**
-   * Test the code with this command, check it and use it from now on. Answers how many more changes may be loaded, and
-   * which other workers have this code and go on with what they have.
-   */
-  readonly load: (change: { readonly changed: string; readonly commit?: string; readonly test?: string }) => Done<{ readonly left: number; readonly elsewhere: ReadonlyArray<string> }>;
-  readonly makeAgain: (again: { readonly run: string; readonly fromStep: string; readonly note: string }) => Done<void>;
-  readonly start: Done<void>;
-  readonly tell: (notice: { readonly title: string; readonly detail: string; readonly needsThem: boolean }) => Done<void>;
-}
 
 const keeperOf = ({ supervisor }: LaunchInput, host?: SupervisionHost) => {
   const { name, tools: _names, ...settings } = supervisor.agent;

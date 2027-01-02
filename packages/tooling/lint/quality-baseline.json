@@ -1,0 +1,906 @@
+{
+  "apps/cli/src/commands/event-lines.ts": {
+    "maxNestedTernaries": 1
+  },
+  "apps/cli/src/commands/import.ts": {
+    "maxNestedTernaries": 3
+  },
+  "apps/cli/src/commands/install.ts": {
+    "maxCyclomatic": 19,
+    "maxCognitive": 19,
+    "maxNestedTernaries": 1
+  },
+  "apps/cli/src/commands/review.ts": {
+    "maxCyclomatic": 18,
+    "maxCognitive": 22,
+    "maxNestedTernaries": 1
+  },
+  "apps/cli/src/commands/shortcuts.ts": {
+    "maxNestedTernaries": 1
+  },
+  "apps/cli/src/commands/status.ts": {
+    "maxNestedTernaries": 1
+  },
+  "apps/cli/src/commands/tidy.ts": {
+    "maxNestedTernaries": 2
+  },
+  "apps/cli/src/commands/update-all.ts": {
+    "maxCyclomatic": 23,
+    "maxCognitive": 35,
+    "maxNestedTernaries": 3
+  },
+  "apps/cli/src/commands/update-check.ts": {
+    "maxNestedTernaries": 1
+  },
+  "apps/cli/src/commands/update-here-ops.ts": {
+    "maxCognitive": 18
+  },
+  "apps/cli/src/commands/update-here.ts": {
+    "maxCyclomatic": 26,
+    "maxCognitive": 29
+  },
+  "apps/cli/src/control-plane.ts": {
+    "maxNestedTernaries": 1
+  },
+  "apps/cli/src/flags.ts": {
+    "maxCyclomatic": 16,
+    "maxCognitive": 25,
+    "maxNestedTernaries": 1
+  },
+  "apps/cli/src/machine/checkout.ts": {
+    "maxCyclomatic": 17,
+    "maxCognitive": 27
+  },
+  "apps/cli/src/machine/running.ts": {
+    "maxCallbackDepth": 4
+  },
+  "apps/cli/src/machine/services.ts": {
+    "maxNestedTernaries": 1
+  },
+  "apps/cli/src/worker-start.ts": {
+    "maxCyclomatic": 26,
+    "maxCognitive": 25,
+    "maxNestedTernaries": 1
+  },
+  "apps/control-plane/src/api-docs-derived.ts": {
+    "maxCyclomatic": 17,
+    "maxCognitive": 17,
+    "maxNestedTernaries": 1
+  },
+  "apps/control-plane/src/api-docs.ts": {
+    "maxNestedTernaries": 1
+  },
+  "apps/control-plane/src/index.ts": {
+    "maxFnLines": 124,
+    "maxCyclomatic": 17,
+    "maxCognitive": 16
+  },
+  "apps/control-plane/src/routes-transport.ts": {
+    "maxCyclomatic": 19,
+    "maxCognitive": 35
+  },
+  "apps/control-plane/src/use-case-http.ts": {
+    "maxCognitive": 19
+  },
+  "apps/control-plane/src/use-case-mcp.ts": {
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/app/app.ts": {
+    "maxCyclomatic": 22,
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/app/live-events.ts": {
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/app/nav-registry.ts": {
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/app/sse-stream.ts": {
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/app/workbench-shell.ts": {
+    "maxFnLines": 122,
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/components/shared/conversation-marks.ts": {
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/components/shared/date-range-picker.ts": {
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/components/shared/line-chart-time.ts": {
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/components/shared/line-chart.ts": {
+    "maxCyclomatic": 20,
+    "maxCognitive": 19,
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/components/shared/list-row.ts": {
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/components/shared/markdown.ts": {
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/components/shared/notification-rows.ts": {
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/components/shared/provider-limits.ts": {
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/components/ui/copy-field.ts": {
+    "maxNestedTernaries": 2
+  },
+  "apps/workbench/src/components/ui/data-table.ts": {
+    "maxNestedTernaries": 2
+  },
+  "apps/workbench/src/components/ui/dialog.ts": {
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/features/bandits/bandits-page.ts": {
+    "maxFnLines": 126
+  },
+  "apps/workbench/src/features/bandits/components/arm-agents-modal.ts": {
+    "maxFnLines": 121,
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/features/bandits/components/gepa-panel.ts": {
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/features/bandits/components/provider-pacing-card.ts": {
+    "maxNestedTernaries": 2
+  },
+  "apps/workbench/src/features/benchmarks/benchmarks-page.ts": {
+    "maxFnLines": 251,
+    "maxCognitive": 17,
+    "maxNestedTernaries": 5
+  },
+  "apps/workbench/src/features/dashboard/components/factories.ts": {
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/features/dashboard/components/outcomes-view.ts": {
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/features/dashboard/components/workers.ts": {
+    "maxNestedTernaries": 2
+  },
+  "apps/workbench/src/features/dashboard/dashboard-page.ts": {
+    "maxCognitive": 16,
+    "maxNestedTernaries": 2
+  },
+  "apps/workbench/src/features/dashboard/diagnostics.ts": {
+    "maxNestedTernaries": 2
+  },
+  "apps/workbench/src/features/dashboard/outcomes.ts": {
+    "maxNestedTernaries": 2
+  },
+  "apps/workbench/src/features/factories/supervisor-words.ts": {
+    "maxNestedTernaries": 2
+  },
+  "apps/workbench/src/features/ops/session-rows.ts": {
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/features/outbound-webhooks/components/deliveries.ts": {
+    "maxNestedTernaries": 4
+  },
+  "apps/workbench/src/features/outbound-webhooks/components/outbound-form.ts": {
+    "maxCyclomatic": 18,
+    "maxCognitive": 18,
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/features/outbound-webhooks/components/rotate-secret.ts": {
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/features/outbound-webhooks/outbound-draft.ts": {
+    "maxCyclomatic": 24,
+    "maxCognitive": 25,
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/features/outbound-webhooks/outbound-webhooks-page.ts": {
+    "maxNestedTernaries": 2
+  },
+  "apps/workbench/src/features/outbound-webhooks/outbound-words.ts": {
+    "maxNestedTernaries": 2
+  },
+  "apps/workbench/src/features/providers/components/add-provider.ts": {
+    "maxCognitive": 16,
+    "maxNestedTernaries": 3
+  },
+  "apps/workbench/src/features/providers/components/provider-panel.ts": {
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/features/providers/components/settings.ts": {
+    "maxNestedTernaries": 3
+  },
+  "apps/workbench/src/features/providers/components/sign-in.ts": {
+    "maxCyclomatic": 19,
+    "maxCognitive": 24,
+    "maxNestedTernaries": 5
+  },
+  "apps/workbench/src/features/providers/provider-form.ts": {
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/features/providers/providers-page.ts": {
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/features/providers/standing.ts": {
+    "maxCyclomatic": 17,
+    "maxCognitive": 19,
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/features/queues/queue-page.ts": {
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/features/review/annotations-page.ts": {
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/features/review/components/comparison-result.ts": {
+    "maxNestedTernaries": 2
+  },
+  "apps/workbench/src/features/review/components/contests.ts": {
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/features/review/components/factory-approval.ts": {
+    "maxCyclomatic": 16,
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/features/review/components/run-review.ts": {
+    "maxCyclomatic": 33,
+    "maxCognitive": 34,
+    "maxNestedTernaries": 2
+  },
+  "apps/workbench/src/features/review/review-queue-page.ts": {
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/features/runs/agent-work.ts": {
+    "maxCyclomatic": 17,
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/features/runs/components/compact-history-table.ts": {
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/features/runs/components/conversation-composer.ts": {
+    "maxCyclomatic": 24,
+    "maxCognitive": 32,
+    "maxNestedTernaries": 6
+  },
+  "apps/workbench/src/features/runs/components/customize-workflow-view-modal.ts": {
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/features/runs/components/entry-detail.ts": {
+    "maxFnLines": 131,
+    "maxCyclomatic": 23,
+    "maxCognitive": 27,
+    "maxNestedTernaries": 5
+  },
+  "apps/workbench/src/features/runs/components/entry-table.ts": {
+    "maxNestedTernaries": 2
+  },
+  "apps/workbench/src/features/runs/components/event-history-table.ts": {
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/features/runs/components/history-table.ts": {
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/features/runs/components/json-viewer.ts": {
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/features/runs/components/run-waits-panel.ts": {
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/features/runs/components/thread-message.ts": {
+    "maxNestedTernaries": 3
+  },
+  "apps/workbench/src/features/runs/components/thread-work.ts": {
+    "maxNestedTernaries": 3
+  },
+  "apps/workbench/src/features/runs/run-rows.ts": {
+    "maxNestedTernaries": 2
+  },
+  "apps/workbench/src/features/runs/run-summary.ts": {
+    "maxNestedTernaries": 2
+  },
+  "apps/workbench/src/features/runs/run-waiting.ts": {
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/features/runs/start-run.ts": {
+    "maxCyclomatic": 18,
+    "maxCognitive": 18,
+    "maxNestedTernaries": 2
+  },
+  "apps/workbench/src/features/runs/thread-rows.ts": {
+    "maxCyclomatic": 17,
+    "maxCognitive": 24,
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/features/runs/workflow-detail-page.ts": {
+    "maxFnLines": 161,
+    "maxCyclomatic": 17,
+    "maxCognitive": 22,
+    "maxNestedTernaries": 4
+  },
+  "apps/workbench/src/features/runs/workflow-history.ts": {
+    "maxCyclomatic": 17,
+    "maxCognitive": 21
+  },
+  "apps/workbench/src/features/runs/workflows-page.ts": {
+    "maxFnLines": 137,
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/features/schedules/components/schedule-form.ts": {
+    "maxCyclomatic": 21,
+    "maxCognitive": 25,
+    "maxNestedTernaries": 4
+  },
+  "apps/workbench/src/features/schedules/components/webhook-calls.ts": {
+    "maxNestedTernaries": 3
+  },
+  "apps/workbench/src/features/schedules/components/webhook-form.ts": {
+    "maxCyclomatic": 20,
+    "maxCognitive": 24,
+    "maxNestedTernaries": 4
+  },
+  "apps/workbench/src/features/schedules/components/webhook-row.ts": {
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/features/schedules/components/webhook-test.ts": {
+    "maxNestedTernaries": 2
+  },
+  "apps/workbench/src/features/schedules/components/when-fields.ts": {
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/features/schedules/schedules-page.ts": {
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/features/schedules/timing-choice.ts": {
+    "maxCyclomatic": 19,
+    "maxCognitive": 20,
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/features/schedules/webhook-draft.ts": {
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/features/schedules/webhook-words.ts": {
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/features/schedules/webhooks-section.ts": {
+    "maxNestedTernaries": 2
+  },
+  "apps/workbench/src/features/workspaces/budget-draft.ts": {
+    "maxCyclomatic": 26,
+    "maxCognitive": 29,
+    "maxNestedTernaries": 2
+  },
+  "apps/workbench/src/features/workspaces/components/budget-form.ts": {
+    "maxNestedTernaries": 2
+  },
+  "apps/workbench/src/features/workspaces/components/workspace-row.ts": {
+    "maxCyclomatic": 26,
+    "maxCognitive": 35,
+    "maxNestedTernaries": 8
+  },
+  "apps/workbench/src/features/workspaces/usage-words.ts": {
+    "maxNestedTernaries": 2
+  },
+  "apps/workbench/src/features/workspaces/workspaces-page.ts": {
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/lib/arm-agents.ts": {
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/lib/conversations.ts": {
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/lib/format.ts": {
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/lib/run-status.ts": {
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/lib/schedule-words.ts": {
+    "maxCyclomatic": 20,
+    "maxCognitive": 23,
+    "maxNestedTernaries": 1
+  },
+  "apps/workbench/src/lib/start-values.ts": {
+    "maxNestedTernaries": 1
+  },
+  "packages/application/src/client.ts": {
+    "maxCyclomatic": 32,
+    "maxCognitive": 47,
+    "maxNestedTernaries": 1
+  },
+  "packages/application/src/features/economics/use-cases.ts": {
+    "maxCyclomatic": 16,
+    "maxCognitive": 16,
+    "maxNestedTernaries": 1
+  },
+  "packages/application/src/features/proposals/use-cases.ts": {
+    "maxCyclomatic": 16
+  },
+  "packages/application/src/features/studio/steps.ts": {
+    "maxNestedTernaries": 2
+  },
+  "packages/application/src/mcp.ts": {
+    "maxNestedTernaries": 1
+  },
+  "packages/application/src/platform/db/sqlite.ts": {
+    "maxNestedTernaries": 1
+  },
+  "packages/application/src/workflows/backup.ts": {
+    "maxNestedTernaries": 1
+  },
+  "packages/application/src/workflows/diagnosis/queued-run.ts": {
+    "maxCognitive": 19,
+    "maxNestedTernaries": 1
+  },
+  "packages/application/src/workflows/diagnosis/run-diagnosis.ts": {
+    "maxCyclomatic": 23,
+    "maxCognitive": 26,
+    "maxNestedTernaries": 2
+  },
+  "packages/application/src/workflows/diagnosis/system-diagnosis.ts": {
+    "maxCognitive": 16,
+    "maxNestedTernaries": 1
+  },
+  "packages/application/src/workflows/dispatch.ts": {
+    "maxFnLines": 274,
+    "maxCyclomatic": 19,
+    "maxCognitive": 23,
+    "maxNestedTernaries": 1
+  },
+  "packages/application/src/workflows/gepa.ts": {
+    "maxCyclomatic": 18,
+    "maxCognitive": 20
+  },
+  "packages/application/src/workflows/import/files.ts": {
+    "maxCognitive": 25
+  },
+  "packages/application/src/workflows/import/rows.ts": {
+    "maxCyclomatic": 20,
+    "maxCognitive": 42,
+    "maxNestedTernaries": 1
+  },
+  "packages/application/src/workflows/local-files.ts": {
+    "maxCognitive": 41
+  },
+  "packages/application/src/workflows/plugin-files.ts": {
+    "maxNestedTernaries": 1
+  },
+  "packages/application/src/workflows/plugins.ts": {
+    "maxCognitive": 23,
+    "maxCallbackDepth": 4
+  },
+  "packages/application/src/workflows/queues-andon.ts": {
+    "maxCyclomatic": 32,
+    "maxCognitive": 32,
+    "maxNestedTernaries": 1
+  },
+  "packages/application/src/workflows/run-workflow/index.ts": {
+    "maxCyclomatic": 24,
+    "maxCognitive": 29,
+    "maxNestedTernaries": 2
+  },
+  "packages/application/src/workflows/run-workflow/steps.ts": {
+    "maxFnLines": 183,
+    "maxCyclomatic": 24,
+    "maxCognitive": 24
+  },
+  "packages/application/src/workflows/run-workflow/waits.ts": {
+    "maxFnLines": 133,
+    "maxCognitive": 19
+  },
+  "packages/application/src/workflows/supervision/launching.ts": {
+    "maxCyclomatic": 31,
+    "maxCognitive": 33,
+    "maxNestedTernaries": 1
+  },
+  "packages/application/src/workflows/supervision/news.ts": {
+    "maxNestedTernaries": 4
+  },
+  "packages/application/src/workflows/worker-runtime.ts": {
+    "maxNestedTernaries": 2
+  },
+  "packages/application/src/workflows/workflow-engine.ts": {
+    "maxCyclomatic": 16
+  },
+  "packages/config/src/config-toml.ts": {
+    "maxFnLines": 160,
+    "maxNestedTernaries": 1
+  },
+  "packages/config/src/toml-reader.ts": {
+    "maxFnLines": 152
+  },
+  "packages/config/src/toml.ts": {
+    "maxCognitive": 22
+  },
+  "packages/domains/agents/src/agent-transcripts.ts": {
+    "maxFnLines": 139,
+    "maxCyclomatic": 19,
+    "maxCognitive": 18,
+    "maxNestedTernaries": 1
+  },
+  "packages/domains/agents/src/provider-credentials.ts": {
+    "maxFnLines": 289,
+    "maxNestedTernaries": 1
+  },
+  "packages/domains/audit/src/outbound-webhooks.ts": {
+    "maxCyclomatic": 22,
+    "maxCognitive": 32,
+    "maxNestedTernaries": 2
+  },
+  "packages/domains/audit/src/webhook-address.ts": {
+    "maxCyclomatic": 20,
+    "maxCognitive": 19
+  },
+  "packages/domains/bandit-arms/src/pacing.ts": {
+    "maxNestedTernaries": 1
+  },
+  "packages/domains/bandit-arms/src/proposal-evidence.ts": {
+    "maxCyclomatic": 20,
+    "maxCognitive": 37,
+    "maxNestedTernaries": 5
+  },
+  "packages/domains/bandit-arms/src/run-arm.ts": {
+    "maxNestedTernaries": 1
+  },
+  "packages/domains/bandit-arms/src/run-evidence.ts": {
+    "maxNestedTernaries": 1
+  },
+  "packages/domains/factories/src/benchmark-suites.ts": {
+    "maxFnLines": 212
+  },
+  "packages/domains/factories/src/factory-definitions.ts": {
+    "maxNestedTernaries": 1
+  },
+  "packages/domains/factories/src/input-fields.ts": {
+    "maxCyclomatic": 17
+  },
+  "packages/domains/factories/src/payload-schema.ts": {
+    "maxNestedTernaries": 1
+  },
+  "packages/domains/factories/src/run-config.ts": {
+    "maxNestedTernaries": 1
+  },
+  "packages/domains/factories/src/webhook-filter.ts": {
+    "maxCyclomatic": 20,
+    "maxCognitive": 26,
+    "maxNestedTernaries": 1
+  },
+  "packages/domains/factories/src/webhook-triggers.ts": {
+    "maxFnLines": 131,
+    "maxCyclomatic": 26,
+    "maxCognitive": 29
+  },
+  "packages/domains/factories/src/workflow-schedules.ts": {
+    "maxFnLines": 159,
+    "maxCyclomatic": 37,
+    "maxCognitive": 45,
+    "maxNestedTernaries": 1
+  },
+  "packages/domains/factory-runs/src/durable-workflow.ts": {
+    "maxFnLines": 224,
+    "maxCyclomatic": 17,
+    "maxCognitive": 17
+  },
+  "packages/domains/factory-runs/src/factory-event-log.ts": {
+    "maxNestedTernaries": 1
+  },
+  "packages/domains/factory-runs/src/fallback-arms.ts": {
+    "maxNestedTernaries": 2
+  },
+  "packages/domains/factory-runs/src/local-files.ts": {
+    "maxNestedTernaries": 1
+  },
+  "packages/domains/factory-runs/src/metrics.ts": {
+    "maxNestedTernaries": 2
+  },
+  "packages/domains/factory-runs/src/run-closings.ts": {
+    "maxNestedTernaries": 1
+  },
+  "packages/domains/factory-runs/src/run-comparisons.ts": {
+    "maxCognitive": 27,
+    "maxNestedTernaries": 2
+  },
+  "packages/domains/factory-runs/src/run-economics.ts": {
+    "maxCyclomatic": 32,
+    "maxCognitive": 40,
+    "maxNestedTernaries": 1
+  },
+  "packages/domains/factory-runs/src/run-entries.ts": {
+    "maxNestedTernaries": 1
+  },
+  "packages/domains/factory-runs/src/run-flow.ts": {
+    "maxCyclomatic": 18,
+    "maxCognitive": 32
+  },
+  "packages/domains/factory-runs/src/run-hierarchy.ts": {
+    "maxFnLines": 138,
+    "maxCyclomatic": 24,
+    "maxCognitive": 23
+  },
+  "packages/domains/factory-runs/src/run-leases.ts": {
+    "maxCyclomatic": 20,
+    "maxCognitive": 41,
+    "maxNestedTernaries": 6
+  },
+  "packages/domains/factory-runs/src/run-list.ts": {
+    "maxFnLines": 169,
+    "maxNestedTernaries": 1
+  },
+  "packages/domains/factory-runs/src/run-reset.ts": {
+    "maxCyclomatic": 17,
+    "maxCognitive": 18,
+    "maxNestedTernaries": 2
+  },
+  "packages/domains/factory-runs/src/run-reviews.ts": {
+    "maxNestedTernaries": 1
+  },
+  "packages/domains/factory-runs/src/run-scope.ts": {
+    "maxNestedTernaries": 1
+  },
+  "packages/domains/factory-runs/src/run-spend.ts": {
+    "maxNestedTernaries": 1
+  },
+  "packages/domains/factory-runs/src/run-state-machine.ts": {
+    "maxCognitive": 24,
+    "maxNestedTernaries": 1
+  },
+  "packages/domains/hosts/src/resource-plan.ts": {
+    "maxCyclomatic": 22,
+    "maxCognitive": 22,
+    "maxNestedTernaries": 1
+  },
+  "packages/domains/hosts/src/worker-queues.ts": {
+    "maxNestedTernaries": 1
+  },
+  "packages/domains/queues/src/saturation.ts": {
+    "maxCyclomatic": 20,
+    "maxCognitive": 28
+  },
+  "packages/domains/spend/src/budget.ts": {
+    "maxCyclomatic": 16,
+    "maxCognitive": 17,
+    "maxNestedTernaries": 1
+  },
+  "packages/domains/spend/src/economics.ts": {
+    "maxNestedTernaries": 1
+  },
+  "packages/domains/spend/src/usage.ts": {
+    "maxNestedTernaries": 1
+  },
+  "packages/media/core/src/http.ts": {
+    "maxNestedTernaries": 2
+  },
+  "packages/media/core/src/model.ts": {
+    "maxNestedTernaries": 1
+  },
+  "packages/media/core/src/node.ts": {
+    "maxFnLines": 189,
+    "maxNestedTernaries": 1
+  },
+  "packages/media/core/src/probe.ts": {
+    "maxCyclomatic": 43,
+    "maxCognitive": 65,
+    "maxNestedTernaries": 4
+  },
+  "packages/media/elevenlabs/src/models.ts": {
+    "maxNestedTernaries": 1
+  },
+  "packages/providers/acp/src/connection.ts": {
+    "maxNestedTernaries": 1
+  },
+  "packages/providers/acp/src/index.ts": {
+    "maxNestedTernaries": 1
+  },
+  "packages/providers/acp/src/updates.ts": {
+    "maxLets": 7,
+    "maxNestedTernaries": 1
+  },
+  "packages/providers/antigravity/src/lines.ts": {
+    "maxNestedTernaries": 1
+  },
+  "packages/providers/claude/src/messages.ts": {
+    "maxNestedTernaries": 1
+  },
+  "packages/providers/codex/src/events.ts": {
+    "maxCyclomatic": 16,
+    "maxCognitive": 17,
+    "maxLets": 5
+  },
+  "packages/providers/codex/src/index.ts": {
+    "maxNestedTernaries": 1
+  },
+  "packages/providers/codex/src/program.ts": {
+    "maxNestedTernaries": 1
+  },
+  "packages/providers/core/src/failure.ts": {
+    "maxNestedTernaries": 2
+  },
+  "packages/providers/core/src/hang-watch.ts": {
+    "maxLets": 6
+  },
+  "packages/providers/core/src/language-model.ts": {
+    "maxCognitive": 21,
+    "maxNestedTernaries": 1
+  },
+  "packages/providers/core/src/process.ts": {
+    "maxFnLines": 138,
+    "maxLets": 8
+  },
+  "packages/providers/core/src/tool-calls.ts": {
+    "maxNestedTernaries": 1
+  },
+  "packages/providers/core/src/turn-log.ts": {
+    "maxCognitive": 17,
+    "maxLets": 11
+  },
+  "packages/providers/pi/src/index.ts": {
+    "maxNestedTernaries": 1
+  },
+  "packages/providers/t3/src/turn.ts": {
+    "maxCyclomatic": 18,
+    "maxCognitive": 19,
+    "maxLets": 5
+  },
+  "packages/sdk/src/accepted-value.ts": {
+    "maxNestedTernaries": 1
+  },
+  "packages/sdk/src/agent.ts": {
+    "maxCyclomatic": 22,
+    "maxCognitive": 29
+  },
+  "packages/sdk/src/arm-settings.ts": {
+    "maxNestedTernaries": 1
+  },
+  "packages/sdk/src/attempt-step.ts": {
+    "maxCyclomatic": 20,
+    "maxCognitive": 19
+  },
+  "packages/sdk/src/attempt.ts": {
+    "maxFnLines": 228,
+    "maxCyclomatic": 18,
+    "maxCognitive": 26
+  },
+  "packages/sdk/src/effect-workflow.ts": {
+    "maxFnLines": 145
+  },
+  "packages/sdk/src/failure.ts": {
+    "maxCognitive": 17,
+    "maxNestedTernaries": 2
+  },
+  "packages/sdk/src/journal-rules/histories/program.ts": {
+    "maxCyclomatic": 18,
+    "maxCognitive": 20,
+    "maxCallbackDepth": 4,
+    "maxNestedTernaries": 4
+  },
+  "packages/sdk/src/memory-run.ts": {
+    "maxFnLines": 322,
+    "maxCyclomatic": 23,
+    "maxCognitive": 24,
+    "maxLets": 11,
+    "maxNestedTernaries": 1
+  },
+  "packages/sdk/src/never-used.ts": {
+    "maxNestedTernaries": 2
+  },
+  "packages/sdk/src/output.ts": {
+    "maxNestedTernaries": 1
+  },
+  "packages/sdk/src/review/decision.ts": {
+    "maxCyclomatic": 19,
+    "maxCognitive": 19,
+    "maxNestedTernaries": 1
+  },
+  "packages/sdk/src/review/standard.ts": {
+    "maxNestedTernaries": 1
+  },
+  "packages/sdk/src/review/surface.ts": {
+    "maxNestedTernaries": 1
+  },
+  "packages/sdk/src/wait.ts": {
+    "maxNestedTernaries": 1
+  },
+  "packages/supervisor/src/tools.ts": {
+    "maxNestedTernaries": 1
+  },
+  "packages/supervisor/src/words.ts": {
+    "maxNestedTernaries": 2
+  },
+  "packages/tooling/lint/code-quality-audit.ts": {
+    "maxCyclomatic": 19,
+    "maxCognitive": 23
+  },
+  "packages/tooling/lint/loopholes.ts": {
+    "maxCognitive": 18
+  },
+  "packages/tooling/lint/project.ts": {
+    "maxCyclomatic": 16,
+    "maxCognitive": 19,
+    "maxNestedTernaries": 1
+  },
+  "packages/tooling/lint/rules/datatable-url-state.mjs": {
+    "maxCyclomatic": 20,
+    "maxCognitive": 38
+  },
+  "packages/tooling/lint/rules/feature-boundaries.mjs": {
+    "maxCyclomatic": 16,
+    "maxCognitive": 19
+  },
+  "packages/tooling/lint/rules/import-boundaries.mjs": {
+    "maxCyclomatic": 37,
+    "maxCognitive": 42
+  },
+  "packages/tooling/lint/rules/no-jsdoc-casts.mjs": {
+    "maxCognitive": 18
+  },
+  "packages/tooling/lint/rules/no-raw-db-outside-domains.mjs": {
+    "maxCyclomatic": 32,
+    "maxCognitive": 34
+  },
+  "packages/tooling/lint/rules/no-skipped-tests.mjs": {
+    "maxCyclomatic": 17,
+    "maxCognitive": 27
+  },
+  "packages/tooling/lint/secrets.ts": {
+    "maxCognitive": 16
+  },
+  "packages/worker/src/agent-bridge.ts": {
+    "maxCyclomatic": 29,
+    "maxCognitive": 31,
+    "maxNestedTernaries": 1
+  },
+  "packages/worker/src/client.ts": {
+    "maxFnLines": 163
+  },
+  "packages/worker/src/create-worker.ts": {
+    "maxNestedTernaries": 1
+  },
+  "packages/worker/src/machine-share.ts": {
+    "maxLets": 6
+  },
+  "packages/worker/src/media-labels.ts": {
+    "maxCyclomatic": 19,
+    "maxCognitive": 18
+  },
+  "packages/worker/src/queue-keeper.ts": {
+    "maxFnLines": 264
+  },
+  "packages/worker/src/run-journal.ts": {
+    "maxNestedTernaries": 1
+  },
+  "packages/worker/src/sign-in-program.ts": {
+    "maxLets": 7,
+    "maxNestedTernaries": 1
+  },
+  "packages/worker/src/step-host.ts": {
+    "maxFnLines": 172
+  },
+  "packages/worker/src/step-work.ts": {
+    "maxCyclomatic": 25,
+    "maxCognitive": 29,
+    "maxNestedTernaries": 3
+  },
+  "packages/worker/src/store-folder.ts": {
+    "maxNestedTernaries": 1
+  },
+  "packages/worker/src/supervision/fresh-import.ts": {
+    "maxNestedTernaries": 1
+  },
+  "packages/worker/src/supervision/machine.ts": {
+    "maxFnLines": 145,
+    "maxNestedTernaries": 1
+  },
+  "packages/worker/src/tidy-folders.ts": {
+    "maxCyclomatic": 17,
+    "maxCognitive": 33
+  },
+  "packages/worker/src/worker-loop.ts": {
+    "maxFnLines": 173,
+    "maxCognitive": 17
+  },
+  "packages/worker/src/workflow-run.ts": {
+    "maxNestedTernaries": 1
+  }
+}
