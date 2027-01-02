@@ -5,7 +5,7 @@ import { Worker } from "node:worker_threads";
 import { drizzle, type NodeSQLiteDatabase } from "drizzle-orm/node-sqlite";
 import { Effect } from "effect";
 import { attempt, ControlPlaneError, describeSqliteFailure, refuse } from "@factorify/runtime";
-import { SCHEMA_VERSION } from "./schema-version";
+import { SCHEMA_VERSION } from "./migrations";
 
 export interface SqliteDb {
   readonly path: string;
