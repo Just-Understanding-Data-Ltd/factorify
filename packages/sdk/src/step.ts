@@ -8,7 +8,7 @@ import type { AgentQuestion } from "./agent";
 import { throughAgent } from "./agent-model";
 import { STANDS_FOR } from "./annotations";
 import type { StepFailed } from "./failure";
-import { type CommandRun, type FolderToStore, StepError } from "./journal";
+import { type CommandRun, type FolderToStore, type PrunedFiles, StepError } from "./journal";
 import { asStepError, makeStep, type StepOptions } from "./make-step";
 import { type Artifact, CriterionResultSchema, passes, type PublishedRef, type StepPart, type StoredFolder } from "./protocol";
 import { type Checked, type Criterion, criteriaPrompt, GivenCriteria, listed, misfitOf, readCriteria, verdictOf } from "./rubric";
@@ -204,6 +204,12 @@ export const generate = <const K extends MediaKind, O = NoOptions>(name: string,
 /** Publish a file from the run's folder, so later steps, reviewers and other machines can reach it. */
 export const publishFile = (path: string): Effect.Effect<Artifact, StepError, StepContext> =>
   StepContext.use(({ tools }) => tools.publishFile(path));
+
+/** Remove intermediate published files of this run from R2, local storage and artifact records, keeping only `keepUris` and attachments. */
+export const prunePublishedFiles = (keepUris: ReadonlyArray<string>): Effect.Effect<PrunedFiles, StepError, StepContext> =>
+  StepContext.use(({ tools }) =>
+    tools.pruneFiles ? tools.pruneFiles(keepUris) : Effect.succeed({ removed: 0, freedBytes: 0 }),
+  );
 
 /**
  * Keep a folder of this machine in the bucket, wherever on the machine it is, so that its copy here can go:

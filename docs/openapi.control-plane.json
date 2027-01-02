@@ -2643,6 +2643,51 @@
         ],
         "additionalProperties": true
       },
+      "WorkersPruneFilesInput": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string"
+          },
+          "attempt": {
+            "type": "number"
+          },
+          "keepUris": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "runId",
+          "attempt",
+          "keepUris"
+        ]
+      },
+      "WorkersPruneFilesOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "removed": {
+            "type": "number"
+          },
+          "freedBytes": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "ok",
+          "removed",
+          "freedBytes"
+        ],
+        "additionalProperties": true
+      },
       "WorkersRunFoldersInput": {
         "type": "object",
         "properties": {
@@ -29234,6 +29279,64 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/WorkersRecordFileOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          },
+          "409": {
+            "description": "The worker does not hold this attempt, or its lease has run out"
+          }
+        }
+      }
+    },
+    "/v1/workers/{workerId}/prune-files": {
+      "post": {
+        "tags": [
+          "Workers"
+        ],
+        "summary": "Remove intermediate published artifacts of a run from R2, local storage and artifact records, keeping only `keepUris` and operator attachments.",
+        "description": "Needs the worker Bearer token.",
+        "security": [
+          {
+            "workerBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkersPruneFilesInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkersPruneFilesOutput"
                 }
               }
             }

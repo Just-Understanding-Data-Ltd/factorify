@@ -216,6 +216,16 @@ export const recordFile = contract({
   effects: WRITE,
 });
 
+export const pruneFiles = contract({
+  id: "workers.pruneFiles",
+  summary: "Remove intermediate published artifacts of a run from R2, local storage and artifact records, keeping only `keepUris` and operator attachments.",
+  auth: "worker-bearer",
+  http: { method: "POST", path: "/v1/workers/:workerId/prune-files", otherStatuses: NOT_HELD },
+  input: Schema.Struct({ runId: Schema.String, attempt: Schema.Finite, keepUris: Schema.Array(Schema.String), ...WorkerIdInput.fields }),
+  output: Schema.Struct({ ...Done.fields, removed: Schema.Finite, freedBytes: Schema.Finite }),
+  effects: WRITE,
+});
+
 /** The folders of a machine that makes very many runs: more are asked about in the next call. */
 const MOST_FOLDERS = 5000;
 
@@ -273,4 +283,4 @@ export const finishRun = contract({
   effects: WRITE,
 });
 
-export const contracts = [listWorkers, registerWorker, heartbeatWorker, renewWorkerLease, drainWorker, resumeWorker, deregisterWorker, claimRun, completeStage, openRun, startStep, finishStep, stopStep, recordFile, adviseRunFolders, askWait, leaveRun, finishRun] as const;
+export const contracts = [listWorkers, registerWorker, heartbeatWorker, renewWorkerLease, drainWorker, resumeWorker, deregisterWorker, claimRun, completeStage, openRun, startStep, finishStep, stopStep, recordFile, pruneFiles, adviseRunFolders, askWait, leaveRun, finishRun] as const;

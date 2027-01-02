@@ -118,6 +118,16 @@ export type ProviderInstance = AnswerOf<typeof listInstances>["providers"][numbe
 export type ProviderLimitsView = AnswerOf<typeof listLimits>["providers"][number];
 export type ProviderInstanceRef = NonNullable<AnswerOf<typeof providers.pollOAuthFlows>["instances"]>[number];
 
+interface UploadFileInput {
+  readonly runId: string;
+  readonly attempt: number;
+  readonly name: string;
+  readonly path: string;
+  readonly sha256: string;
+  readonly bytes: number;
+  readonly mimeType: string;
+}
+
 const RefusalSchema = Schema.fromJsonString(Schema.Struct({ error: Schema.String }));
 
 /** A status that is not a success, with why the control plane refused when it said so. */
@@ -236,15 +246,7 @@ export const makeControlPlaneClient = (cfg: {
     tellPerson: (notice: InputOf<typeof supervisors.tellPerson>) => send(supervisors.tellPerson, { workerId, ...notice }),
 
     /** Send a finished file through the control plane, for a worker with nowhere of its own to publish it. */
-    uploadFile: (file: {
-      readonly runId: string;
-      readonly attempt: number;
-      readonly name: string;
-      readonly path: string;
-      readonly sha256: string;
-      readonly bytes: number;
-      readonly mimeType: string;
-    }): Effect.Effect<Artifact, WorkerClientError> =>
+    uploadFile: (file: UploadFileInput): Effect.Effect<Artifact, WorkerClientError> =>
       transfer(
         {
           endpoint: "upload-file",
@@ -259,6 +261,9 @@ export const makeControlPlaneClient = (cfg: {
 
     /** Tell of a file that this worker put into the artifacts folder or R2 itself. */
     recordFile: (file: InputOf<typeof workers.recordFile>) => send(workers.recordFile, { workerId, ...file }),
+
+    /** Remove intermediate published files of this run from R2, local storage and artifact records, keeping only `keepUris` and attachments. */
+    pruneFiles: (input: InputOf<typeof workers.pruneFiles>) => ask(workers.pruneFiles, { workerId, ...input }, JOURNAL_TIMEOUT_MS),
 
     /** Which of the working folders on this worker's disk may go, and the free disk it has to keep. */
     runFolders: (found: { readonly runIds: ReadonlyArray<string>; readonly freeGb: number }) => ask(workers.adviseRunFolders, { workerId, ...found }, JOURNAL_TIMEOUT_MS),

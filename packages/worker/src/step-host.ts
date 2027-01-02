@@ -14,11 +14,26 @@ import type { QueueKeeper } from "./queue-keeper";
 import { mediaTool } from "./media";
 import { labelMedia } from "./media-labels";
 import type { SpendLedger } from "./spend-ledger";
-import { askAgent, publishFile, runCommand, type Work, type WorkSite } from "./step-work";
+import { askAgent, pruneFiles, publishFile, runCommand, type Work, type WorkSite } from "./step-work";
 import { storeFolder } from "./store-folder";
 
 /** How long one look at what is left of each provider's limits is kept during an attempt. */
 const LIMITS_TTL_MS = 60_000;
+
+const ensureRunFolder = (baseUrl: string, runId: string): Effect.Effect<string, StepError> =>
+  Effect.suspend(() => {
+    const folder = runFolderPath(DEFAULT_AGENT_WORKSPACE_ROOT, { controlPlaneUrl: baseUrl, runId });
+    if (folder === undefined) return new StepError({ signature: "invalid_run_id", message: "Rejected unsafe run id on worker" });
+    return Effect.try({
+      try: () => {
+        mkdirSync(folder, { recursive: true });
+        // Used from here on: the sweep removes what nothing has touched for a week.
+        const now = new Date();
+        utimesSync(folder, now, now);
+      },
+      catch: (err) => new StepError({ signature: "no_folder", message: `Could not make the run's folder: ${String(err)}`, retryable: true }),
+    }).pipe(Effect.as(folder));
+  });
 
 export const makeStepHost = (job: {
   readonly run: ClaimedRun;
@@ -156,6 +171,7 @@ export const makeStepHost = (job: {
       generateMedia: mediaTool({ runtime, run, client, step: name, folder, feedback, notes, refusalOf, ledger, onRateLimit }),
       publishFile: (path) =>
         Effect.flatMap(publishFile(site, path), (work) => settle(work, record)).pipe(Effect.tap((artifact) => labelMedia(site, path, artifact))),
+      pruneFiles: (keepUris) => Effect.flatMap(pruneFiles(site, keepUris), (work) => settle(work, record)),
       storeFolder: (asked) => storeFolder({ r2: runtime.r2, stepFolder: folder }, asked),
     };
   };
@@ -178,17 +194,7 @@ export const makeStepHost = (job: {
     tools: (step) =>
       Effect.suspend(() => {
         ledger.known(step.runSpentMillicents, step.spendLimit, step.unpriced);
-        const folder = runFolderPath(DEFAULT_AGENT_WORKSPACE_ROOT, { controlPlaneUrl: client.baseUrl, runId: run.id });
-        if (folder === undefined) return new StepError({ signature: "invalid_run_id", message: "Rejected unsafe run id on worker" });
-        return Effect.try({
-          try: () => {
-            mkdirSync(folder, { recursive: true });
-            // Used from here on: the sweep removes what nothing has touched for a week.
-            const now = new Date();
-            utimesSync(folder, now, now);
-          },
-          catch: (err) => new StepError({ signature: "no_folder", message: `Could not make the run's folder: ${String(err)}`, retryable: true }),
-        }).pipe(Effect.as(toolsFor(step, folder)));
+        return Effect.map(ensureRunFolder(client.baseUrl, run.id), (folder) => toolsFor(step, folder));
       }),
   };
 };

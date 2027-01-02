@@ -198,6 +198,7 @@ const buildStepContextValue = (input: {
         call(waiting?.timeoutSec, (limit) => tools.generateMedia(request, limit)),
       publishFile: (path: string) =>
         Effect.tap(tools.publishFile(path), (published) => Effect.sync(() => { tracking.artifact = published; })),
+      ...(tools.pruneFiles ? { pruneFiles: tools.pruneFiles } : {}),
       storeFolder: tools.storeFolder,
     },
   };

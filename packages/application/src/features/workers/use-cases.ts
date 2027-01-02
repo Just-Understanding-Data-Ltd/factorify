@@ -8,7 +8,7 @@ import { clampLeaseTtlSec } from "../../platform/schemas";
 import { CallerSchema, refuse, useCase } from "../../platform/use-case";
 import * as contract from "./contract";
 import { claimLimits } from "../../workflows/claim-rules";
-import { recordRunFile } from "../../workflows/run-files";
+import { pruneRunFiles, recordRunFile } from "../../workflows/run-files";
 import { adviseOnRunFolders } from "../../workflows/run-folders";
 
 export const listWorkers = useCase({
@@ -248,6 +248,12 @@ export const recordFile = useCase({
   run: (deps, file) => Effect.as(recordRunFile(deps, file), { ok: true as const }),
 });
 
+export const pruneFiles = useCase({
+  ...contract.pruneFiles,
+  deps: ["db", "runArtifacts", "artifactsRoot", "r2Config"],
+  run: (deps, input) => Effect.map(pruneRunFiles(deps, input), (pruned) => ({ ok: true as const, ...pruned })),
+});
+
 export const adviseRunFolders = useCase({
   ...contract.adviseRunFolders,
   deps: ["db", "runArtifacts", "artifactsRoot", "r2Config", "alerts", "bus", "notifier", "configStore"],
@@ -287,6 +293,7 @@ export const workerUseCases = [
   finishStep,
   stopStep,
   recordFile,
+  pruneFiles,
   adviseRunFolders,
   askWait,
   leaveRun,

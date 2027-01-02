@@ -518,3 +518,19 @@ export const publishFile = (site: WorkSite, file: string): Effect.Effect<Work<Ar
           errorMessage: `Could not send "${file}" to the control plane: ${uploaded.failure.message}`,
         });
   });
+
+/** Remove intermediate published artifacts of the run from R2, local storage and artifact records, keeping only `keepUris` and attachments. */
+export const pruneFiles = (site: WorkSite, keepUris: ReadonlyArray<string>): Effect.Effect<Work<{ readonly removed: number; readonly freedBytes: number }>> =>
+  patiently(site.client.pruneFiles({ runId: site.run.id, attempt: site.run.attempts, keepUris }), outcomeRetries(site.retryBaseMs)).pipe(
+    // An older control plane has no prune endpoint; never fail a finished run over cleanup.
+    Effect.catchIf(({ status }) => status === 404, () => Effect.succeed({ ok: true as const, removed: 0, freedBytes: 0 })),
+    Effect.match({
+      onSuccess: ({ removed, freedBytes }) => ({ ok: true as const, value: { removed, freedBytes }, spend: {} }),
+      onFailure: (err) =>
+        failed({
+          retryable: isTransient(err),
+          errorSignature: "artifact_prune_failed",
+          errorMessage: `Could not prune intermediate artifacts: ${err.message}`,
+        }),
+    }),
+  );
