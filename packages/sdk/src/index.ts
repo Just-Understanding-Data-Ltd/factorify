@@ -8,6 +8,16 @@ export type { EffectDefinition, RunServices } from "./effect-definition";
 export { type AnyFactory, type ArmConfig, defineFactory, type Factory, type FactoryDefinition, type FactorySupervisor, type OutputType } from "./factory";
 export type { Improve, LearnFrom, RewardFormula, RewardTerm } from "./factory-settings";
 export { StepFailed } from "./failure";
+export {
+  iterate,
+  type IterateOptions,
+  type IterateResult,
+  type IterationOutcome,
+  type NextIterationContext,
+  type SteerContext,
+  type SteerReason,
+  timed,
+} from "./iterate";
 export * from "./journal";
 export { asStepError, type StepOptions } from "./make-step";
 export { FileOf, TextOf } from "./output";

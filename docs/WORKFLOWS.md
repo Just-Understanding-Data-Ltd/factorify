@@ -154,6 +154,7 @@ These write the most common ones for you. Each is what stands beside it, so both
 | [`waitForSignal(name, schema)`](#waiting) | awaits a `DurableDeferred` with that `success` |
 | [`sleep(name, duration)`](#waiting) | `DurableClock.sleep({ name, duration })` |
 | [`runChild(name, factory, { input })`](#child-runs) | `Child.execute(payload)` |
+| [`iterate({ minSteps, maxSteps, minDurationSec, maxDurationSec, start, steer, next })`](#iterating-with-minsteps-maxsteps-and-time-budgets) | replay-safe workflow loop with step/time bounds and prompt steering (`timed` measures `workedSec` inside an activity) |
 | `workflow(name, { version, input, output, agents, settings }, code)` | `Workflow.make` and `toLayer` in one. The factory then needs no `layer` |
 
 They fail with `StepFailed`, which has the `step`, a `signature` and a `message`. The `timeout` of a step stops its work and tries it again. The agents, commands and media jobs in it may take what is left of it, or their own `timeoutSec` when that is shorter. Three things that run out of time are not tried again: an agent that a key pays for, a command that names whom it pays, and a command that ran out of its own `timeoutSec`, or of the hour it has without a `timeout`.
@@ -173,6 +174,101 @@ for (const [i, scene] of scenes.entries()) {
 ```
 
 A run may have 5,000 steps, waits and notes, whose results take 50 MiB together, and fails at the next one. Give a loop an end, and do longer work in child runs.
+
+### Iterating with minSteps, maxSteps and time budgets
+
+Use `iterate` from `@factorify/sdk` to wrap any workflow loop (revising a script, building a 3D world, or rendering, reviewing and mending a video) with `minSteps`, `maxSteps`, `minDurationSec` and `maxDurationSec`. Keep the loop in the workflow itself instead of baking it into an agent primitive:
+
+- `start()` runs iteration 1 (initial prompt on a fresh agent thread).
+- Whenever an iteration returns `done: true` before `minSteps` or `minDurationSec` is met (or returns `done: false`), `iterate` calls `steer({ step, nextStep, state, elapsedSec, reason })` and passes the returned `prompt` into `next({ step, state, elapsedSec, prompt })` so you can reprompt the same agent `thread` and steer the conversation.
+- Use `timed(effect)` inside your activity to measure active seconds with Effect's `Clock` (replay-safe and compatible with `TestClock`) and return `workedSec` in the activity's output. Never read the wall clock between activities.
+
+#### Example 1: Enforce `minSteps` and `maxSteps` while steering the same agent thread
+
+```ts
+import { Agent, agentThread, AgentThreadSchema, iterate, Needs, StepError, throughAgent, timed } from "@factorify/sdk";
+import { Effect, Schema } from "effect";
+import { LanguageModel } from "effect/ai";
+import { Activity } from "effect/workflow";
+
+const Writer = Agent("writer", { instructions: "Write sharp, high-stakes scripts." });
+const DraftTurn = Schema.Struct({
+  script: Schema.String,
+  thread: Schema.UndefinedOr(AgentThreadSchema),
+  workedSec: Schema.Finite,
+});
+
+const askWriter = (step: number, prompt: string, who: Parameters<typeof throughAgent>[0]) =>
+  Activity.make({
+    name: `script-pass-${step}`,
+    success: DraftTurn,
+    error: StepError,
+    execute: timed(LanguageModel.generateText({ prompt }).pipe(throughAgent(who))).pipe(
+      Effect.map(({ value, workedSec }) => ({
+        script: value.text,
+        thread: agentThread(value),
+        workedSec,
+      })),
+    ),
+  })
+    .annotate(Needs, [Writer])
+    .pipe(
+      Effect.map((turn) => ({
+        state: turn,
+        workedSec: turn.workedSec,
+        // Even if a quick check returns done: true on pass 1, minSteps: 3 keeps steering the thread.
+        done: turn.script.length > 400,
+      })),
+    );
+
+const refined = yield* iterate({
+  minSteps: 3,
+  maxSteps: 8,
+  start: () => askWriter(1, `Write a 2-minute script from this brief:\n${brief}`, { agent: Writer }),
+  steer: ({ step, reason }) =>
+    reason === "min_steps"
+      ? `Pass ${step} finished too early. Attack your weakest scene, raise the stakes, and rewrite the full script.`
+      : "Tighten the pacing and make the twist hit harder.",
+  next: ({ step, state, prompt }) =>
+    askWriter(step, prompt, state.thread ? { thread: state.thread } : { agent: Writer }),
+});
+```
+
+#### Example 2: Time-bounded refinement (`minDurationSec` / `maxDurationSec`)
+
+```ts
+// Refine a script for at least 30 minutes of active work (reprompting the same thread whenever it finishes early).
+const scriptResult = yield* iterate({
+  minSteps: 2,
+  maxSteps: 40,
+  minDurationSec: 30 * 60,
+  start: () => runScriptTurn(1, initialBrief),
+  steer: ({ elapsedSec, reason }) =>
+    reason === "min_duration"
+      ? `You finished after ${Math.floor(elapsedSec / 60)} minutes, and we refine for at least 30. Go back in, find every flat beat, and rewrite.`
+      : "Attack your own latest changes and improve again.",
+  next: ({ step, state, prompt }) => runScriptTurn(step, prompt, state),
+});
+
+// Build and refine a world or rendered video up to a 2.5-hour active budget (stopping only once time or maxSteps is reached).
+const videoResult = yield* iterate({
+  minSteps: 2,
+  maxSteps: 16,
+  maxDurationSec: 150 * 60,
+  start: () => renderAndReviewStep(1, initialBoard),
+  steer: ({ state }) => `Fix these reviewer notes on the same board thread:\n${state.reviewNotes}`,
+  next: ({ step, state, prompt }) =>
+    Effect.gen(function* () {
+      const mended = yield* mendBoardStep(step, state, prompt);
+      const rendered = yield* renderAndReviewStep(step, mended);
+      return {
+        state: rendered,
+        workedSec: mended.workedSec + rendered.workedSec,
+        done: false,
+      };
+    }),
+});
+```
 
 ### Code between activities runs again
 
