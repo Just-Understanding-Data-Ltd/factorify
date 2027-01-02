@@ -3,7 +3,7 @@
  * images and clips an operator uploaded to it. The free functions take the caller's Drizzle handle,
  * so they join its transaction.
  */
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite, newId, refuse } from "@factorify/runtime";
 import type { Artifact, Remarks } from "@factorify/sdk/protocol";
@@ -124,6 +124,30 @@ export const recordStepOutput = (db: ControlPlaneSqlite, output: StepOutput, at:
     },
     at,
   );
+};
+
+/**
+ * Artifacts of a run that may be pruned because they are neither operator attachments nor among `keepUris`
+ * (compared both by exact URI and by published relative path, so a file that moved from disk to R2 still matches).
+ */
+export const pruneableRunArtifacts = (
+  recorded: ReadonlyArray<RunArtifact>,
+  keepUris: ReadonlyArray<string>,
+): ReadonlyArray<RunArtifact> => {
+  const exact = new Set(keepUris);
+  const places = new Set(keepUris.map(placeOf).filter((place) => place !== ""));
+  return recorded.filter(
+    (artifact) =>
+      artifact.retention_class !== "attachment" &&
+      !exact.has(artifact.uri) &&
+      !places.has(placeOf(artifact.uri)),
+  );
+};
+
+/** Delete the named artifacts of a run, in the caller's transaction. */
+export const deleteRunArtifacts = (db: ControlPlaneSqlite, runId: string, ids: ReadonlyArray<string>): void => {
+  if (ids.length === 0) return;
+  db.delete(artifacts).where(and(eq(artifacts.run_id, runId), inArray(artifacts.id, ids))).run();
 };
 
 /** One artifact of a run, or undefined when the run has no artifact with that id. */

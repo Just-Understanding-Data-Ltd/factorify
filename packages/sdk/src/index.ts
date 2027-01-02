@@ -43,6 +43,7 @@ export {
   type GivenVerdict,
   judge,
   type JudgeOptions,
+  prunePublishedFiles,
   publishFile,
   publishRef,
   recordPart,

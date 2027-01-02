@@ -852,7 +852,7 @@
     "maxNestedTernaries": 1
   },
   "packages/worker/src/client.ts": {
-    "maxFnLines": 163
+    "maxFnLines": 158
   },
   "packages/worker/src/create-worker.ts": {
     "maxNestedTernaries": 1
@@ -875,7 +875,7 @@
     "maxNestedTernaries": 1
   },
   "packages/worker/src/step-host.ts": {
-    "maxFnLines": 172
+    "maxFnLines": 163
   },
   "packages/worker/src/step-work.ts": {
     "maxCyclomatic": 25,

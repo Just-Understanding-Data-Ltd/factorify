@@ -4,10 +4,11 @@
  * worker asks for by the address an earlier step was given, wherever they are now.
  */
 import { createHash } from "node:crypto";
+import { existsSync, realpathSync, unlinkSync } from "node:fs";
 import { open } from "node:fs/promises";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { Effect, Stream } from "effect";
-import { attemptFolder, giveName, holdsRunLease, isSafeRunId, publishedFileAt, publishedR2Key, putR2File, recordStepOutput, withPartial, writeThrough } from "@domains/factory-runs";
+import { attemptFolder, deleteR2Object, deleteRunArtifacts, giveName, holdsRunLease, isSafeRunId, pruneableRunArtifacts, publishedFileAt, publishedPath, publishedR2Key, putR2File, recordStepOutput, withPartial, writeThrough } from "@domains/factory-runs";
 import { inTransaction } from "@factorify/runtime";
 import { type Artifact, MEDIA_TYPE } from "@factorify/sdk/protocol";
 import { type ArtifactSource, locatePublishedPath, runFolder } from "./artifacts";
@@ -165,4 +166,57 @@ export const receiveRunFile = (
         return kept ? stored : yield* leaseLost(upload);
       }),
     );
+  });
+
+const removeLocalCopy = (artifactsRoot: string, uri: string): void => {
+  const file = publishedFileAt(uri);
+  if (!file || !existsSync(artifactsRoot)) return;
+  const target = join(artifactsRoot, publishedPath(file));
+  if (!existsSync(target)) return;
+  const allowedRoot = realpathSync(artifactsRoot);
+  const realTarget = realpathSync(target);
+  if (realTarget !== allowedRoot && realTarget.startsWith(`${allowedRoot}${sep}`)) {
+    unlinkSync(realTarget);
+  }
+};
+
+/**
+ * Remove every published artifact of a run except those named in `keepUris` and any operator attachments,
+ * deleting their bytes from R2 and the local artifacts folder and removing their artifact rows.
+ */
+export const pruneRunFiles = (
+  deps: Pick<ControlPlaneDeps, "db" | "runArtifacts" | "artifactsRoot" | "r2Config">,
+  { workerId, runId, attempt, keepUris }: RunLease & { readonly keepUris: ReadonlyArray<string> },
+): Effect.Effect<{ readonly removed: number; readonly freedBytes: number }, ControlPlaneError> =>
+  Effect.gen(function* () {
+    if (!isSafeRunId(runId)) return yield* refuse("bad_request", "Unsafe run id");
+    if (!Number.isSafeInteger(attempt) || attempt < 1) return yield* refuse("bad_request", "attempt must be a whole number from 1");
+    const holdsLease = () => holdsRunLease(deps.db.orm, { workerId, runId, attempt, at: new Date().toISOString() });
+    if (!holdsLease()) return yield* leaseLost({ workerId, runId, attempt });
+
+    const recorded = yield* deps.runArtifacts.listForRun(runId);
+    const removable = pruneableRunArtifacts(recorded, keepUris);
+    if (removable.length === 0) return { removed: 0, freedBytes: 0 };
+
+    const { r2Config, artifactsRoot } = deps;
+    for (const artifact of removable) {
+      if (artifact.backend === "cloudflare-r2" && r2Config && (!artifact.uri.startsWith("r2://") || artifact.uri.startsWith(`r2://${r2Config.bucket}/`))) {
+        yield* deleteR2Object({ cfg: r2Config, key: artifact.storage_key }).pipe(
+          Effect.mapError(({ message }) => refuse("external_error", message)),
+        );
+      }
+      yield* Effect.try({
+        try: () => removeLocalCopy(artifactsRoot, artifact.uri),
+        catch: (err) => refuse("external_error", `Could not remove local artifact "${artifact.filename}": ${String(err)}`),
+      });
+    }
+
+    const removedIds = removable.map(({ id }) => id);
+    const freedBytes = removable.reduce((sum, { bytes }) => sum + bytes, 0);
+    const kept = yield* inTransaction(deps.db.orm, (tx) => {
+      if (!holdsRunLease(tx, { workerId, runId, attempt, at: new Date().toISOString() })) return false;
+      deleteRunArtifacts(tx, runId, removedIds);
+      return true;
+    });
+    return kept ? { removed: removedIds.length, freedBytes } : yield* leaseLost({ workerId, runId, attempt });
   });

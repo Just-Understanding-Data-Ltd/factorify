@@ -18,7 +18,7 @@ import { buildSite, built, type RunServices } from "./effect-definition";
 import { runWorkflow } from "./engine";
 import { armNamed, type Factory } from "./factory";
 import { mimeTypeOf } from "./file-types";
-import { type AgentAsk, type AgentReply, type CommandRun, type FolderToStore, JournalError, type RunJournal, StepError, type StepHost, type HostTools } from "./journal";
+import { type AgentAsk, type AgentReply, type CommandRun, type FolderToStore, JournalError, type PrunedFiles, type RunJournal, StepError, type StepHost, type HostTools } from "./journal";
 import { type MemoryEntry, memoryRun, type MemoryRunOptions } from "./memory-run";
 import { watch } from "./never-used";
 import { whatItShares } from "./plugin";
@@ -53,6 +53,8 @@ export interface TestHostOptions {
   readonly media?: (request: MediaRequest, step: string) => Answer<TestMedia>;
   /** The file published from a path; one is made up by default. */
   readonly file?: (path: string, step: string) => Answer<Artifact>;
+  /** What comes of pruning intermediate published files of the run. By default none are removed. */
+  readonly pruneFiles?: (keepUris: ReadonlyArray<string>, step: string) => Answer<PrunedFiles>;
   /** What comes of keeping a folder in the bucket. By default it is kept, empty, and removed when that was asked for. */
   readonly storedFolder?: (folder: FolderToStore, step: string) => Answer<StoredFolder>;
   /** What each agent call, command or generated file costs. */
@@ -135,6 +137,7 @@ export const testHost = (options: TestHostOptions = {}): StepHost => {
         });
       },
       publishFile: (path) => Effect.suspend(() => answered(options.file ? options.file(path, name) : madeUpFile(path))),
+      pruneFiles: (keepUris) => Effect.suspend(() => answered(options.pruneFiles ? options.pruneFiles(keepUris, name) : { removed: 0, freedBytes: 0 })),
       storeFolder: (folder) =>
         Effect.suspend(() =>
           answered(

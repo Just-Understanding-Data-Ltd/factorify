@@ -55,6 +55,7 @@ Each call about a run names it and the `attempt`, which is the `attempts` of the
 | `POST /v1/workers/{workerId}/finish-step` | worker | Save how a step of a typed workflow ended, with its cost, score and file; a retryable failure is not saved while the run has attempts left |
 | `POST /v1/workers/{workerId}/stop-step` | worker | Record what a step of a typed workflow had cost when it was stopped before it ended; it keeps no outcome |
 | `POST /v1/workers/{workerId}/record-file` | worker | Record a file that a step published where the control plane can read it: in the artifacts folder or in R2. Telling it again changes nothing |
+| `POST /v1/workers/{workerId}/prune-files` | worker | Remove intermediate published artifacts of a run from R2, local storage and artifact records, keeping only `keepUris` and operator attachments |
 | `POST /v1/workers/{workerId}/run-folders` | worker | Tell a worker which working folders of runs it may remove from its disk, and how much free disk it has to keep |
 | `POST /v1/workers/{workerId}/ask-wait` | worker | Start a review, timer, signal or child run of a typed workflow, or read its answer; asking again changes nothing |
 | `POST /v1/workers/{workerId}/leave-run` | worker | Let go of a run whose workflow waits, needs another worker, or must retry a step |

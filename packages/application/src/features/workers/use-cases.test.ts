@@ -1,6 +1,8 @@
-import { describe, expect, it } from "@effect/vitest";
+import { describe, expect, it, vi } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import { defaultFactorifyConfig } from "@factorify/config";
+import { putR2Buffer } from "@domains/factory-runs";
+import { fakeR2Config, openFakeR2 } from "@factorify/testing/testing";
 import { controlPlaneCatalog } from "../../catalog";
 import type { SqliteDb } from "../../platform/db/sqlite";
 import { abortedAttemptReport, leaseRenewalAbort } from "../../workflows/worker-runtime";
@@ -28,6 +30,7 @@ const ON_A_CLAIMED_RUN: ReadonlyArray<readonly [string, object]> = [
   ["workers.startStep", { name: "script", kind: "step" }],
   ["workers.stopStep", { name: "script", costMillicents: 5 }],
   ["workers.recordFile", fileOf(1)],
+  ["workers.pruneFiles", { keepUris: [fileOf(1).uri] }],
   ["workers.finishStep", { name: "script", kind: "step", outcome: { ok: true, value: "text" }, durationMs: 5, costMillicents: 300 }],
   ["workers.askWait", { wait: { kind: "signal", name: "reply" } }],
 ];
@@ -183,6 +186,83 @@ describe("a file that a worker stored itself", () => {
     yield* execute(deps, "workers.recordFile", file);
     expect(yield* failureCode(execute(deps, "workers.recordFile", { ...file, sha256: "b".repeat(64) }))).toBe("bad_request");
     expect((yield* deps.runArtifacts.listForRun("run_a")).map(({ sha256 }) => sha256)).toEqual([sha]);
+  }));
+
+  it.effect("prunes intermediate artifacts while keeping kept URIs and operator attachments, and is idempotent", () => Effect.gen(function* () {
+    const { deps } = yield* setup();
+    const keptFilm = { ...file, uri: "file:///shared/run_a/attempt-1/render-2-film-2.mp4", mimeType: "video/mp4", bytes: 100 };
+    const keptKit = { ...file, uri: "file:///shared/run_a/attempt-1/kit-film-kit.tgz", mimeType: "application/gzip", bytes: 50 };
+    const oldRender = { ...file, uri: "file:///shared/run_a/attempt-1/render-1-film-1.mp4", mimeType: "video/mp4", bytes: 90 };
+    const boardSheet = { ...file, uri: "file:///shared/run_a/attempt-1/board-1.jpg", mimeType: "image/jpeg", bytes: 12 };
+    for (const item of [keptFilm, keptKit, oldRender, boardSheet]) yield* execute(deps, "workers.recordFile", item);
+    yield* deps.runArtifacts.record({
+      runId: "run_a",
+      filename: "note-image.png",
+      mimeType: "image/png",
+      backend: "local-fs",
+      storageKey: "note-image.png",
+      uri: "file:///shared/run_a/attachments/note-image.png",
+      sha256: "c".repeat(64),
+      bytes: 7,
+      retentionClass: "attachment",
+    });
+
+    const first = yield* execute(deps, "workers.pruneFiles", {
+      workerId: "w1",
+      runId: "run_a",
+      attempt: 1,
+      keepUris: [keptFilm.uri, keptKit.uri],
+    });
+    expect(first.output).toEqual({ ok: true, removed: 2, freedBytes: 102 });
+    const remaining = yield* deps.runArtifacts.listForRun("run_a");
+    expect(remaining.map(({ filename }) => filename).sort()).toEqual([
+      "kit-film-kit.tgz",
+      "note-image.png",
+      "render-2-film-2.mp4",
+    ]);
+
+    const second = yield* execute(deps, "workers.pruneFiles", {
+      workerId: "w1",
+      runId: "run_a",
+      attempt: 1,
+      keepUris: [keptFilm.uri, keptKit.uri],
+    });
+    expect(second.output).toEqual({ ok: true, removed: 0, freedBytes: 0 });
+  }));
+
+  it.effect("deletes pruned objects from R2 while leaving kept objects in the bucket", () => Effect.gen(function* () {
+    const r2 = yield* Effect.promise(() => openFakeR2());
+    vi.stubGlobal("fetch", r2.fetch);
+    try {
+      const { deps: base } = yield* setup();
+      const deps = { ...base, r2Config: fakeR2Config };
+      const keptKey = "runs/run_a/attempt-1/render-2-film-2.mp4";
+      const oldKey = "runs/run_a/attempt-1/render-1-film-1.mp4";
+      const jpgKey = "runs/run_a/attempt-1/board-1.jpg";
+      const keptUri = `r2://${fakeR2Config.bucket}/${keptKey}`;
+      const oldUri = `r2://${fakeR2Config.bucket}/${oldKey}`;
+      const jpgUri = `r2://${fakeR2Config.bucket}/${jpgKey}`;
+      for (const [key, body] of [[keptKey, "final-mp4"], [oldKey, "old-mp4"], [jpgKey, "board-jpg"]] as const) {
+        yield* putR2Buffer({ cfg: fakeR2Config, key, body: Buffer.from(body), contentType: "application/octet-stream" });
+      }
+      for (const [uri, mimeType, bytes] of [[keptUri, "video/mp4", 9], [oldUri, "video/mp4", 7], [jpgUri, "image/jpeg", 9]] as const) {
+        yield* execute(deps, "workers.recordFile", { ...file, uri, mimeType, bytes });
+      }
+
+      const pruned = yield* execute(deps, "workers.pruneFiles", {
+        workerId: "w1",
+        runId: "run_a",
+        attempt: 1,
+        keepUris: [keptUri],
+      });
+      expect(pruned.output).toEqual({ ok: true, removed: 2, freedBytes: 16 });
+      expect(r2.objects.has(keptKey)).toBe(true);
+      expect(r2.objects.has(oldKey)).toBe(false);
+      expect(r2.objects.has(jpgKey)).toBe(false);
+      expect((yield* deps.runArtifacts.listForRun("run_a")).map(({ uri }) => uri)).toEqual([keptUri]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   }));
 });
 

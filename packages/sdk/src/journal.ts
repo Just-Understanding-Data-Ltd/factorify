@@ -137,6 +137,12 @@ export interface FolderToStore {
   readonly thenRemove?: boolean | undefined;
 }
 
+/** What came of pruning intermediate published artifacts of a run. */
+export interface PrunedFiles {
+  readonly removed: number;
+  readonly freedBytes: number;
+}
+
 /** What a machine can do for the step it is running. Costs are recorded as they are incurred. */
 export interface StepTools {
   /** A folder all of the run's steps share on this machine. Another machine starts with it empty. */
@@ -151,6 +157,8 @@ export interface StepTools {
   readonly generateMedia: (request: MediaRequest, options?: { readonly timeoutSec?: number | undefined }) => Effect.Effect<MadeMedia, StepError>;
   /** Publish a file from the folder, so later steps, reviewers and other machines can reach it. */
   readonly publishFile: (path: string) => Effect.Effect<Artifact, StepError>;
+  /** Remove intermediate published files of this run from R2, local storage and artifact records, keeping only `keepUris` and attachments. */
+  readonly pruneFiles?: (keepUris: ReadonlyArray<string>) => Effect.Effect<PrunedFiles, StepError>;
   /** Keep a folder of this machine in the bucket, and remove it here when that is asked for and all of it is there. */
   readonly storeFolder: (folder: FolderToStore) => Effect.Effect<StoredFolder, StepError>;
 }
